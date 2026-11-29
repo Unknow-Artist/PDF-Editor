@@ -1,0 +1,560 @@
+# -*- coding: utf-8 -*-
+"""
+Formelsatz für den PDF Editor (LaTeX-ähnliche Schreibweise, ohne Zusatzprogramme).
+
+Unterstützt:
+  x^y   x^{n+1}   a_n   a_{ij}   x_i^k          Hoch-/Tiefzahlen (beliebiger Inhalt)
+  \\frac{a}{b}                                    Bruch
+  \\sqrt{x}   \\sqrt[3]{x}                         Wurzel
+  \\alpha … \\omega, \\Gamma … \\Omega              griechische Buchstaben
+  \\pm \\times \\cdot \\div \\le \\ge \\neq \\approx \\infty \\to \\in \\sum \\int …   Symbole
+  \\sin \\cos \\log \\ln \\lim …                     Funktionsnamen (aufrecht)
+  \\text{Wort}                                     normaler Text
+  \\\\                                              neue Zeile
+Buchstaben werden wie in der Mathematik kursiv gesetzt, Zahlen und Zeichen aufrecht.
+Abstände um =, +, − usw. werden automatisch gesetzt; eigene Abstände: \\,  \\;  \\quad.
+
+Ergebnis von layout(): (items, breite, höhe) im Format von textengine.render_items.
+"""
+import textengine as te
+
+MAX_LEN = 2000
+MAX_DEPTH = 24
+
+
+class FormulaError(Exception):
+    pass
+
+
+GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε",
+    "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "ϑ", "iota": "ι", "kappa": "κ",
+    "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "varpi": "ϖ", "rho": "ρ",
+    "sigma": "σ", "varsigma": "ς", "tau": "τ", "upsilon": "υ", "phi": "φ", "varphi": "φ",
+    "chi": "χ", "psi": "ψ", "omega": "ω",
+    "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
+    "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+}
+SYMBOLS = {
+    "pm": "±", "mp": "∓", "times": "×", "cdot": "·", "div": "÷", "ast": "∗",
+    "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "neq": "≠", "ne": "≠", "approx": "≈",
+    "equiv": "≡", "sim": "∼", "simeq": "≃", "propto": "∝", "ll": "≪", "gg": "≫",
+    "infty": "∞", "to": "→", "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒",
+    "Leftarrow": "⇐", "leftrightarrow": "↔", "Leftrightarrow": "⇔", "mapsto": "↦",
+    "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "supset": "⊃", "subseteq": "⊆",
+    "supseteq": "⊇", "cup": "∪", "cap": "∩", "emptyset": "∅", "varnothing": "∅",
+    "forall": "∀", "exists": "∃", "neg": "¬", "land": "∧", "lor": "∨", "oplus": "⊕",
+    "otimes": "⊗", "partial": "∂", "nabla": "∇", "angle": "∠", "perp": "⊥",
+    "parallel": "∥", "mid": "∣", "circ": "∘", "bullet": "•", "degree": "°",
+    "prime": "′", "ldots": "…", "cdots": "⋯", "dots": "…", "hbar": "ℏ", "ell": "ℓ",
+    "Re": "ℜ", "Im": "ℑ", "aleph": "ℵ", "langle": "⟨", "rangle": "⟩",
+    "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉", "therefore": "∴",
+    "because": "∵", "percent": "%", "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "R": "ℝ", "C": "ℂ",
+    "{": "{", "}": "}", "%": "%", "$": "$", "&": "&", "#": "#", "_": "_", "^": "^",
+}
+BIG_OPS = {"sum": "∑", "prod": "∏", "int": "∫", "iint": "∬", "oint": "∮", "coprod": "∐",
+           "bigcup": "⋃", "bigcap": "⋂"}
+FUNCS = {"sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh",
+         "tanh", "log", "ln", "lg", "exp", "lim", "max", "min", "sup", "inf", "det", "dim",
+         "ker", "deg", "gcd", "arg", "mod"}
+RELATIONS = set("=<>≤≥≠≈≡∼≃∝≪≫→←⇒⇐↔⇔↦∈∉∋⊂⊃⊆⊇∣∥⊥:")
+BINARY = set("+−×·÷±∓∗∘⊕⊗∪∩∧∨")
+OPENING = set("([{⟨⌊⌈")
+LIMIT_OPS = set("∑∏∐⋃⋂")               # Grenzen darüber/darunter (Integrale: daneben)
+SPACES = {",": 0.17, ":": 0.22, ";": 0.28, " ": 0.25, "quad": 1.0, "qquad": 2.0, "!": -0.17}
+
+
+# --------------------------------------------------------------------------
+# Parser
+# --------------------------------------------------------------------------
+# Knoten: ("t", text, kursiv, aufrecht_erzwungen) | ("big", zeichen) | ("grp", [knoten])
+#         ("frac", a, b) | ("sqrt", index|None, körper) | ("scr", basis, hoch|None, tief|None)
+#         ("sp", em) | ("nl",) | ("delim", links, [knoten], rechts)
+
+class _Parser:
+    def __init__(self, src):
+        if len(src) > MAX_LEN:
+            raise FormulaError("Die Formel ist zu lang (höchstens %d Zeichen)." % MAX_LEN)
+        self.s = src
+        self.i = 0
+        self.depth = 0
+
+    def peek(self):
+        return self.s[self.i] if self.i < len(self.s) else ""
+
+    def parse(self, until=None):
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise FormulaError("Die Formel ist zu tief verschachtelt.")
+        nodes = []
+        while self.i < len(self.s):
+            c = self.peek()
+            if until and c == until:
+                break
+            if c == "}":
+                raise FormulaError("Zu viele schliessende Klammern «}» (Position %d)." % (self.i + 1))
+            if c in "^_":
+                self.i += 1
+                arg = self.script_arg()
+                if arg is None:
+                    raise FormulaError("Nach «%s» fehlt etwas (Position %d)." % (c, self.i))
+                base = nodes.pop() if nodes else ("t", "", False, False)
+                if base[0] != "scr":
+                    base = ("scr", base, None, None)
+                _, b, sup, sub = base
+                if c == "^":
+                    if sup is not None:
+                        raise FormulaError("Doppelte Hochzahl – mit {…} gruppieren, z. B. x^{ab}.")
+                    sup = arg
+                else:
+                    if sub is not None:
+                        raise FormulaError("Doppelte Tiefzahl – mit {…} gruppieren, z. B. x_{ab}.")
+                    sub = arg
+                nodes.append(("scr", b, sup, sub))
+                continue
+            a = self.atom()
+            if a is not None:
+                nodes.append(a)
+        self.depth -= 1
+        return nodes
+
+    def parse_one(self):
+        """Ein Element samt Hoch-/Tiefzahlen (für \\left … \\right)."""
+        nodes = []
+        a = self.atom()
+        if a is not None:
+            nodes.append(a)
+        while self.peek() in ("^", "_") and self.peek():
+            c = self.peek()
+            self.i += 1
+            arg = self.script_arg()
+            if arg is None:
+                raise FormulaError("Nach «%s» fehlt etwas." % c)
+            base = nodes.pop() if nodes else ("t", "", False, False)
+            if base[0] != "scr":
+                base = ("scr", base, None, None)
+            _, b, sup, sub = base
+            nodes.append(("scr", b, arg if c == "^" else sup, arg if c == "_" else sub))
+        return nodes
+
+    def script_arg(self):
+        """Inhalt einer Hoch-/Tiefzahl: {…}, eine ganze Zahl (x^12 = x hoch 12) oder ein Zeichen/Befehl."""
+        while self.peek() == " ":
+            self.i += 1
+        j = self.i
+        while j < len(self.s) and self.s[j].isdigit():
+            j += 1
+        if j - self.i > 1:
+            num = self.s[self.i:j]
+            self.i = j
+            return ("t", num, False, True)
+        return self.atom()
+
+    def group(self):
+        if self.peek() != "{":
+            raise FormulaError("Hier wird «{» erwartet (Position %d)." % (self.i + 1))
+        self.i += 1
+        nodes = self.parse(until="}")
+        if self.peek() != "}":
+            raise FormulaError("Eine Klammer «{» wird nicht geschlossen.")
+        self.i += 1
+        return ("grp", nodes)
+
+    def raw_group(self):
+        """Inhalt von {…} als Text (für \\text)."""
+        if self.peek() != "{":
+            raise FormulaError("Nach \\text wird «{» erwartet.")
+        level, start = 0, self.i
+        while self.i < len(self.s):
+            c = self.s[self.i]
+            if c == "{":
+                level += 1
+            elif c == "}":
+                level -= 1
+                if level == 0:
+                    self.i += 1
+                    return self.s[start + 1:self.i - 1]
+            self.i += 1
+        raise FormulaError("Eine Klammer «{» wird nicht geschlossen.")
+
+    def atom(self):
+        c = self.peek()
+        if not c:
+            return None
+        if c == "{":
+            return self.group()
+        if c == "\\":
+            return self.command()
+        self.i += 1
+        if c == "\n":
+            return ("nl",)
+        if c in " \t\r":
+            return ("sp", 0.0)                       # Leerzeichen setzt der Formelsatz selbst (wie LaTeX)
+        if c == "-":
+            return ("t", "−", False, True)          # echtes Minuszeichen
+        return ("t", c, c.isalpha() and c.isascii(), False)
+
+    def delimiter(self):
+        """Zeichen nach \\left / \\right: ( ) [ ] | . \\{ \\} \\langle …"""
+        c = self.peek()
+        if not c:
+            raise FormulaError("Nach \\left bzw. \\right fehlt die Klammer.")
+        if c == "\\":
+            self.i += 1
+            start = self.i
+            while self.i < len(self.s) and self.s[self.i].isalpha():
+                self.i += 1
+            name = self.s[start:self.i]
+            if not name and self.i < len(self.s):
+                name = self.s[self.i]
+                self.i += 1
+            return SYMBOLS.get(name, "")
+        self.i += 1
+        return "" if c == "." else c
+
+    def command(self):
+        self.i += 1
+        if self.i >= len(self.s):
+            return ("t", "\\", False, True)
+        c = self.s[self.i]
+        if not c.isalpha():
+            self.i += 1
+            if c == "\\":
+                return ("nl",)
+            if c in SPACES:
+                return ("sp", SPACES[c])
+            return ("t", SYMBOLS.get(c, c), False, True)
+        start = self.i
+        while self.i < len(self.s) and self.s[self.i].isalpha():
+            self.i += 1
+        name = self.s[start:self.i]
+        if name == "frac":
+            return ("frac", self.group(), self.group())
+        if name == "sqrt":
+            idx = None
+            if self.peek() == "[":
+                self.i += 1
+                idx = ("grp", self.parse(until="]"))
+                if self.peek() != "]":
+                    raise FormulaError("«[» bei \\sqrt wird nicht geschlossen.")
+                self.i += 1
+            return ("sqrt", idx, self.group())
+        if name in ("text", "mathrm", "textrm"):
+            return ("t", self.raw_group(), False, True)
+        if name in GREEK:
+            return ("t", GREEK[name], name[0].islower(), False)
+        if name in BIG_OPS:
+            return ("big", BIG_OPS[name])
+        if name in SYMBOLS:
+            return ("t", SYMBOLS[name], False, True)
+        if name in FUNCS:
+            return ("t", name, False, True)
+        if name in SPACES:
+            return ("sp", SPACES[name])
+        if name == "left":
+            left = self.delimiter()
+            self.depth += 1
+            if self.depth > MAX_DEPTH:
+                raise FormulaError("Die Formel ist zu tief verschachtelt.")
+            inner = []
+            while True:
+                if self.i >= len(self.s):
+                    raise FormulaError("Zu \\left fehlt das passende \\right.")
+                if self.s.startswith("\\right", self.i) and not self.s[self.i + 6:self.i + 7].isalpha():
+                    self.i += 6
+                    right = self.delimiter()
+                    break
+                inner += self.parse_one()
+            self.depth -= 1
+            return ("delim", left, inner, right)
+        if name == "right":
+            raise FormulaError("\\right ohne passendes \\left.")
+        if name in ("big", "Big", "displaystyle"):
+            return ("sp", 0)
+        raise FormulaError("Unbekannter Befehl «\\%s»." % name)
+
+
+def parse(src):
+    p = _Parser(src or "")
+    nodes = p.parse()
+    if p.i < len(p.s):
+        raise FormulaError("Unerwartetes Zeichen «%s» (Position %d)." % (p.peek(), p.i + 1))
+    return nodes
+
+
+# --------------------------------------------------------------------------
+# Layout (y-Achse nach unten, Grundlinie bei y = 0)
+# --------------------------------------------------------------------------
+class _Box:
+    __slots__ = ("w", "asc", "desc", "items")
+
+    def __init__(self, w=0.0, asc=0.0, desc=0.0, items=None):
+        self.w, self.asc, self.desc, self.items = w, asc, desc, items or []
+
+    def shifted(self, dx, dy):
+        out = []
+        for it in self.items:
+            if it[0] == "t":
+                out.append(("t", it[1] + dx, it[2] + dy) + it[3:])
+            elif it[0] == "l":
+                out.append(("l", it[1] + dx, it[2] + dy, it[3] + dx, it[4] + dy, it[5]))
+            else:
+                out.append(("p", [(x + dx, y + dy) for x, y in it[1]], it[2]))
+        return out
+
+
+class _Layout:
+    def __init__(self, spec, bold=False):
+        self.spec = spec
+        self.bold = bold
+        self.script = 0          # >0: innerhalb von Hoch-/Tiefzahlen (dort enger setzen)
+
+    def small_node(self, n, size):
+        self.script += 1
+        try:
+            return self.node(n, size)
+        finally:
+            self.script -= 1
+
+    def text(self, s, size, italic):
+        fs = te.fontset(self.spec, self.bold, italic)
+        w = fs.width(s, size)
+        if italic:
+            w += 0.04 * size          # etwas Luft nach kursiven Buchstaben
+        return _Box(w, 0.72 * size, 0.22 * size, [("t", 0.0, 0.0, s, size, self.bold, italic)])
+
+    def seq(self, nodes, size):
+        rows, cur = [], []
+        for n in nodes:
+            if n[0] == "nl":
+                rows.append(cur)
+                cur = []
+            else:
+                cur.append(n)
+        rows.append(cur)
+        if len(rows) > 1:
+            return self.rows([self.line(r, size) for r in rows], size)
+        return self.line(cur, size)
+
+    @staticmethod
+    def kind(n):
+        """Art eines Elements für die Abstände (wie im Formelsatz üblich)."""
+        if n[0] == "scr":
+            return _Layout.kind(n[1])
+        if n[0] == "big":
+            return "op"
+        if n[0] == "t" and len(n[1]) == 1:
+            c = n[1]
+            if c in RELATIONS:
+                return "rel"
+            if c in BINARY:
+                return "bin"
+            if c in OPENING:
+                return "open"
+            if c in ",;":
+                return "punct"
+        if n[0] == "sp":
+            return "sp"
+        return "ord"
+
+    def line(self, nodes, size):
+        box = _Box(0.0, 0.72 * size, 0.22 * size)
+        prev = None
+        small = self.script > 0                # in Hoch-/Tiefzahlen enger setzen
+        for n in nodes:
+            k = self.kind(n)
+            if k == "bin" and prev in (None, "rel", "bin", "open", "punct", "op"):
+                k = "ord"                       # Vorzeichen, z. B. −3
+            gap = 0.0
+            if k == "rel" and prev is not None:
+                gap = 0.0 if small else 0.28
+            elif k == "bin":
+                gap = 0.0 if small else 0.22
+            elif prev in ("rel",) and k not in ("punct",):
+                gap = 0.0 if small else 0.28
+            elif prev == "bin":
+                gap = 0.0 if small else 0.22
+            elif prev == "punct":
+                gap = 0.0 if small else 0.17
+            elif prev == "op" and k in ("ord", "op", "open"):
+                gap = 0.12
+            box.w += gap * size
+            b = self.node(n, size)
+            box.items += b.shifted(box.w, 0)
+            box.w += b.w
+            box.asc = max(box.asc, b.asc)
+            box.desc = max(box.desc, b.desc)
+            if k != "sp":
+                prev = k
+        return box
+
+    def rows(self, boxes, size):
+        out = _Box(max(b.w for b in boxes))
+        y, first = 0.0, True
+        for b in boxes:
+            if not first:
+                y += b.asc
+            out.items += b.shifted(0, y)
+            if first:
+                out.asc = b.asc
+                first = False
+            y += b.desc + 0.35 * size
+        out.desc = y - 0.35 * size
+        return out
+
+    def node(self, n, size):
+        k = n[0]
+        if k == "t":
+            return self.text(n[1], size, n[2] and not n[3])
+        if k == "sp":
+            return _Box(n[1] * size, 0, 0)
+        if k == "grp":
+            return self.seq(n[1], size)
+        if k == "big":
+            s = size * 1.35
+            b = self.text(n[1], s, False)
+            items = b.shifted(0.05 * size, 0.18 * size)
+            return _Box(b.w + 0.1 * size, 0.95 * s, 0.3 * s, items)
+        if k == "scr":
+            return self.scripts(n, size)
+        if k == "frac":
+            return self.frac(n, size)
+        if k == "sqrt":
+            return self.sqrt(n, size)
+        if k == "delim":
+            return self.delim(n, size)
+        return _Box()
+
+    def delim(self, n, size):
+        _, left, nodes, right = n
+        body = self.seq(nodes, size)
+        h = max(body.asc + body.desc, 0.94 * size)
+        dsize = max(size, h * 1.08)                 # Klammergrösse passend zum Inhalt
+        out = _Box(0.0, max(body.asc, 0.72 * size), max(body.desc, 0.22 * size))
+
+        def glyph(ch):
+            if not ch:
+                return _Box()
+            g = self.text(ch, dsize, False)
+            # Klammer vertikal am Inhalt zentrieren
+            center = (body.desc - body.asc) / 2
+            baseline = center + 0.32 * dsize
+            return _Box(g.w, 0, 0, g.shifted(0, baseline))
+        lg, rg = glyph(left), glyph(right)
+        out.items += lg.items
+        out.items += body.shifted(lg.w, 0)
+        out.items += rg.shifted(lg.w + body.w, 0)
+        out.w = lg.w + body.w + rg.w
+        return out
+
+    def limits(self, n, size):
+        """∑, ∏ …: Grenzen zentriert darüber und darunter."""
+        _, base_n, sup_n, sub_n = n
+        base = self.node(base_n, size)
+        small = max(size * 0.7, 4.0)
+        sup = self.small_node(sup_n, small) if sup_n is not None else None
+        sub = self.small_node(sub_n, small) if sub_n is not None else None
+        w = max(base.w, sup.w if sup else 0, sub.w if sub else 0)
+        out = _Box(w, base.asc, base.desc, base.shifted((w - base.w) / 2, 0))
+        gap = 0.12 * size
+        if sup is not None:
+            y = -(base.asc + gap + sup.desc)
+            out.items += sup.shifted((w - sup.w) / 2, y)
+            out.asc = -y + sup.asc
+        if sub is not None:
+            y = base.desc + gap + sub.asc
+            out.items += sub.shifted((w - sub.w) / 2, y)
+            out.desc = y + sub.desc
+        return out
+
+    def scripts(self, n, size):
+        _, base_n, sup_n, sub_n = n
+        if base_n[0] == "big" and base_n[1] in LIMIT_OPS and not self.script:
+            return self.limits(n, size)
+        base = self.node(base_n, size)
+        small = max(size * 0.7, 4.0)
+        out = _Box(base.w, base.asc, base.desc, list(base.items))
+        extra = 0.0
+        if sup_n is not None:
+            sup = self.small_node(sup_n, small)
+            rise = max(0.42 * size, base.asc - 0.45 * sup.asc)
+            out.items += sup.shifted(base.w, -rise)
+            out.asc = max(out.asc, rise + sup.asc)
+            extra = max(extra, sup.w)
+        if sub_n is not None:
+            sub = self.small_node(sub_n, small)
+            drop = 0.2 * size if sup_n is None else 0.28 * size
+            drop = max(drop, base.desc * 0.6)
+            out.items += sub.shifted(base.w, drop)
+            out.desc = max(out.desc, drop + sub.desc)
+            extra = max(extra, sub.w)
+        out.w = base.w + extra + 0.03 * size
+        return out
+
+    def frac(self, n, size):
+        small = max(size * 0.85, 4.0)
+        num = self.node(n[1], small)
+        den = self.node(n[2], small)
+        axis, gap = 0.27 * size, 0.14 * size
+        thick = max(0.055 * size, 0.5)
+        pad = 0.12 * size
+        w = max(num.w, den.w) + 2 * pad
+        out = _Box(w)
+        ny = -(axis + gap + num.desc)
+        dy = -axis + gap + den.asc
+        out.items += num.shifted((w - num.w) / 2, ny)
+        out.items += den.shifted((w - den.w) / 2, dy)
+        out.items.append(("l", pad * 0.5, -axis, w - pad * 0.5, -axis, thick))
+        out.asc = axis + gap + num.desc + num.asc
+        out.desc = dy + den.desc
+        out.w = w + 0.08 * size
+        return out
+
+    def sqrt(self, n, size):
+        _, idx_n, body_n = n
+        body = self.node(body_n, size)
+        pad = 0.12 * size
+        top = body.asc + pad
+        lw = max(0.055 * size, 0.5)
+        x0 = 0.0
+        idx_items = []
+        if idx_n is not None:
+            idx = self.small_node(idx_n, max(size * 0.55, 4.0))
+            x0 = max(0.0, idx.w - 0.25 * size)
+            idx_items = idx.shifted(0, -(0.35 * size + idx.desc))
+        rad = [(x0 + 0.02 * size, -0.28 * size), (x0 + 0.14 * size, -0.36 * size),
+               (x0 + 0.3 * size, body.desc), (x0 + 0.5 * size, -top),
+               (x0 + 0.55 * size + body.w + 0.08 * size, -top)]
+        out = _Box(x0 + 0.55 * size + body.w + 0.15 * size, top + lw, max(body.desc, 0.22 * size))
+        out.items = idx_items + body.shifted(x0 + 0.55 * size, 0) + [("p", rad, lw)]
+        return out
+
+
+def layout(src, spec=None, size=14.0, bold=False):
+    """Formel setzen. Gibt (items, breite, höhe) mit Ursprung oben links zurück."""
+    nodes = parse(src)
+    lay = _Layout(spec or {"family": "serif"}, bold)
+    box = lay.seq(nodes, size)
+    pad = 0.06 * size
+    items = box.shifted(pad, box.asc + pad)
+    return items, box.w + 2 * pad, box.asc + box.desc + 2 * pad
+
+
+# Schnellwahl für den Formel-Dialog: (Beschriftung, einzufügender Text, Tooltip)
+PALETTE = [
+    ("xʸ", "^{}", "Hochzahl – beliebig: x^y, x^{n+1}, e^{-x}"),
+    ("xₙ", "_{}", "Tiefzahl – beliebig: a_n, a_{ij}, x_{i+1}"),
+    ("xₙʸ", "_{}^{}", "Tief- und Hochzahl: x_i^2, x_{n}^{k}"),
+    ("a⁄b", "\\frac{a}{b}", "Bruch"), ("√", "\\sqrt{x}", "Wurzel"), ("ⁿ√", "\\sqrt[n]{x}", "n-te Wurzel"),
+    ("∑", "\\sum_{i=1}^{n} ", "Summe"), ("∫", "\\int_{a}^{b} ", "Integral"), ("∏", "\\prod_{i=1}^{n} ", "Produkt"),
+    ("lim", "\\lim_{x \\to \\infty} ", "Grenzwert"), ("±", "\\pm ", "plus/minus"), ("×", "\\times ", "mal"),
+    ("·", "\\cdot ", "Malpunkt"), ("÷", "\\div ", "geteilt"), ("≤", "\\le ", "kleiner gleich"),
+    ("≥", "\\ge ", "grösser gleich"), ("≠", "\\neq ", "ungleich"), ("≈", "\\approx ", "ungefähr"),
+    ("∞", "\\infty ", "unendlich"), ("→", "\\to ", "Pfeil"), ("⇒", "\\Rightarrow ", "folgt"),
+    ("∈", "\\in ", "Element von"), ("∂", "\\partial ", "partielle Ableitung"), ("∇", "\\nabla ", "Nabla"),
+    ("°", "\\degree ", "Grad"), ("α", "\\alpha ", "alpha"), ("β", "\\beta ", "beta"), ("γ", "\\gamma ", "gamma"),
+    ("δ", "\\delta ", "delta"), ("ε", "\\varepsilon ", "epsilon"), ("θ", "\\theta ", "theta"),
+    ("λ", "\\lambda ", "lambda"), ("μ", "\\mu ", "mu"), ("π", "\\pi ", "pi"), ("σ", "\\sigma ", "sigma"),
+    ("φ", "\\varphi ", "phi"), ("ω", "\\omega ", "omega"), ("Δ", "\\Delta ", "Delta"), ("Σ", "\\Sigma ", "Sigma"),
+    ("Ω", "\\Omega ", "Omega"), ("Text", "\\text{ }", "normaler Text in der Formel"),
+]

@@ -1,0 +1,14 @@
+# PDF Editor – Laufzeit-Abhängigkeiten (Windows 64 Bit, Python 3.10–3.15)
+# Exakte Versionen + SHA-256-Hashes. Quelle: https://pypi.org (Hashes mit PyPI abgeglichen).
+# Installation (macht build.bat automatisch):
+#   pip install --require-hashes --only-binary=:all: --no-deps -r requirements.txt
+# Aktualisieren: Version ändern UND neuen Hash von https://pypi.org/project/<paket>/#files eintragen.
+# 1.8.0: PyMuPDF 1.26.7 -> 1.28.2 (MuPDF 1.28.2) wegen CVE-2026-3308 und CVE-2026-7233 (siehe DOKUMENTATION 3.11).
+pymupdf==1.28.2 \
+    --hash=sha256:ebd244918798502d7b4504c90410d1711a4d7675a32584ca30f1bab419ecbffe
+PySide6-Essentials==6.12.0 \
+    --hash=sha256:c9a95102aa23c1f86516a30d5a9be37552d324eee7e567eb7508973f1218cb42
+shiboken6==6.12.0 \
+    --hash=sha256:a1906cb8116869178c64b6bab52623bbc8b4ceed7b30bfc3c9aa0f6e67f6438e
+fonttools==4.68.0 \
+    --hash=sha256:d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104
