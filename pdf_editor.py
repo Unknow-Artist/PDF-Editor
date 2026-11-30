@@ -23,6 +23,7 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--selftest-
     _fail = _sec.block_network()
     import pymupdf as _fz
     import PySide6.QtWidgets as _qtw
+    import PySide6.QtCore as _qtc
     import boxes as _bx
     import dialogs as _dg
     import textengine as _te
@@ -38,10 +39,19 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--selftest-
             return False
     _importable = sorted(m for m in ("PySide6.QtNetwork", "http.client", "urllib.request", "ftplib", "smtplib",
                                      "ssl", "_ssl") if _spec(m))
+    try:                                                  # CVE-2026-112036: Signier-Funktionen gesperrt?
+        _fz.mupdf.pdf_sign_signature(None, None, None)
+        _sign_blocked = False
+    except _sec.SecurityError:
+        _sign_blocked = True
+    except Exception:
+        _sign_blocked = False
     _out = _json.dumps({"network_failures": _fail, "forbidden_loaded": _bad_loaded,
-                        "importable": _importable, "frozen": bool(getattr(sys, "frozen", False))})
+                        "importable": _importable, "frozen": bool(getattr(sys, "frozen", False)),
+                        "signing_blocked": _sign_blocked, "mupdf": _fz.VersionFitz,
+                        "qt": _qtc.qVersion()})
     os.write(1, (_out + "\n").encode("utf-8"))
-    sys.exit(0 if not _fail and not _bad_loaded else 4)
+    sys.exit(0 if not _fail and not _bad_loaded and _sign_blocked else 4)
 
 import pymupdf as fz
 from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRectF,
@@ -66,7 +76,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import apply_theme
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "1.9.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "1.9.3"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -405,7 +415,7 @@ TOOLS = [
      "Unterschrift: Klicken oder Rechteck aufziehen, um die Unterschrift zu platzieren."),
     (T_STAMP, "Stempel", "🔖 Stempel", "G", "Stempel: An die gewünschte Stelle klicken."),
     (T_REDACT_TEXT, "Text schwärzen", "⬛ Text schwärzen", "J",
-     "Text schwärzen: Wie beim Markieren über den Text ziehen = genau diesen Text zur Schwärzung MARKIEREN "
+     "Text schwärzen: Über den Text ziehen = genau diese Buchstaben zur Schwärzung MARKIEREN (auch Teile eines Wortes) "
      "(Vorschau, Inhalt noch unverändert). Endgültig entfernen: «⬛ Anwenden» bzw. Strg+Shift+Q."),
     (T_REDACT, "Bereich schwärzen", "⬛ Bereich schwärzen", "Q",
      "Bereich schwärzen: Bereich aufziehen = zur Schwärzung MARKIEREN (Vorschau, Inhalt noch unverändert). "
@@ -886,8 +896,8 @@ class PdfView(QGraphicsView):
             pno, start, ssp = self.drag_start
             end = self.to_pdf(pno, sp)
             self.clear_overlay()
-            if t == T_REDACT_TEXT:          # Vorschau wie beim Bereich schwärzen (dunkel, roter Rahmen)
-                for r in self.win.select_lines(pno, start, end):
+            if t == T_REDACT_TEXT:          # Vorschau wie beim Bereich schwärzen (dunkel, roter Rahmen), zeichengenau
+                for r in self.win.select_char_lines(pno, start, end):
                     self.add_overlay_rect(self.to_scene(pno, r), QPen(QColor("#d32f2f"), 1.5, Qt.DashLine),
                                           QColor(0, 0, 0, 120))
             elif t in TEXTSEL_TOOLS:
@@ -1146,6 +1156,7 @@ class MainWindow(QMainWindow):
         self.open_password = None
         self.undo_stack, self.redo_stack = [], []
         self.words_cache, self.spans_cache, self.boxes_cache, self.objs_cache = {}, {}, {}, {}
+        self.chars_cache = {}
         self.mark_color = _setting_color(self.settings, "mark_color", MARK_COLORS[0][1])
         self.pen_color = _setting_color(self.settings, "pen_color", PEN_COLORS[0][1])
         self.pen_width = _setting_float(self.settings, "pen_width", 2.0, 1, 40)
@@ -1963,8 +1974,13 @@ class MainWindow(QMainWindow):
         except Exception:
             return self.doc
         if self.needs_subset:
+            # Schriften reduzieren NUR im begrenzten Prüfprozess (MuPDF-Subsetter verarbeitet auch fremde
+            # Schriften; siehe CVE-2026-7233). Scheitert das, wird ohne Reduktion gespeichert.
             try:
-                out.subset_fonts()
+                data, _notes = sec.probe_optimize(out.tobytes(), subset=True)
+                opt = sec.reopen(data)
+                if opt.page_count == out.page_count:
+                    out = opt
             except Exception:
                 pass
         return out
@@ -2340,16 +2356,21 @@ class MainWindow(QMainWindow):
         try:
             data = self.doc.tobytes()
             before = len(data)
-            out = sec.reopen(data)
             notes = []
+            # Bilder und Schriften (auch aus fremden PDFs) nur im begrenzten Prüfprozess verarbeiten (ab 1.9.3)
             try:
-                out.rewrite_images(dpi_threshold=dpi + 20, dpi_target=dpi, quality=quality)
-            except Exception:
-                notes.append("Bilder konnten nicht komprimiert werden.")
-            try:
-                out.subset_fonts()
-            except Exception:
-                notes.append("Schriften konnten nicht reduziert werden.")
+                opt, step_notes = sec.probe_optimize(data, subset=True, images=dict(
+                    dpi_threshold=dpi + 20, dpi_target=dpi, quality=quality))
+                out = sec.reopen(opt)
+                if out.page_count != self.doc.page_count:
+                    raise sec.SecurityError("Seitenzahl stimmt nicht")
+                if any(n.startswith("images:") for n in step_notes):
+                    notes.append("Bilder konnten nicht komprimiert werden.")
+                if any(n.startswith("fonts:") for n in step_notes):
+                    notes.append("Schriften konnten nicht reduziert werden.")
+            except sec.SecurityError as ex:
+                out = sec.reopen(data)
+                notes.append("Bilder und Schriften wurden nicht verkleinert (Prüfprozess: %s)." % ex)
         except Exception as ex:
             QApplication.restoreOverrideCursor()
             QMessageBox.warning(self, APP_NAME, "Fehler beim Vorbereiten: %s" % ex)
@@ -2680,6 +2701,7 @@ class MainWindow(QMainWindow):
     def _page_changed(self, pno):
         self.marks_cache.pop(pno, None)
         self.words_cache.pop(pno, None)
+        self.chars_cache.pop(pno, None)
         self.spans_cache.pop(pno, None)
         self.boxes_cache.pop(pno, None)
         self.objs_cache.pop(pno, None)
@@ -2693,6 +2715,7 @@ class MainWindow(QMainWindow):
 
     def _invalidate_caches(self):
         self.words_cache, self.spans_cache, self.boxes_cache, self.objs_cache = {}, {}, {}, {}
+        self.chars_cache = {}
         self.marks_cache = {}
 
     def _modify(self, pno, func):
@@ -3102,6 +3125,61 @@ class MainWindow(QMainWindow):
             w.sort(key=lambda x: (x[5], x[6], x[7]))
             self.words_cache[pno] = w
         return self.words_cache[pno]
+
+    def chars(self, pno):
+        """Alle Zeichen der Seite in Lesereihenfolge (für «Text schwärzen» auf Buchstabenebene)."""
+        if pno not in self.chars_cache:
+            try:
+                self.chars_cache[pno] = sec.page_chars(self.doc[pno])
+            except Exception:
+                self.chars_cache[pno] = []
+        return self.chars_cache[pno]
+
+    def select_chars(self, pno, start, end):
+        """
+        Zeichen zwischen Start- und Endpunkt in Lesereihenfolge (wie Textauswahl in PDF-Programmen,
+        aber zeichengenau). Start/Ende = Zeichen unter dem Punkt bzw. das nächstgelegene. Liegt keiner
+        der beiden Punkte auf (oder unmittelbar an) einem ausgewählten Zeichen, ist die Auswahl leer.
+        """
+        chars = [c for c in self.chars(pno)]
+        if not chars:
+            return []
+
+        def nearest(p):
+            best, bd = 0, None
+            for i, c in enumerate(chars):
+                r = c[2]
+                if r.contains(p):
+                    return i
+                dx = max(r.x0 - p.x, 0, p.x - r.x1)
+                dy = max(r.y0 - p.y, 0, p.y - r.y1)
+                d = dx * dx + 4 * dy * dy
+                if bd is None or d < bd:
+                    best, bd = i, d
+            return best
+
+        a, b = nearest(start), nearest(end)
+        if a > b:
+            a, b = b, a
+        sel = chars[a:b + 1]
+        near = [c[2] + (-3, -3, 3, 3) for c in (chars[a], chars[b])]
+        if not any(r.contains(start) or r.contains(end) for r in near):
+            return []
+        return sel
+
+    def select_char_lines(self, pno, start, end):
+        """Vorschau-Rechtecke je Zeile für die zeichengenaue Auswahl (ohne Leerzeichen am Rand)."""
+        lines, order = {}, []
+        for c in self.select_chars(pno, start, end):
+            if not c[1].strip():
+                continue
+            k = c[0][:2]
+            if k not in lines:
+                lines[k] = fz.Rect(c[2])
+                order.append(k)
+            else:
+                lines[k] |= c[2]
+        return [lines[k] for k in order]
 
     def blocks(self, pno):
         """Textblöcke (Absätze) der Seite – ohne den Inhalt eigener Textfelder."""
@@ -3986,15 +4064,13 @@ class MainWindow(QMainWindow):
             self._marked_status()
 
     def text_redaction_rects(self, pno, start, end):
-        """Flächen für «Text schwärzen»: je ausgewählter Textzeile ein Rechteck um genau diese Wörter
-        (vorher an einer Kopie der Seite geprüft, siehe security.text_redaction_rects)."""
-        sel = self.select_words(pno, start, end)
-        # Anders als beim Markieren: Ziehen im leeren Bereich wählt NICHT die nächstgelegenen Wörter aus –
-        # Start- oder Endpunkt muss auf (oder unmittelbar an) einem ausgewählten Wort liegen.
-        near = [fz.Rect(w[:4]) + (-3, -3, 3, 3) for w in sel]
-        if not any(r.contains(start) or r.contains(end) for r in near):
+        """Flächen für «Text schwärzen»: je ausgewählter Textzeile ein Rechteck um genau die ausgewählten
+        ZEICHEN – auch Teile eines Wortes (vorher an einer Kopie der Seite geprüft, siehe
+        security.text_redaction_rects)."""
+        sel = self.select_chars(pno, start, end)
+        keys = {c[0] for c in sel if c[1].strip()}
+        if not keys:
             return []
-        keys = {(w[5], w[6], w[7]) for w in sel}
         return sec.text_redaction_rects(self.doc[pno], keys)
 
     def mark_text_redaction(self, pno, start, end):
@@ -4498,7 +4574,7 @@ class MainWindow(QMainWindow):
                  ("Text-Dialog", "Strg+Shift+↑ / ↓", "Hoch- / Tiefstellen"),
                  ("Text-Dialog", "x^y  a_n  x^{…}  a_{…}", "Hoch-/Tiefstellen beim Tippen"),
                  ("Seiten", "Strg+L / Strg+R", "Seite drehen"),
-                 ("Schwärzen", "J, über Text ziehen", "Text zur Schwärzung markieren (Vorschau)"),
+                 ("Schwärzen", "J, über Text ziehen", "Buchstaben zur Schwärzung markieren (zeichengenau, Vorschau)"),
                  ("Schwärzen", "Q, Bereich aufziehen", "Bereich zur Schwärzung markieren (Vorschau)"),
                  ("Schwärzen", "Strg+Shift+Q", "Markierte Bereiche endgültig schwärzen"),
                  ("Seiten", "Strg+Shift+N", "Leere Seite einfügen"), ("Seiten", "Strg+Shift+A", "PDF anhängen"),

@@ -1,0 +1,152 @@
+{
+  "_info": [
+    "Geprüfte Liste bekannter Sicherheitslücken der C-Bibliotheken im Programm (MuPDF in PyMuPDF, Qt in PySide6)",
+    "und begründete Ausnahmen. Wird von cve_check.py beim Bauen ausgewertet. Python-Pakete werden zusätzlich",
+    "online über pypi.org geprüft (Feld 'vulnerabilities', Daten aus der OSV-Datenbank).",
+    "Pflege: bei jedem Abhängigkeits-Update und mindestens monatlich mit NVD/OSV/Herstellerhinweisen abgleichen.",
+    "Eine Ausnahme braucht: reason, reviewed_by, date, expires (JJJJ-MM-TT). Abgelaufene Ausnahmen gelten nicht."
+  ],
+  "reviewed": "2026-11-30",
+  "entries": [
+    {
+      "id": "CVE-2026-112036",
+      "component": "mupdf",
+      "introduced": "1.28.0",
+      "last_affected": "1.28.5",
+      "severity": "medium",
+      "cvss": 5.3,
+      "summary": "Double Free in free_char_list (pdf-xref.c), Signatur-Sperre (Signature Locking)",
+      "reachable": false,
+      "reachability": "Erreichbar nur über die Signier-Funktionen (pdf_sign_signature..., pdf_signature_set_value -> enact_sig_locking), nicht beim Öffnen, Darstellen oder Speichern. Der PDF Editor signiert nicht digital; security.disable_signing_api() sperrt diese Funktionen zusätzlich im Programm (Test: review_test/deps_test).",
+      "fix": "Upstream-Commit 3984925b660afb8a781ddf504021e91be1bc671e. MuPDF 1.28.6 (PyMuPDF 2.2) enthält ihn laut Versionshinweis nicht; PyMuPDF 2.x verschiebt ausserdem beim Schwärzen Text (Regressionstest). Kein PyMuPDF mit Korrektur verfügbar.",
+      "sources": ["https://vuldb.com/cve/CVE-2026-112036", "https://osv.dev/vulnerability/UBUNTU-CVE-2026-112036", "https://security-tracker.debian.org/tracker/CVE-2026-112036"]
+    },
+    {
+      "id": "CVE-2026-7233",
+      "component": "mupdf",
+      "last_affected": "1.28.0",
+      "severity": "medium",
+      "summary": "Lesen ausserhalb des Speichers in fz_subset_cff_for_gids (CFF)",
+      "sources": ["https://security-tracker.debian.org/tracker/CVE-2026-7233"]
+    },
+    {
+      "id": "CVE-2026-3308",
+      "component": "mupdf",
+      "last_affected": "1.27.0",
+      "severity": "high",
+      "cvss": 7.8,
+      "summary": "Ganzzahlüberlauf in pdf_load_image_imp, Heap-Überlauf",
+      "sources": ["https://kb.cert.org/vuls/id/951662"]
+    },
+    {
+      "id": "CVE-2026-25556",
+      "component": "mupdf",
+      "introduced": "1.23.0",
+      "last_affected": "1.27.0",
+      "severity": "high",
+      "cvss": 7.5,
+      "summary": "Double Free in fz_fill_pixmap_from_display_list (Barcode-Erkennung)",
+      "sources": ["https://osv.dev/vulnerability/CVE-2026-25556"]
+    },
+    {
+      "id": "CVE-2026-40505",
+      "component": "mupdf",
+      "fixed": "1.27.0",
+      "severity": "low",
+      "summary": "ANSI-Injektion in mutool (Kommandozeilenwerkzeug, nicht enthalten)",
+      "sources": ["https://security-tracker.debian.org/tracker/source-package/mupdf"]
+    },
+    {
+      "id": "CVE-2026-105924",
+      "component": "qt",
+      "introduced": "5.12.0",
+      "last_affected": "6.12.0",
+      "severity": "unknown",
+      "summary": "NULL-Zeiger in QCborValue (CBOR-nach-JSON-Umwandlung), Qt Core, Absturz",
+      "reachable": false,
+      "reachability": "Der PDF Editor verwendet weder QCborValue noch QJsonDocument (JSON nur über das Python-Modul json). Quelltextprüfung in deps_test.py.",
+      "fix": "Qt 6.12.1; PySide6 6.12.1 ist auf PyPI noch nicht verfügbar.",
+      "exception": {
+        "reason": "Nicht erreichbar: keine CBOR/JSON-Funktionen von Qt im Programm (automatisch geprüft). Aktualisieren, sobald PySide6 6.12.1 auf PyPI erscheint.",
+        "reviewed_by": "Sicherheitsprüfung 1.9.3",
+        "date": "2026-11-30",
+        "expires": "2027-02-28"
+      },
+      "sources": ["https://www.qt.io/blog/security-advisory-cve-2026-105924", "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    },
+    {
+      "id": "CVE-2026-116337",
+      "component": "qt",
+      "module": "QtNetwork",
+      "last_affected": "6.12.0",
+      "severity": "unknown",
+      "summary": "Speicherverbrauch bei HTTP-Antworten (Qt Network)",
+      "reachable": false,
+      "reachability": "Modul nicht im Programm (Bundle-Prüfung bricht ab, falls doch enthalten).",
+      "exception": {"reason": "Qt Network ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
+      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    },
+    {
+      "id": "CVE-2026-110944",
+      "component": "qt",
+      "module": "QtHttpServer",
+      "introduced": "6.4.0",
+      "last_affected": "6.12.0",
+      "severity": "unknown",
+      "summary": "Speicherverbrauch in QHttpServer",
+      "reachable": false,
+      "reachability": "Modul nicht im Programm.",
+      "exception": {"reason": "Qt HTTP Server ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
+      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    },
+    {
+      "id": "CVE-2026-114366",
+      "component": "qt",
+      "module": "QtWebSockets",
+      "introduced": "6.6.0",
+      "last_affected": "6.12.0",
+      "severity": "unknown",
+      "summary": "Informationspreisgabe bei der Anmeldung in QWebSocket",
+      "reachable": false,
+      "reachability": "Modul nicht im Programm.",
+      "exception": {"reason": "Qt WebSockets ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
+      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    },
+    {
+      "id": "CVE-2026-111487",
+      "component": "qt",
+      "module": "Qt3D",
+      "introduced": "5.9.0",
+      "last_affected": "6.12.0",
+      "severity": "unknown",
+      "summary": "Schreiben ausserhalb des Speichers im assimp-Import von Qt3D",
+      "reachable": false,
+      "reachability": "Modul nicht im Programm.",
+      "exception": {"reason": "Qt3D ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
+      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    },
+    {
+      "id": "CVE-2026-100140",
+      "component": "qt",
+      "module": "Qt5Compat",
+      "introduced": "6.0.0",
+      "last_affected": "6.12.0",
+      "severity": "unknown",
+      "summary": "Ganzzahlüberlauf beim XML-Lesen in Qt5Compat",
+      "reachable": false,
+      "reachability": "Modul nicht im Programm.",
+      "exception": {"reason": "Qt5Compat ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
+      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    },
+    {
+      "id": "CVE-2026-101201",
+      "component": "qt",
+      "last_affected": "6.11.2",
+      "unclear_for": "6.12.0",
+      "severity": "unknown",
+      "summary": "Lesen ausserhalb des Speichers beim JSON-Lesen (Qt Core). Stand für 6.12.0 in den Quellen nicht eindeutig; nicht erreichbar (kein QJsonDocument im Programm).",
+      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+    }
+  ],
+  "pypi_exceptions": []
+}

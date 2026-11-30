@@ -1,0 +1,8 @@
+# PDF Editor – pip selbst (wird von build.bat zuerst installiert, dann werden alle anderen Pakete damit geladen)
+# Grund (1.9.3): Die mit Python mitgelieferte pip-Version kann bekannte Lücken haben (z. B. CVE-2025-8869,
+# CVE-2026-1703, CVE-2026-3219, CVE-2026-6357, CVE-2026-8643, CVE-2026-13346 – behoben bis pip 26.2).
+# pip 26.3: keine bekannte Lücke laut pypi.org/OSV (Stand 30.11.2026), Python >= 3.10.
+# Exakte Version + SHA-256 (von pypi.org). Installation (macht build.bat automatisch):
+#   python -m pip install --require-hashes --only-binary=:all: --no-deps -r requirements-pip.txt
+pip==26.3 \
+    --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13
