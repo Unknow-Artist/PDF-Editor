@@ -1,6 +1,6 @@
 # PDF Editor – Dokumentation
 
-> **Version 1.8.0** · Stand 29.11.2026
+> **Version 1.9.1** · Stand 30.11.2026
 > Bedienung und Installation: siehe [README.md](README.md). Diese Dokumentation beschreibt die technischen Details der aktuellen Version: wo das Programm Daten ablegt, wie es Sicherheit und Datenschutz umsetzt und wie man es selbst baut.
 
 ## Inhalt
@@ -38,6 +38,7 @@
 | `requirements.txt`, `requirements-build.txt` | Python-Pakete mit festen Versionen und SHA-256-Hashes |
 | `tests/` | Automatische Tests (`run_all.py` startet alle) |
 | `docs/screenshots/` | Bilder für das README |
+| `docs/AENDERUNGEN_1.9.1.md` | Was sich in dieser Version geändert hat (inkl. Prüfbericht und Testergebnissen) |
 
 ---
 
@@ -164,18 +165,23 @@ if (Test-Path 'HKCU:\Software\Timo') {
 | Rückgängig-Speicher | 768 MB | bei sehr grossen PDFs automatisch weniger Rückgängig-Schritte |
 | Textfeld-Daten | 200 KB, 50'000 Zeichen, 5'000 Teile | ungültige Daten werden ignoriert |
 | Formeln | 2'000 Zeichen, 24 Ebenen | Fehlermeldung |
-| **Prüfprozess: Zeit** | 90 s | danach abgebrochen, PDF abgelehnt |
+| **Prüfprozess: Zeit** | 120 s (auch CPU-Zeit) | danach abgebrochen, PDF abgelehnt |
 | **Prüfprozess: Arbeitsspeicher** | 3 GB | darüber: Abbruch, PDF abgelehnt |
+| Prüfprozess: Darstellung jeder Seite | 500'000 Pixel | Probedarstellung verkleinert |
+| Anhänge durchsuchen | 50 MB je Anhang, 200 MB zusammen, 20 eingebettete PDFs, 5'000 ZIP-Einträge | darüber: «nicht geprüft» |
+| Datenströme durchsuchen (Schwärzungsprüfung) | 20 MB je Strom, 300 MB zusammen | darüber: «nicht durchsuchbar» |
 
 Die Werte stehen oben in `security.py`. Vor dem Einlesen wird nur die Dateigrösse geprüft; alle anderen Grenzen prüft zuerst der Prüfprozess (3.3).
 
 ### 3.3 Öffnen und Prüfprozess
-Ablauf: Grösse prüfen → PDF-Kennung prüfen → **Prüfprozess** → aus dem Speicher öffnen (Original wird nicht gesperrt) → JavaScript abschalten **und die Abschaltung prüfen** (sonst wird die PDF nicht geöffnet) → bei Passwortschutz entsperren, nur im Arbeitsspeicher entschlüsselt halten und den entschlüsselten Inhalt erneut im Prüfprozess prüfen → Seiten-/Objektgrenzen prüfen → jede Seite probeweise laden. Automatisch reparierte Dateien werden gemeldet.
+Ablauf: Grösse prüfen → Datei einlesen und Inhalts-Fingerabdruck (SHA-256) bilden → **Prüfprozess** (bei Passwortschutz: Passwort abfragen, im Prüfprozess entsperren und prüfen) → die **vom Prüfprozess neu geschriebene Fassung** aus dem Speicher öffnen (Original wird nicht gesperrt) → JavaScript abschalten **und die Abschaltung prüfen** → Seiten-/Objektgrenzen prüfen. Automatisch reparierte Dateien werden gemeldet.
 
-**Prüfprozess:** Jede fremde PDF (Öffnen, Einfügen, Anhängen, Zuletzt geöffnet, Hineinziehen) wird zuerst in einem **eigenen Prozess** geöffnet – dieselbe EXE mit `--pdf-probe`, ohne Fenster, Daten nur über eine Pipe (es entstehen keine Dateien).
-- **Grenzen:** Windows-Job-Objekt mit 3 GB Speicher, CPU-Zeitgrenze, **keine weiteren Prozesse**, niedrigere Priorität, Netzwerksperre; der Hauptprozess bricht nach 90 Sekunden ab.
-- **Geprüft wird:** Öffnen, JavaScript-Abschaltung, Seiten-/Objektgrenzen, jede Seite laden, Anmerkungen, Formularfelder und Feldwerte, eingebettete Dateien, Lesezeichen, die ersten 20 Seiten probehalber darstellen und Text lesen, aktive Inhalte.
+**Prüfprozess:** Jede fremde PDF (Öffnen, Einfügen, Anhängen, Zuletzt geöffnet, Hineinziehen) wird zuerst in einem **eigenen Prozess** verarbeitet – dieselbe EXE mit `--pdf-probe`, ohne Fenster, Daten nur über eine Pipe (es entstehen keine Dateien).
+- **Grenzen (fail-closed):** Windows-Job-Objekt mit 3 GB Speicher, CPU-Zeitgrenze, **keine weiteren Prozesse**, niedrigere Priorität, Netzwerksperre; unter Linux/macOS (Entwicklung) `setrlimit`. Der Prüfprozess **liest die Grenzen zurück** (Windows: `IsProcessInJob`/`QueryInformationJobObject`, sonst `getrlimit`). Sind sie nicht bestätigt, verarbeitet er nichts; das Hauptprogramm verlangt die Bestätigung (`limited`) und lehnt sonst ab. Der Hauptprozess bricht nach 120 Sekunden ab.
+- **Im Prüfprozess geschieht:** Öffnen, Entsperren, JavaScript-Abschaltung, Seiten-/Objektgrenzen, Anmerkungen, Formularfelder und Feldwerte, eingebettete Dateien, Lesezeichen, **jede Seite verkleinert darstellen**, Text der ersten 20 Seiten vollständig lesen, aktive Inhalte erkennen, die PDF **vollständig neu schreiben** und die neue Fassung zur Kontrolle öffnen. Das Hauptprogramm erhält nur diese neue Fassung.
+- **Anhänge** werden ebenfalls nur im Prüfprozess entpackt und durchsucht (siehe 3.5).
 - **Verhalten:** Stürzt die PDF-Engine im Prüfprozess ab, hängt sie oder überschreitet sie eine Grenze, wird die PDF **nicht geöffnet** und verständlich gemeldet; das bisher offene Dokument bleibt unverändert. Lässt sich der Prüfprozess nicht starten, wird ebenfalls nichts geöffnet.
+- **Was das nicht leistet:** Darstellung, Bearbeitung und Speichern der neu geschriebenen Fassung laufen im Hauptprogramm mit derselben PDF-Engine. Der Prüfprozess ist keine Sandbox (gleiche Benutzerrechte).
 
 **Aktive Inhalte** (JavaScript, automatische Aktionen, Programmstart-Links, Formular-Übermittlung, Anhänge, Multimedia) werden beim Öffnen erkannt und als **Sicherheitshinweis** in der Statusleiste gemeldet – ausgeführt wird davon nichts.
 
@@ -185,25 +191,63 @@ Ablauf: Grösse prüfen → PDF-Kennung prüfen → **Prüfprozess** → aus dem
 3. **Zwischendatei neu öffnen und prüfen** (lesbar, Passwort korrekt, Seitenzahl stimmt; bei geschwärzten Dokumenten zusätzlich die Schwärzungsprüfung),
 4. erst dann das Original **atomar** ersetzen.
 
-Bei jedem Fehler (Festplatte voll, keine Rechte, Datei gesperrt, defekte Ausgabe, Schwärzungsreste) bleibt das Original **unverändert** und die Zwischendatei wird gelöscht. Das gilt für alle Speicherwege (Speichern, Speichern unter, verkleinert, geschützt, Seiten als neue PDF). Wurde die Datei seit dem Öffnen von einem anderen Programm geändert, fragt der Editor vor dem Überschreiben. Der Bilder-Export überschreibt keine Dateien ohne Rückfrage.
+Bei jedem Fehler (Festplatte voll, keine Rechte, Datei gesperrt, defekte Ausgabe, Schwärzungsreste) bleibt das Original **unverändert** und die Zwischendatei wird gelöscht. Das gilt für alle Speicherwege (Speichern, Speichern unter, verkleinert, geschützt, Seiten als neue PDF). Wurde die Datei seit dem Öffnen von einem anderen Programm geändert (erkannt über Grösse **und SHA-256 des Inhalts**), fragt der Editor vor dem Überschreiben.
 
-### 3.5 Schwärzen
-- Entfernt im Bereich **dauerhaft**: Text (auch in eingebetteten Objekten und teilweise überdeckte Zeichen), Bildpixel, überdeckte Grafiken sowie Notizen, Kommentare, Formularfelder, Links und Textfeld-Daten, die den Bereich berühren.
-- **Alle Suchtreffer schwärzen** entfernt den Begriff zusätzlich (Gross-/Kleinschreibung egal) aus Lesezeichen, Dokumenteigenschaften, XMP-Metadaten, Kommentaren, Formularfeldern, Link-Adressen und Textfeld-Daten auf allen Seiten.
-- **Prüfung direkt nach jedem Schwärzen:** kein Text mehr in der Fläche, keine Anmerkung, kein Feld, kein Link und keine Textfeld-Daten, die sie berühren. Schlägt die Prüfung fehl, wird die **ganze Schwärzung zurückgenommen** und gemeldet. Es gibt keine Erfolgsmeldung für eine unbestätigte Schwärzung.
-- **Beim Speichern** eines geschwärzten Dokuments:
-  1. **Gesamtprüfung:** geschwärzte Flächen, «Alle Treffer»-Begriffe im Seitentext, geschwärzte Wörter in Dokumenteigenschaften, XMP, Lesezeichen, Kommentaren, Formularwerten, Links, Textfeld-Daten und Namen/Beschreibungen eingebetteter Dateien. Was nicht geprüft werden konnte, wird als **«nicht geprüft»** gemeldet.
-  2. Angebot, gefundene Reste ebenfalls zu entfernen.
-  3. Angebot **«Dokument bereinigen»** (3.6).
-  4. Ist die Schwärzung danach nicht vollständig bestätigt, wird ausdrücklich gefragt («trotzdem speichern?», Vorgabe: Nein).
-  5. Gründliches Neuschreiben und **Prüfung der gespeicherten Zwischendatei**: Findet sich dort ein nicht ausdrücklich akzeptierter Rest, wird die Zieldatei **nicht** ersetzt.
-  6. **Schwärzungsbericht:** was bestätigt entfernt wurde, was bewusst gespeichert wurde und was nicht geprüft werden konnte. Der **Rückgängig-Verlauf wird gelöscht**, weil er den ungeschwärzten Inhalt enthielt.
-- Bis zum Speichern kann alles mit Strg+Z rückgängig gemacht werden (nur im Arbeitsspeicher).
-- **Grenzen:**
-  - Text, der nur als **Bild** existiert (Scans), wird in den geschwärzten Flächen pixelgenau entfernt, aber von «Alle Suchtreffer schwärzen» und der Restprüfung nicht gefunden (keine Texterkennung).
-  - Der **Inhalt eingebetteter Dateien/Anhänge** wird nicht durchsucht – er wird als «nicht geprüft» gemeldet; vor der Weitergabe mit «Dokument bereinigen» entfernen.
-  - Notizen, Formularfelder und Links, die eine Fläche berühren, werden ganz entfernt (nicht nur der berührte Teil).
-  - Bei sehr vertraulichen Dokumenten das Ergebnis zusätzlich in einem anderen PDF-Programm kontrollieren.
+Liegen gebliebene Zwischendateien (z. B. nach Absturz oder Stromausfall) werden später nur gelöscht, wenn sie genau dem eigenen Namensmuster `.~pdfeditor-XXXXXXXX.tmp` entsprechen, normale Dateien (keine Links), alt genug, unter Linux/macOS vom eigenen Benutzer und leer oder eine PDF sind. Die Zwischendatei erbt die Rechte des Zielordners; unter Windows werden sie bewusst nicht eingeschränkt, weil die Zwischendatei zur fertigen Datei wird und sonst deren Rechte ändern würde. Der Bilder-Export überschreibt keine Dateien ohne Rückfrage.
+
+### 3.5 Schwärzen (echte, dauerhafte Schwärzung)
+
+Der PDF Editor schwärzt **nicht** durch Überdecken. Der Inhalt wird aus der Datei entfernt, erst danach wird die schwarze Fläche als fester Seiteninhalt gezeichnet. Die Bibliothek dafür ist PyMuPDF/MuPDF mit ihrer eigenen Redaction-Funktion (`apply_redactions`).
+
+**Ablauf in zwei Schritten**
+
+| Schritt | Was passiert | Inhalt im Dokument |
+|---|---|---|
+| 1. **Markieren** (Werkzeug `Q`, oder *Alle Suchtreffer schwärzen*) | Die Fläche wird als Schwärzungs-Markierung (PDF-Anmerkung «Redact») angelegt und dunkel schraffiert mit rotem Rahmen angezeigt. Über der Seite erscheint eine rote Hinweisleiste «noch NICHT geschwärzt». Strg+Z, Radierer oder Rechtsklick entfernen eine Markierung. | **unverändert vorhanden** |
+| 2. **Anwenden** («Jetzt endgültig schwärzen…», `Strg+Shift+Q`, Rechtsklick) | Nach einer ausdrücklichen Bestätigung wird pro Seite geschwärzt und geprüft. Am Ende kommt eine Sicherheitsmeldung, was entfernt wurde. | **entfernt** (bis zum Speichern mit Strg+Z umkehrbar) |
+| 3. **Speichern** | Vorschlag: als **neue Datei** `…_geschwaerzt.pdf`; das Original wird nur nach ausdrücklicher Wahl überschrieben. Die Datei wird vollständig neu geschrieben und vor dem Ersetzen geprüft. | **endgültig** |
+
+Andere Aktionen (Text bearbeiten, Bereinigen) wenden Markierungen nie still mit an. Speichern mit offenen Markierungen fragt nach: «jetzt schwärzen», «nur Markierungen speichern (Inhalt lesbar)» oder «Abbrechen» (Vorgabe).
+
+**Was beim Anwenden entfernt wird** (in jeder markierten Fläche):
+- **Text:** jedes Zeichen, das die Fläche berührt – auch unsichtbarer Text (OCR-Schicht von Scans), weisser Text, Text in ausgeblendeten Ebenen, Text unter Bildern und Text in eingebetteten Objekten.
+- **Bilder:** Die Pixel im Bereich werden in den Bilddaten selbst ersetzt, auch in der Transparenzmaske. Liegt ein Bild ganz in der Fläche, wird es entfernt. Ein Bild, das auch auf einer anderen Seite vorkommt, bleibt dort unverändert.
+- **Vektorgrafiken:** Grafiken, die ganz in der Fläche liegen, werden entfernt. **Komplexe Grafiken** (Kurven, Linienzüge – z. B. Unterschriften, Text als Umriss, Diagramme), die über die Fläche hinausragen, werden **ganz** entfernt, weil ihr Verlauf sonst unter der schwarzen Fläche in der Datei bliebe. Einfache Formen (Rechtecke, waagrechte/senkrechte Linien) werden danach hinter dem Inhalt neu gezeichnet.
+- **Anmerkungen, Kommentare, Formularfelder (mit Werten), Links** und Textfeld-Daten des PDF Editors, die die Fläche berühren.
+- **Versteckte und alternative Darstellungen der betroffenen Seite:** Alternativtexte (`/ActualText`, `/Alt`, `/E`) in den Inhaltsströmen und im Strukturbaum, private Anwendungsdaten (`/PieceInfo`), das Seiten-Vorschaubild (`/Thumb`), seiteneigene XMP-Metadaten, Bild-Alternativen (`/Alternates`, `/OPI`).
+- Bei **Alle Suchtreffer schwärzen** zusätzlich der Begriff (Gross-/Kleinschreibung egal) auf allen Seiten in Dokumenteigenschaften, XMP, Lesezeichen, Kommentaren, Formularfeldern, Links, Textfeld-Daten, Alternativtexten und privaten Daten. Anhänge, deren Inhalt den Begriff enthält, werden entfernt.
+
+**Prüfung direkt nach dem Anwenden** (pro Seite): kein Zeichen mehr in der Fläche (auch unsichtbar), keine Anmerkung, kein Feld, kein Link und keine Textfeld-Daten mehr, die sie berühren, keine komplexe Vektorgrafik mehr, kein Originalbild mehr (gleiche Prüfsumme des Bildinhalts) und keine Alternativtexte, privaten Daten oder Vorschaubilder auf der Seite. Schlägt eine Prüfung fehl, wird **alles zurückgenommen** und eine deutliche Warnung angezeigt («nicht bestätigt»). Es gibt dann keine Erfolgsmeldung.
+
+**Prüfung beim Speichern:**
+1. **Gesamtprüfung** des Dokuments:
+   - **jede geschwärzte Fläche einzeln** – eigene Textfelder sind nur ausgenommen, wenn sie diese Fläche überlappen, und nur mit ihrem eigenen Inhalt;
+   - Suchbegriffe im Seitentext und die geschwärzten Wörter in Metadaten, XMP, Lesezeichen, Kommentaren, Formularwerten, Links, Textfeld-Daten, Alternativtexten (Inhalt und Strukturbaum) und privaten Daten;
+   - **im Inhalt von Anhängen** – entpackt und durchsucht **im Prüfprozess**: Text-Dateien, Office-Dateien (XML-Teile) und eingebettete PDFs (Seitentext, Metadaten, XMP, Kommentare, Formularwerte, Lesezeichen, auch verschachtelt). Passwortgeschützte, beschädigte, zu grosse und binäre Anhänge werden als «nicht geprüft» gemeldet;
+   - in **allen weiteren PDF-Objekten und entpackten Datenströmen** (auch Hex-Zeichenketten, UTF-8/Latin-1/UTF-16): «Alle Treffer»-Begriffe überall; Wörter aus Flächen überall dort, wo kein sichtbarer Text steht (nicht in Seiteninhalten, Formular-Objekten, Schriften, Bildern, PDF-Namen – dort wäre dasselbe Wort an anderer Stelle legitim). Datenströme mit anderen Filtern als FlateDecode oder über den Grenzen werden als «nicht durchsuchbar» gemeldet.
+2. Angebot, gefundene Reste zu entfernen (auch in weiteren Objekten: dort wird der Begriff durch `XXXXX` ersetzt), und Angebot «Dokument bereinigen» (3.6).
+3. **Zwei getrennte Rückfragen** (Vorgabe jeweils **Nein**): eine für gefundene Reste, eine für nicht prüfbare Inhalte. Ohne ausdrückliches Ja wird nicht gespeichert (**fail-closed**). Beide Ausnahmen werden getrennt gemerkt.
+4. Die Datei wird **vollständig neu geschrieben** (nie inkrementell, nicht mehr benutzte Objekte entfernt, Datenströme bereinigt).
+5. **Prüfung der gespeicherten Zwischendatei**, bevor sie die Zieldatei ersetzt:
+   - genau **eine Revision** (keine früheren Fassungen) und **keine nicht referenzierten Objekte**;
+   - Suchbegriffe weder in den Rohdaten noch in irgendeinem entpackten Datenstrom (auch UTF-16);
+   - keine Originalbilder mehr in den geschwärzten Flächen;
+   - dazu die Gesamtprüfung wie oben.
+
+   Findet sich ein nicht ausdrücklich akzeptierter Rest, wird **nicht** gespeichert. Taucht erst hier ein neuer nicht prüfbarer Inhalt auf, wird nochmals gefragt. «Seiten als neue PDF» prüft genauso, ohne Ausnahmen.
+6. **Schwärzungsbericht** über das, was bestätigt entfernt wurde, mit getrennten Abschnitten **«GEFUNDENE RESTE»** (bewusst gespeichert) und **«NICHT GEPRÜFT»**; fehlt etwas, steht «Prüfung … UNVOLLSTÄNDIG» statt einer Vollständigkeitsmeldung. Danach wird der Rückgängig-Verlauf gelöscht, weil er den ungeschwärzten Inhalt enthielt.
+
+**Grenzen:**
+- Nur die markierte Fläche wird geschwärzt. Steht derselbe Inhalt anderswo, muss er ebenfalls markiert werden (oder *Alle Suchtreffer schwärzen* verwenden).
+- Text, der nur als **Bild** vorliegt (Scans), wird in der Fläche pixelgenau entfernt. *Alle Suchtreffer schwärzen* und die Restprüfung finden ihn aber nicht (keine Texterkennung).
+- Komplexe Grafiken, die über die Fläche hinausragen, verschwinden ganz – auch ausserhalb der Fläche. Neu gezeichnete einfache Formen liegen danach hinter dem Text.
+- Alternativtexte und der Strukturbaum-Text der betroffenen Seiten werden entfernt; die Barrierefreiheit dieser Seiten nimmt damit ab.
+- Anmerkungen, Formularfelder und Links, die die Fläche berühren, werden ganz entfernt.
+- Eingebettete Schriften werden nicht neu aufgebaut. Aus einer Schrift-Teilmenge lässt sich höchstens ablesen, *welche Buchstaben* im Dokument vorkamen – nicht der Text.
+- Anhänge in Binärformaten (z. B. Bilder, ZIP ohne XML) und passwortgeschützte Anhänge lassen sich nicht durchsuchen → «nicht geprüft» (Rückfrage); vor der Weitergabe mit «Dokument bereinigen» entfernen.
+- Datenströme mit anderen Filtern als FlateDecode (z. B. LZW, ASCII85 ohne Flate) werden nicht entpackt → «nicht durchsuchbar».
+- Wörter mit weniger als 4 Zeichen werden in der Restprüfung ausserhalb der Fläche nicht einzeln gesucht (in der Fläche selbst wird jedes Zeichen geprüft).
+- Bei sehr vertraulichen Dokumenten das Ergebnis zusätzlich in einem anderen PDF-Programm kontrollieren.
 
 ### 3.6 Dokument bereinigen
 **Datei → Dokument bereinigen (versteckte Daten & aktive Inhalte)…** – jederzeit, und beim Speichern eines geschwärzten Dokuments automatisch angeboten:
@@ -240,17 +284,17 @@ Danach wird **geprüft**, ob wirklich nichts mehr vorhanden ist; was nicht best�
   Prüfen: `Get-NetFirewallRule -DisplayName "PDF Editor*"` · Entfernen: `Remove-NetFirewallRule -DisplayName "PDF Editor – kein Netzwerk"`. Die Regel gilt auch für den Prüfprozess (dieselbe EXE).
 - **Netzwerk gibt es nur beim Bauen** (Abschnitt 4): pip lädt die festgelegten Pakete von pypi.org; optional winget (Inno Setup, nur nach Zustimmung); optional der Zeitstempeldienst beim Signieren.
 
-### 3.9 Abhängigkeiten und bekannte Sicherheitslücken (Stand 27.11.2026)
+### 3.9 Abhängigkeiten und bekannte Sicherheitslücken (Stand 30.11.2026)
 
 | Paket | Version | Bewertung |
 |---|---|---|
-| PyMuPDF / MuPDF | 1.28.2 | Enthält die Korrekturen für **CVE-2026-3308** (mögliche Codeausführung über präparierte Bilder) und **CVE-2026-7233**. **Offen:** CVE-2026-112036 (beim Sperren digitaler Signaturen) – diese Funktion nutzt der PDF Editor nicht; Abstürze der PDF-Engine fängt der Prüfprozess ab. CVE-2026-25556 (Barcode-Erkennung) und CVE-2026-3029 (Kommandozeilenwerkzeug) betreffen nicht verwendete Teile. |
-| PySide6-Essentials / shiboken6 | 6.12.0 | Bekannte Qt-Hinweise für 6.12.0 betreffen Module, die der PDF Editor nicht verwendet bzw. die nicht enthalten sind. Aktualisieren, sobald 6.12.1 erscheint. |
+| PyMuPDF / MuPDF | 1.28.2 | Enthält die Korrekturen für **CVE-2026-3308** (mögliche Codeausführung über präparierte Bilder) und **CVE-2026-7233**. **Offen: CVE-2026-112036** (Double Free in der Signatur-Sperre, MuPDF bis 1.28.5, CVSS 4.3–5.3) – betrifft diese Version; nach öffentlichen Angaben fehlt die Korrektur auch in 1.28.6. PyMuPDF 2.x (MuPDF 1.28.6) verschiebt beim Schwärzen nachfolgenden Text und wurde deshalb **nicht** übernommen (Test `review_test.py` B7). Eingedämmt durch Prüfprozess und Neuschreiben, **nicht behoben**. CVE-2026-25556 (Barcode-Erkennung) und CVE-2026-3029 (Kommandozeilenwerkzeug) betreffen nicht verwendete Teile. |
+| PySide6-Essentials / shiboken6 | 6.12.0 | Bekannte Qt-Hinweise für 6.12.0 betreffen Module, die der PDF Editor nicht verwendet bzw. die nicht enthalten sind. Keine geprüfte neuere Version verfügbar; aktualisieren, sobald eine erscheint – nur wenn alle Tests bestehen. |
 | fonttools | 4.68.0 | Keine bekannte offene Lücke. |
 | PyInstaller / hooks-contrib | 6.22.3 / 2026.10 | Keine bekannte offene Lücke; nur beim Bauen. |
 | Inno Setup | 6 | Nur beim Bauen. |
 
-Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachgeladen. Empfehlung: regelmässig nach neuen Sicherheitslücken dieser Pakete schauen.
+Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachgeladen. Welche Pakete und Dateien tatsächlich im Programm stecken, zeigt die Stückliste (SBOM, 4.1). Empfehlung: regelmässig nach neuen Sicherheitslücken dieser Pakete schauen; vor jedem Update müssen alle Tests bestehen.
 
 ### 3.10 Was ist umgesetzt, was getestet, was braucht zusätzliche Massnahmen?
 
@@ -259,18 +303,24 @@ Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachge
 | Kein Netzwerk im Betrieb | ✅ | ✅ (kein einziger Netzwerkversuch beim Öffnen/Bearbeiten/Schwärzen/Speichern) | Garantie auf Betriebssystemebene nur mit **Firewall-Regel** (3.8) |
 | JavaScript aus, Abschaltung geprüft | ✅ | ✅ | – |
 | Keine Ausführung von Aktionen, Links, Anhängen | ✅ | ✅ | – |
-| Prüfprozess mit Zeit-/Speichergrenze | ✅ | ✅ (Linux); Windows: Selbsttest beim Bauen | Sandbox / niedrigere Integritätsstufe: nicht umgesetzt |
+| Prüfprozess mit Zeit-/Speichergrenze, fail-closed (Grenzen werden zurückgelesen) | ✅ | ✅ (Linux, inkl. simuliertem Fehler); Windows-Job-Objekt: **nicht getestet**, Build-Prüfung bricht ab, wenn nicht bestätigt | Sandbox / niedrigere Integritätsstufe: nicht umgesetzt |
+| Hauptprogramm öffnet nur die im Prüfprozess neu geschriebene Fassung; Anhänge nur im Prüfprozess | ✅ | ✅ | Darstellung/Bearbeitung weiterhin im Hauptprozess |
+| Schwärzung: jede Fläche, nicht prüfbare Inhalte fail-closed, Suche in allen Objekten/Datenströmen | ✅ | ✅ (`review_test.py`) | – |
+| Änderungserkennung über SHA-256, sicheres Aufräumen | ✅ | ✅ | Windows-Testlauf empfohlen |
+| SBOM, Netzwerk-Selbsttest des fertigen Programms | ✅ | ✅ (Linux-Build) | Windows-Build prüfen |
 | Grenzen gegen Speicher-/CPU-Erschöpfung | ✅ | ✅ | – |
-| Schwärzung geprüft, kein falscher Erfolg | ✅ | ✅ (auch mit pdftotext) | bei sehr vertraulichen Dokumenten zusätzlich mit einem anderen PDF-Programm prüfen |
+| Echte Schwärzung: Markieren → Bestätigen → Entfernen, Prüfung im Dokument und in der gespeicherten Datei, kein falscher Erfolg | ✅ | ✅ (65 gezielte Tests, auch mit pdftotext, pdfimages, qpdf; Nachweis ohne schwarze Flächen) | bei sehr vertraulichen Dokumenten zusätzlich mit einem anderen PDF-Programm prüfen |
 | Bereinigung versteckter Daten | ✅ | ✅ | – |
 | Atomares Speichern | ✅ | ✅ | – |
 | Keine Autostart-Einträge, Dienste, Aufgaben | ✅ | ✅ | Nachkontrolle mit Autoruns (Sysinternals) |
 | Unterschrift DPAPI-verschlüsselt | ✅ | teilweise (ohne DPAPI wird nachweislich nichts gespeichert) | Windows-Testlauf empfohlen |
-| Feste Abhängigkeiten mit Hash | ✅ | ✅ | regelmässige Kontrolle (3.9) |
-| Signierte Setups | ✅ (Pflicht im Release-Modus) | – | Code-Signing-Zertifikat |
+| Feste Abhängigkeiten mit Hash | ✅ | ✅ | regelmässige Kontrolle (3.9); **CVE-2026-112036 offen** |
+| Signierte Setups und EXE, Signatur geprüft | ✅ (Pflicht im Release-Modus) | – (nicht getestet) | Code-Signing-Zertifikat |
 
 ### 3.11 Bekannte Grenzen
-- Der Prüfprozess läuft mit den Rechten des angemeldeten Benutzers. Er stellt nur die ersten 20 Seiten probehalber dar; Fehler auf späteren Seiten werden im Hauptprogramm abgefangen und gemeldet.
+- Der Prüfprozess läuft mit den Rechten des angemeldeten Benutzers (keine Sandbox). Er stellt jede Seite verkleinert dar, liest den Text aber nur auf den ersten 20 Seiten vollständig; das Hauptprogramm verarbeitet danach die neu geschriebene Fassung selbst.
+- Auf Systemen, auf denen die Ressourcengrenzen nicht aktiviert und bestätigt werden können, öffnet das Programm keine PDFs (gewollt).
+- Es gibt keine vollständige Sicherheit und keine absolute Schwärzungsgarantie.
 - Bis zum Speichern bzw. Schliessen hält der Rückgängig-Verlauf den Originalinhalt im Arbeitsspeicher.
 - «Hinter den Text» legt ein Bild hinter **alles** auf der Seite – bei Seiten mit deckendem Hintergrund (z. B. exportierte Folien) ist es dann nicht mehr sichtbar.
 - Ausgeblendete Ebenen (optionale Inhalte) werden nicht gesondert angezeigt.
@@ -283,10 +333,10 @@ Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachge
 Voraussetzung: Python 3.10 – 3.15 (`winget install -e --id Python.Python.3.15`). Im Projektordner **`build.bat` doppelklicken**:
 1. Virtuelle Umgebung `.venv\` anlegen (einmalig).
 2. Pakete aus `requirements.txt` und `requirements-build.txt` installieren – nur exakt diese Versionen, jede Datei per SHA-256 geprüft (`--require-hashes --only-binary=:all: --no-deps`).
-3. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind oder der Prüfprozess des fertigen Programms nicht funktioniert.
+3. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind, der Prüfprozess des fertigen Programms nicht funktioniert oder seine Ressourcengrenzen nicht bestätigt, der Selbsttest (`--selftest-security`) einen Netzwerkversuch zulässt oder Netzwerkmodule lädt, oder `QtNetwork`, `http.client`, `urllib.request`, `ftplib`, `smtplib` im Programm importierbar sind.
 4. Setup mit Inno Setup erstellen (fehlt es, wird die Installation über winget angeboten – nur mit Zustimmung).
 
-Ergebnis: `output\PDF-Editor-Setup-X.Y.Z.exe` und `output\PDF-Editor-Setup-X.Y.Z.exe.sha256`. Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
+Ergebnis: `output\PDF-Editor-Setup-X.Y.Z.exe`, `output\PDF-Editor-Setup-X.Y.Z.exe.sha256` und die Stückliste `output\PDF-Editor-X.Y.Z-sbom.cdx.json` (CycloneDX: Pakete mit Version/Lizenz/Hash und ob sie im Programm stecken, MuPDF-/Qt-Version, jede Programmdatei mit SHA-256). Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
 
 Beim Bauen entstehen: `.venv\` (~500 MB), `build\`, `dist\`, `output\` sowie die Caches `%LOCALAPPDATA%\pip\Cache\` und `%LOCALAPPDATA%\pyinstaller\` – alles gefahrlos löschbar (Setups in `output\` vorher sichern).
 
@@ -300,7 +350,7 @@ set PDFEDITOR_RELEASE=1                & rem Release-Modus: Signatur ist Pflicht
 build.bat
 ```
 
-Programm, Setup und Deinstallationsprogramm werden signiert und mit `signtool verify /pa` geprüft. Ohne Zertifikat bricht der Release-Modus ab.
+Programm, Setup und Deinstallationsprogramm werden signiert; Programm und Setup werden danach mit `signtool verify /pa` geprüft. Ohne Zertifikat oder ohne signtool bricht der Release-Modus ab.
 
 **Echtheit prüfen:** `(Get-FileHash .\PDF-Editor-Setup-X.Y.Z.exe -Algorithm SHA256).Hash` muss mit dem Wert in der `.sha256`-Datei übereinstimmen; bei signierten Setups zusätzlich Rechtsklick → *Eigenschaften → Digitale Signaturen*.
 
@@ -313,16 +363,18 @@ Programm, Setup und Deinstallationsprogramm werden signiert und mit `signtool ve
 ```powershell
 .venv\Scripts\python.exe tests\run_all.py
 ```
-Erwartet: **«ERGEBNIS: alle Tests bestanden»** (237 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
+Erwartet: **«ERGEBNIS: alle Tests bestanden»** (340 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
 
 | Datei | Prüfungen | Inhalt |
 |---|--:|---|
 | `security_test.py` | 39 | defekte/manipulierte PDFs (inkl. Fuzzing mit 80 veränderten PDFs), Grenzen, Speicherfehler, externe Änderungen, Schwärzen, Datenschutz, Netzwerksperre |
-| `hardening_test.py` | 59 | Netzwerk (auch C-Ebene/DNS/DLLs), Prüfprozess (Absturz, Hänger, Speichergrenze), JavaScript und aktive Inhalte, Schwärzungs-Fehlerfälle, Bereinigung, Dateien/Windows, Stabilität |
-| `function_test.py` | 27 | alle Werkzeuge und Funktionen |
+| `hardening_test.py` | 60 | Netzwerk (auch C-Ebene/DNS/DLLs), Prüfprozess (Absturz, Hänger, Speichergrenze), JavaScript und aktive Inhalte, Schwärzungs-Fehlerfälle, Bereinigung, Dateien/Windows, Stabilität |
+| `function_test.py` | 28 | alle Werkzeuge und Funktionen |
 | `pages_test.py` | 19 | Seitenverwaltung |
 | `boxes_test.py` | 38 | Textblöcke, Textfelder, Formeln, Hoch-/Tiefzahlen, Schnelleingabe |
 | `objects_test.py` | 55 | Auswählen/Verschieben, Zwischenablage, Leuchtstift, Anordnen, Fenster-Fragen |
+| `redaction_test.py` | 65 | Schwärzung mit gezielten Test-PDFs: normaler Text, Text in Bildern, OCR-Schicht, unsichtbarer/weisser Text, Vektorgrafiken, Kommentare, Formularfelder, Links, Metadaten, überlagerte und ausgeblendete Ebenen, Alternativtexte, Strukturbaum, private Daten, Vorschaubild, Transparenzmaske, geteiltes Bild, frühere Revision. Prüft wie ein Angreifer (Kopieren, Suchen, pdftotext, Objekte/Datenströme, Bilder extrahieren, Revisionen, nicht referenzierte Objekte) und weist nach, dass ohne die schwarzen Flächen nichts mehr lesbar ist |
+| `review_test.py` | 36 | Regressionstests zur Sicherheitsüberprüfung von 1.9.0, je Befund: jede Fläche trotz eigener Textfelder (auch Seiten-Export), nicht prüfbare Inhalte fail-closed und getrennt im Bericht, eingebettete PDFs (Text, Metadaten, Kommentar, Lesezeichen, Passwort, beschädigt, zu gross, Entpack-Bombe), Reste in weiteren Objekten/Datenströmen und Entfernen, nur neu geschriebene Fassung im Hauptprozess, fail-closed Ressourcengrenzen, Schwärzung ohne Textverschiebung, Änderungserkennung |
 
 ### 4.5 Neue Version
 1. In `pdf_editor.py` die Version erhöhen (`APP_VERSION = "X.Y.Z"`).

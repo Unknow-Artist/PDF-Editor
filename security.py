@@ -5,7 +5,8 @@ Sicherheit, Datenschutz und Stabilität des PDF Editors (zentral und testbar).
 - Grenzen für Dateigrösse, Seitenzahl, Objekte, Bildgrössen und Render-Auflösung
 - Sicheres Öffnen (Format-Prüfung, JavaScript aus, Reparatur-Hinweis)
 - Atomares, geprüftes Speichern (Original bleibt bei Fehlern unverändert)
-- Gründliches Schwärzen (inkl. Notizen, Formularfelder, Links, Metadaten)
+- Echte, dauerhafte Schwärzung (True Redaction): Markieren -> Vorschau -> ausdrücklich anwenden ->
+  Inhalte werden entfernt (nicht nur überdeckt) und geprüft; Prüfung auch der gespeicherten Datei
 - Netzwerksperre im Programm (Socket-Sperre + Audit-Hook; ersetzt KEINE Windows-Firewall)
 - Verschlüsselte Ablage der Unterschrift (Windows DPAPI, nur für den eigenen Benutzer)
 - Prüfprozess: jede fremde PDF wird zuerst in einem eigenen Prozess mit Zeit- und Speichergrenze
@@ -41,9 +42,10 @@ MAX_ANNOTS_PER_PAGE = 20_000              # Anmerkungen pro Seite
 MAX_WIDGETS = 50_000                      # Formularfelder im Dokument
 MAX_TOC = 100_000                         # Lesezeichen
 MAX_FIELD_VALUE = 1_000_000               # Zeichen in einem Formularfeld-Wert
-PROBE_TIMEOUT_S = 90                      # Prüfprozess: höchstens so lange (Sekunden)
+PROBE_TIMEOUT_S = 120                     # Prüfprozess: höchstens so lange (Sekunden, auch CPU-Zeit)
 PROBE_MEMORY_MB = 3072                    # Prüfprozess: höchstens so viel Arbeitsspeicher
-PROBE_RENDER_PAGES = 20                   # Prüfprozess: so viele Seiten probehalber rendern
+PROBE_RENDER_PIXELS = 500_000             # Prüfprozess: jede Seite verkleinert darstellen (max. Pixel)
+PROBE_TEXT_PAGES = 20                     # Prüfprozess: so viele Seiten mit vollständiger Textanalyse
 TEMP_PREFIX = ".~pdfeditor-"
 STALE_TEMP_SECONDS = 15 * 60              # ältere eigene Zwischendateien gelten als Reste
 
@@ -210,18 +212,44 @@ def check_image_file(path):
 # --------------------------------------------------------------------------
 # Speichern
 # --------------------------------------------------------------------------
-def file_fingerprint(path):
+def file_fingerprint(path, data=None):
+    """
+    Änderungsnachweis einer Datei: (Grösse, Änderungszeit, SHA-256 des Inhalts). Der Inhalts-Hash erkennt
+    auch Änderungen, bei denen ein anderes Programm Grösse und Änderungszeit beibehält. data = bereits
+    gelesener Inhalt (spart ein zweites Lesen beim Öffnen). None, wenn die Datei nicht lesbar ist.
+    """
+    import hashlib
     try:
         st = os.stat(path)
-        return (st.st_size, st.st_mtime_ns)
+        h = hashlib.sha256()
+        if data is not None:
+            h.update(data)
+        else:
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+        return (st.st_size, st.st_mtime_ns, h.hexdigest())
     except OSError:
         return None
+
+
+def fingerprint_changed(old, path):
+    """True, wenn sich die Datei seit `old` geändert hat (oder nicht mehr lesbar ist)."""
+    if not old:
+        return False
+    now = file_fingerprint(path)
+    if now is None:
+        return True
+    return now[0] != old[0] or now[2] != old[-1]
 
 
 def cleanup_stale_temp(folder, max_age=STALE_TEMP_SECONDS):
     """
     Entfernt eigene Zwischendateien (.~pdfeditor-*.tmp), die nach einem Absturz/Stromausfall im Ordner
     liegen geblieben sind. Nur Dateien mit genau diesem Muster und älter als max_age – nie andere Dateien.
+    Zusätzliche Schutzregeln, damit nie eine fremde Datei gelöscht wird: genauer Namensaufbau von
+    tempfile.mkstemp, reguläre Datei (keine Verknüpfung), unter POSIX dem eigenen Benutzer gehörend und
+    Inhalt leer oder mit PDF-Kennung beginnend.
     """
     n = 0
     try:
@@ -229,14 +257,24 @@ def cleanup_stale_temp(folder, max_age=STALE_TEMP_SECONDS):
     except OSError:
         return 0
     now = time.time()
+    pat = re.compile(r"^" + re.escape(TEMP_PREFIX) + r"[A-Za-z0-9_]{8}\.tmp$")
     for fn in names:
-        if not (fn.startswith(TEMP_PREFIX) and fn.endswith(".tmp")):
+        if not pat.match(fn):
             continue
         p = os.path.join(folder, fn)
         try:
-            if os.path.isfile(p) and not os.path.islink(p) and now - os.path.getmtime(p) > max_age:
-                os.remove(p)
-                n += 1
+            st = os.lstat(p)
+            import stat as _stat
+            if not _stat.S_ISREG(st.st_mode) or now - st.st_mtime <= max_age:
+                continue
+            if hasattr(os, "getuid") and st.st_uid != os.getuid():
+                continue
+            with open(p, "rb") as f:
+                head = f.read(8)
+            if head and not head.startswith(b"%PDF-"):
+                continue
+            os.remove(p)
+            n += 1
         except OSError:
             pass
     return n
@@ -253,6 +291,8 @@ def atomic_save(doc, path, password=None, expected_pages=None, verify=None, **sa
     """
     folder = os.path.dirname(os.path.abspath(path))
     expected = doc.page_count if expected_pages is None else expected_pages
+    # mkstemp: neue Datei mit zufälligem Namen, exklusiv erstellt; unter POSIX nur für den eigenen Benutzer
+    # lesbar (0600). Unter Windows gelten die Rechte des Zielordners – dieselben wie für die Zieldatei.
     fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=".tmp", dir=folder)
     os.close(fd)
     try:
@@ -272,6 +312,15 @@ def atomic_save(doc, path, password=None, expected_pages=None, verify=None, **sa
         finally:
             chk.close()
         os.replace(tmp, path)
+        if hasattr(os, "O_DIRECTORY"):            # POSIX: auch den Ordnereintrag dauerhaft schreiben
+            try:
+                dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(dfd)
+                finally:
+                    os.close(dfd)
+            except OSError:
+                pass
     finally:
         if os.path.exists(tmp):
             try:
@@ -283,24 +332,280 @@ def atomic_save(doc, path, password=None, expected_pages=None, verify=None, **sa
 # --------------------------------------------------------------------------
 # Schwärzen
 # --------------------------------------------------------------------------
+MARK_COLOR = (0.85, 0.1, 0.1)          # Rahmenfarbe der Schwärzungs-Markierung (Vorschau)
+_ALT_KEYS = ("ActualText", "Alt", "E")  # alternative Texte in markierten Inhalten / Strukturbaum
+_HIDDEN_PAGE_KEYS = ("PieceInfo", "Thumb", "Metadata")   # private Anwendungsdaten, Vorschaubild, XMP der Seite
+_HIDDEN_XOBJ_KEYS = ("PieceInfo", "Metadata", "Alternates", "OPI")
+_MAX_XOBJ_DEPTH = 12
+
+
+class RedactionResult(int):
+    """Rückgabe von redact_rects: Anzahl entfernter Anmerkungen/Felder/Links (int) plus Details."""
+    complex_removed = 0       # Vektorgrafiken, die über die Fläche hinausragten und ganz entfernt wurden
+    alternatives = 0          # entfernte Alternativtexte / private Daten / Vorschaubilder
+    images = 0                # betroffene Bilder (Pixel entfernt)
+
+
+def redaction_marks(page):
+    """Rechtecke der (noch nicht angewendeten) Schwärzungs-Markierungen einer Seite."""
+    return [fz.Rect(a.rect) for a in page.annots(types=[fz.PDF_ANNOT_REDACT])]
+
+
+def add_mark(page, rect):
+    """Bereich zur Schwärzung markieren (Vorschau). Der Inhalt bleibt unverändert, bis die
+    Markierungen ausdrücklich angewendet werden."""
+    a = page.add_redact_annot(fz.Rect(rect), fill=None, cross_out=True)
+    a.set_colors(stroke=MARK_COLOR)
+    a.set_info(content="Zur Schwärzung markiert – noch nicht angewendet")
+    a.update()
+    return a
+
+
+def suspend_marks(page):
+    """Markierungen vorübergehend entfernen (damit eine andere Aktion sie nicht mit anwendet)."""
+    marks = redaction_marks(page)
+    for a in list(page.annots(types=[fz.PDF_ANNOT_REDACT])):
+        page.delete_annot(a)
+    return marks
+
+
+def restore_marks(page, marks):
+    for r in marks:
+        add_mark(page, r)
+
+
+def _touches(x, rects, pad=0.0):
+    x = fz.Rect(x)
+    if pad:
+        x = x + (-pad, -pad, pad, pad)
+    return any(not (x & r).is_empty for r in rects)
+
+
+def _simple_drawing(dr):
+    """
+    Einfache Form ohne inhaltliche Information: nur Rechtecke/Vierecke (z. B. Hintergründe, Zellen)
+    oder waagrechte/senkrechte Linien (z. B. Tabellenlinien). Alles andere (Kurven, schräge Linienzüge –
+    z. B. Unterschriften, Text als Umriss, Diagramme) gilt als «komplex».
+    """
+    items = dr.get("items") or []
+    if not items:
+        return True
+    if all(it[0] in ("re", "qu") for it in items):
+        return True
+    if all(it[0] == "l" for it in items):
+        return all(abs(it[1].x - it[2].x) < 0.01 or abs(it[1].y - it[2].y) < 0.01 for it in items)
+    return False
+
+
+def _drawing_hits(dr, rects):
+    pad = (dr.get("width") or 0) / 2 + 0.5
+    return _touches(dr["rect"], rects, pad)
+
+
+def _complex_paths(page, rects):
+    """Komplexe Vektorgrafiken, die eine Fläche berühren (nach dem Schwärzen darf es keine geben)."""
+    out = []
+    for dr in page.get_drawings():
+        if _drawing_hits(dr, rects) and not _simple_drawing(dr):
+            out.append(dr)
+    return out
+
+
+def _image_digests(page, rects):
+    """Prüfsummen (dekodierter Bildinhalt) aller Bilder, die eine Fläche berühren."""
+    out = set()
+    for info in page.get_image_info(hashes=True):
+        if _touches(info["bbox"], rects) and info.get("digest"):
+            out.add(bytes(info["digest"]).hex())
+    return out
+
+
+def _redraw_simple(page, drawings):
+    """Einfache Formen, die beim zweiten Durchgang mit entfernt wurden, hinter dem Inhalt neu zeichnen."""
+    if not drawings:
+        return
+    sh = page.new_shape()
+    for dr in drawings:
+        for it in dr["items"]:
+            if it[0] == "re":
+                sh.draw_rect(it[1])
+            elif it[0] == "qu":
+                sh.draw_quad(it[1])
+            elif it[0] == "l":
+                sh.draw_line(it[1], it[2])
+        sh.finish(color=dr.get("color"), fill=dr.get("fill"), width=dr.get("width") or 1,
+                  even_odd=bool(dr.get("even_odd")), closePath=bool(dr.get("closePath")),
+                  stroke_opacity=dr.get("stroke_opacity") if dr.get("stroke_opacity") is not None else 1,
+                  fill_opacity=dr.get("fill_opacity") if dr.get("fill_opacity") is not None else 1)
+    sh.commit(overlay=False)
+
+
+def _sig(dr):
+    return (tuple(round(v, 2) for v in dr["rect"]), dr.get("type"), len(dr.get("items") or []))
+
+
+def _page_xobjects(doc, page_xref, depth=0, seen=None):
+    """Alle Formular-/Bild-Objekte, die eine Seite (auch verschachtelt) verwendet."""
+    seen = set() if seen is None else seen
+
+    def walk(holder, depth):
+        if depth > _MAX_XOBJ_DEPTH:
+            return
+        t, v = doc.xref_get_key(holder, "Resources/XObject")
+        if t == "null":
+            t0, v0 = doc.xref_get_key(holder, "Resources")
+            if t0 == "xref":
+                t, v = doc.xref_get_key(int(v0.split()[0]), "XObject")
+        if t == "xref":
+            v = doc.xref_object(int(v.split()[0]))
+        for m in re.finditer(r"(\d+) 0 R", v or ""):
+            x = int(m.group(1))
+            if x in seen or not (0 < x < doc.xref_length()):
+                continue
+            seen.add(x)
+            if doc.xref_get_key(x, "Subtype")[1] == "/Form":
+                walk(x, depth + 1)
+    walk(page_xref, depth)
+    return seen
+
+
+# PDF-Zeichenketten im Inhaltsstrom: (…) mit Klammer-Verschachtelung/Escapes oder <hex>
+_PDF_STR = rb"(?:\((?:\\.|[^\\()]|\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\))*\)|<[0-9A-Fa-f\s]*>)"
+_ALT_IN_STREAM = re.compile(rb"/(?:ActualText|Alt|E)\s*" + _PDF_STR)
+
+
+def _decode_pdf_string(b):
+    """Zeichenkette aus einem Inhaltsstrom lesbar machen (für die Suche)."""
+    try:
+        if b.startswith(b"<"):
+            raw = bytes.fromhex(re.sub(rb"\s", b"", b[1:-1]).decode() + ("0" if len(re.sub(rb"\s", b"", b[1:-1])) % 2 else ""))
+        else:
+            body = b[1:-1]
+            raw = re.sub(rb"\\([nrtbf()\\]|[0-7]{1,3})",
+                         lambda m: {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}.get(
+                             m.group(1), bytes([int(m.group(1), 8) & 255]) if m.group(1)[:1].isdigit()
+                             else m.group(1)), body)
+        if raw.startswith(b"\xfe\xff"):
+            return raw[2:].decode("utf-16-be", "replace")
+        return raw.decode("latin-1")
+    except Exception:
+        return ""
+
+
+def _stream_xrefs(doc, page):
+    """Inhaltsströme einer Seite und ihrer (verschachtelten) Formular-Objekte."""
+    out = list(page.get_contents())
+    for x in _page_xobjects(doc, page.xref):
+        if doc.xref_get_key(x, "Subtype")[1] == "/Form" and doc.xref_is_stream(x):
+            out.append(x)
+    return out
+
+
+def alt_texts_in_page(doc, page):
+    """Alternativtexte (/ActualText, /Alt, /E) in den Inhaltsströmen einer Seite: [(xref, text)]."""
+    out = []
+    for x in _stream_xrefs(doc, page):
+        data = doc.xref_stream(x) or b""
+        for m in _ALT_IN_STREAM.finditer(data):
+            s = re.sub(rb"^/\w+\s*", b"", m.group(0))
+            out.append((x, _decode_pdf_string(s)))
+    return out
+
+
+def _struct_elems(doc):
+    """Strukturelemente (barrierefreies PDF) mit Alternativtexten: [(xref, seiten-xrefs, {schlüssel: text})]."""
+    out = []
+    page_of = {}
+    for x in range(1, doc.xref_length()):
+        try:
+            if doc.xref_get_key(x, "Type")[1] != "/StructElem" and doc.xref_get_key(x, "S")[0] != "name":
+                continue
+            if doc.xref_get_key(x, "P")[0] != "xref":
+                continue
+            texts = {}
+            for k in _ALT_KEYS + ("T",):
+                t, v = doc.xref_get_key(x, k)
+                if t == "string" and v:
+                    texts[k] = v
+            pg = doc.xref_get_key(x, "Pg")
+            pages = {int(pg[1].split()[0])} if pg[0] == "xref" else set()
+            for m in re.finditer(r"/Pg\s+(\d+) 0 R", doc.xref_object(x) or ""):
+                pages.add(int(m.group(1)))
+            page_of[x] = (pages, int(doc.xref_get_key(x, "P")[1].split()[0]))
+            if texts:
+                out.append((x, texts))
+        except Exception:
+            continue
+
+    def pages_for(x, depth=0):
+        if x not in page_of or depth > 64:
+            return set()
+        pages, parent = page_of[x]
+        return pages or pages_for(parent, depth + 1)
+    return [(x, pages_for(x), texts) for x, texts in out]
+
+
+def strip_hidden_alternatives(doc, page):
+    """
+    Entfernt auf einer geschwärzten Seite versteckte bzw. alternative Darstellungen, die den
+    Originalinhalt enthalten können: Alternativtexte in markierten Inhalten (/ActualText, /Alt, /E) –
+    auch in verschachtelten Formular-Objekten –, Alternativtexte im Strukturbaum für diese Seite,
+    private Anwendungsdaten (/PieceInfo), das Seiten-Vorschaubild (/Thumb), seiteneigene XMP-Metadaten
+    sowie Bild-Alternativen (/Alternates, /OPI) und Objekt-Metadaten. Gibt die Anzahl zurück.
+    """
+    n = 0
+    for x in _stream_xrefs(doc, page):
+        data = doc.xref_stream(x) or b""
+        new, k = _ALT_IN_STREAM.subn(b"", data)
+        if k:
+            doc.update_stream(x, new)
+            n += k
+    for key in _HIDDEN_PAGE_KEYS:
+        if doc.xref_get_key(page.xref, key)[0] != "null":
+            doc.xref_set_key(page.xref, key, "null")
+            n += 1
+    for x in _page_xobjects(doc, page.xref):
+        for key in _HIDDEN_XOBJ_KEYS:
+            if doc.xref_get_key(x, key)[0] != "null":
+                doc.xref_set_key(x, key, "null")
+                n += 1
+    for x, pages, texts in _struct_elems(doc):
+        if page.xref in pages:
+            for k in texts:
+                if k in _ALT_KEYS:
+                    doc.xref_set_key(x, k, "null")
+                    n += 1
+    return n
+
+
 def redact_rects(page, rects, fill=(0, 0, 0)):
     """
-    Entfernt alles Sichtbare und Versteckte in den Rechtecken dauerhaft:
-    Text (auch in eingebetteten Objekten), Bildpixel, überdeckte Grafiken
-    sowie Notizen, Kommentare, Formularfelder und Links, die den Bereich berühren.
-    Gibt die Anzahl entfernter Anmerkungen/Felder/Links zurück.
+    Echte, dauerhafte Schwärzung (True Redaction) der Rechtecke einer Seite – nicht nur überdeckt:
+      1. Textfeld-Daten des PDF Editors, Anmerkungen, Kommentare, Formularfelder und Links, die eine
+         Fläche berühren, werden gelöscht.
+      2. MuPDF entfernt im Inhaltsstrom (auch in verschachtelten Objekten und ausgeblendeten Ebenen):
+         alle Textzeichen (sichtbar, unsichtbar, OCR-Schicht), die Bildpixel im Bereich (auch in der
+         Transparenzmaske) und vollständig überdeckte Vektorgrafiken.
+      3. Ragen komplexe Vektorgrafiken (Kurven, Linienzüge) über die Fläche hinaus, werden sie in einem
+         zweiten Durchgang ganz entfernt – ihr Verlauf wäre sonst unter der Schwärzung noch in der Datei.
+         Einfache Formen (Rechtecke, waagrechte/senkrechte Linien) werden hinter dem Inhalt neu gezeichnet.
+      4. Alternativtexte, private Anwendungsdaten, Vorschaubild und Bild-Alternativen der Seite werden
+         entfernt (strip_hidden_alternatives).
+      5. Erst danach wird die schwarze Fläche als fester Seiteninhalt gezeichnet (durch MuPDF).
+      6. verify_redaction prüft das Ergebnis; bei einem Problem -> RedactionError (der Aufrufer stellt
+         den vorherigen Zustand wieder her – es gibt keine «halbe» Schwärzung).
+    Noch nicht angewendete Markierungen auf der Seite bleiben Markierungen.
+    Rückgabe: RedactionResult (Anzahl entfernter Anmerkungen/Felder/Links + Details).
     """
     rects = [fz.Rect(r) for r in rects if not fz.Rect(r).is_empty]
+    res = RedactionResult(0)
     if not rects:
-        return 0
+        return res
 
     def hits(r):
-        r = fz.Rect(r)
-        return any(not (r & x).is_empty for x in rects)
+        return _touches(r, rects)
 
     removed = 0
-    # Bearbeitungsdaten von Textfeldern im Bereich löschen (enthalten sonst den Originaltext).
-    # Fehler hier brechen die ganze Schwärzung ab (keine stillen Reste).
     import boxes
     doc, pno = page.parent, page.number
     try:
@@ -309,8 +614,8 @@ def redact_rects(page, rects, fill=(0, 0, 0)):
         raise RedactionError("Die gespeicherten Daten eines Textfelds im Bereich konnten nicht entfernt "
                              "werden (%s). Es wurde nichts geschwärzt." % type(ex).__name__)
     page = doc[pno]
-    skip = (fz.PDF_ANNOT_REDACT, fz.PDF_ANNOT_POPUP)   # Popups werden mit ihrer Notiz entfernt
-    for a in [a for a in page.annots() if a.type[0] not in skip and hits(a.rect)]:
+    other_marks = [m for m in suspend_marks(page) if not any(m == r for r in rects)]
+    for a in [a for a in page.annots() if a.type[0] != fz.PDF_ANNOT_POPUP and hits(a.rect)]:
         page.delete_annot(a)
         removed += 1
     for w in [w for w in page.widgets() if hits(w.rect)]:
@@ -319,16 +624,43 @@ def redact_rects(page, rects, fill=(0, 0, 0)):
     for lnk in [l for l in page.get_links() if hits(l.get("from") or fz.Rect())]:
         page.delete_link(lnk)
         removed += 1
+    digests = _image_digests(page, rects)
+    # Durchgang 1: Text, Bildpixel, vollständig überdeckte Grafiken
     for r in rects:
-        page.add_redact_annot(r, fill=fill)
+        page.add_redact_annot(r, fill=fill, cross_out=False)
     page.apply_redactions(images=fz.PDF_REDACT_IMAGE_PIXELS,
                           graphics=fz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
                           text=fz.PDF_REDACT_TEXT_REMOVE)
-    problems = verify_redaction(page, rects)
+    page = doc[pno]                       # Seite neu laden (sonst veraltete Bild-/Grafikangaben)
+    # Durchgang 2: komplexe Grafiken, die über die Fläche hinausragen, ganz entfernen
+    complex_paths = _complex_paths(page, rects)
+    if complex_paths:
+        before = [dr for dr in page.get_drawings() if _drawing_hits(dr, rects)]
+        for r in rects:
+            page.add_redact_annot(r, fill=fill, cross_out=False)
+        page.apply_redactions(images=fz.PDF_REDACT_IMAGE_NONE,
+                              graphics=fz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+                              text=fz.PDF_REDACT_TEXT_REMOVE)
+        page = doc[pno]
+        after = {_sig(dr) for dr in page.get_drawings()}
+        fills = {tuple(round(v, 2) for v in r) for r in rects}
+        lost = [dr for dr in before if _simple_drawing(dr) and _sig(dr) not in after
+                and not (tuple(round(v, 2) for v in dr["rect"]) in fills and dr.get("fill") == tuple(fill))]
+        _redraw_simple(page, lost)
+        res.complex_removed = len(complex_paths)
+    page = doc[pno]
+    res.alternatives = strip_hidden_alternatives(doc, page)
+    res.images = len(digests)
+    page = doc[pno]
+    restore_marks(page, other_marks)
+    page = doc[pno]
+    problems = verify_redaction(page, rects, digests)
     if problems:
         raise RedactionError("Die Schwärzung konnte nicht bestätigt werden: %s. Es wurde nichts geschwärzt."
                              % "; ".join(problems))
-    return removed
+    out = RedactionResult(removed)
+    out.complex_removed, out.alternatives, out.images = res.complex_removed, res.alternatives, res.images
+    return out
 
 
 def _words_inside(page, rect):
@@ -342,23 +674,81 @@ def _words_inside(page, rect):
     return out
 
 
-def verify_redaction(page, rects):
+def _chars_inside(page, rect):
+    """Einzelne Zeichen (auch unsichtbare), die eine Fläche berühren – strenger als _words_inside."""
+    rect = fz.Rect(rect)
+    n = 0
+    raw = page.get_text("rawdict", clip=rect + (-1, -1, 1, 1),
+                        flags=fz.TEXT_PRESERVE_WHITESPACE | fz.TEXT_MEDIABOX_CLIP)
+    for b in raw.get("blocks", []):
+        for ln in b.get("lines", []):
+            for sp in ln.get("spans", []):
+                for ch in sp.get("chars", []):
+                    if ch["c"].strip():
+                        cr = fz.Rect(ch["bbox"])
+                        c = fz.Point((cr.x0 + cr.x1) / 2, (cr.y0 + cr.y1) / 2)
+                        if rect.contains(c):
+                            n += 1
+    return n
+
+
+def region_words(doc, pno, rect):
+    """
+    Wörter in einer geschwärzten Fläche, die NICHT zu einem eigenen, nachträglich gesetzten Textfeld
+    gehören. Ausgenommen sind nur Wörter innerhalb eines Textfelds, das diese Fläche tatsächlich
+    überlappt (z. B. «GESCHWÄRZT»), und bei Textfeldern nur, wenn das Wort zu dessen Inhalt gehört;
+    fremder Text unter einem Textfeld wird also erkannt. Jede Fläche wird einzeln geprüft. Textfelder, die vor dem Schwärzen
+    die Fläche berührten, verlieren beim Schwärzen ihre Daten und zählen hier nicht mehr als Textfeld.
+    """
+    import boxes
+    rect = fz.Rect(rect)
+    page = doc[pno]
+    words = page.get_text("words", clip=rect)
+    if not words:
+        return []
+    own = []
+    for b in boxes.list_boxes(doc, pno):
+        if b.data.get("kind") == "image" or (fz.Rect(b.rect) & rect).is_empty:
+            continue
+        segs = b.data.get("segs")
+        if isinstance(segs, list) and segs:
+            # Textfeld: nur Wörter, die tatsächlich zum Inhalt des Textfelds gehören, sind ausgenommen
+            content = "".join(sg[0] for sg in segs if isinstance(sg, (list, tuple)) and sg and isinstance(sg[0], str))
+            content = re.sub(r"\s+", "", content)
+        else:
+            content = None              # Formel o. Ä.: Darstellung weicht vom Quelltext ab -> Fläche des Felds
+        own.append((fz.Rect(b.rect), content))
+    out = []
+    for w in words:
+        wr = fz.Rect(w[:4])
+        c = fz.Point((wr.x0 + wr.x1) / 2, (wr.y0 + wr.y1) / 2)
+        word = w[4].strip()
+        if not word or not rect.contains(c):
+            continue
+        if any(br.contains(c) and (content is None or word in content) for br, content in own):
+            continue
+        out.append(w[4])
+    return out
+
+
+def verify_redaction(page, rects, digests=None):
     """
     Prüft eine Seite nach dem Schwärzen. Gibt eine Liste von Problemen zurück (leer = bestätigt):
-    kein Text mehr in den Flächen, keine Anmerkungen/Formularfelder/Links und keine Textfeld-Daten,
-    die sie berühren.
+    kein Textzeichen mehr in den Flächen (auch unsichtbar), keine Anmerkungen/Formularfelder/Links und
+    keine Textfeld-Daten, die sie berühren, keine komplexen Vektorgrafiken mehr, die sie berühren,
+    keine Originalbilder (gleiche Prüfsumme wie vorher) mehr im Bereich und keine Alternativtexte
+    oder privaten Daten mehr auf der Seite.
     """
     import boxes
     problems = []
     rects = [fz.Rect(r) for r in rects if not fz.Rect(r).is_empty]
 
     def hits(x):
-        x = fz.Rect(x)
-        return any(not (x & r).is_empty for r in rects)
+        return _touches(x, rects)
     try:
-        if any(_words_inside(page, r) for r in rects):
+        if any(_words_inside(page, r) or _chars_inside(page, r) for r in rects):
             problems.append("Text in der geschwärzten Fläche gefunden")
-        if any(hits(a.rect) for a in page.annots() if a.type[0] != fz.PDF_ANNOT_POPUP):
+        if any(hits(a.rect) for a in page.annots() if a.type[0] not in (fz.PDF_ANNOT_POPUP, fz.PDF_ANNOT_REDACT)):
             problems.append("Anmerkung im Bereich")
         if any(hits(w.rect) for w in page.widgets()):
             problems.append("Formularfeld im Bereich")
@@ -366,16 +756,240 @@ def verify_redaction(page, rects):
             problems.append("Link im Bereich")
         if any(hits(b.rect) for b in boxes.list_boxes(page.parent, page.number) if b.data.get("kind") != "image"):
             problems.append("Textfeld-Daten im Bereich")
+        if _complex_paths(page, rects):
+            problems.append("Vektorgrafik im Bereich")
+        if digests and (_image_digests(page, rects) & set(digests)):
+            problems.append("Originalbild im Bereich unverändert")
+        if alt_texts_in_page(page.parent, page):
+            problems.append("Alternativtext auf der Seite")
+        if any(page.parent.xref_get_key(page.xref, k)[0] != "null" for k in _HIDDEN_PAGE_KEYS):
+            problems.append("Vorschaubild/private Daten der Seite")
     except Exception as ex:
         problems.append("Prüfung nicht möglich (%s)" % type(ex).__name__)
     return sorted(set(problems))
+
+
+# --------------------------------------------------------------------------
+# Prüfung der gespeicherten Datei (Revisionen, nicht referenzierte Objekte, Rohdaten)
+# --------------------------------------------------------------------------
+def file_structure_problems(path, doc=None):
+    """
+    Prüft eine gespeicherte PDF auf Spuren früherer Fassungen:
+    genau eine Revision (ein startxref, kein /Prev), keine nicht referenzierten Objekte.
+    Gibt eine Liste von Problemen zurück (leer = in Ordnung).
+    """
+    problems = []
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw.count(b"startxref") != 1:
+        problems.append("Datei enthält %d Revisionen (frühere Fassungen)" % raw.count(b"startxref"))
+    # /Prev nur im Trailer bzw. Querverweis-Strom (Lesezeichen haben ebenfalls /Prev – das ist harmlos)
+    trailers = re.findall(rb"trailer\s*(<<.*?>>)\s*startxref", raw, re.S)
+    trailers += re.findall(rb"<<[^<>]*?/Type\s*/XRef[^<>]*?>>", raw)
+    if any(re.search(rb"/Prev\s+\d+", t) for t in trailers):
+        problems.append("Datei verweist auf frühere Fassungen (/Prev)")
+    own = doc is None
+    doc = fz.open(path) if own else doc
+    try:
+        n = doc.xref_length()
+        seen, todo = set(), []
+        trailer = doc.pdf_trailer() or ""
+        todo += [int(m) for m in re.findall(r"(\d+) 0 R", trailer)]
+        while todo:
+            x = todo.pop()
+            if x in seen or not (0 < x < n):
+                continue
+            seen.add(x)
+            try:
+                todo += [int(m) for m in re.findall(r"(\d+) 0 R", doc.xref_object(x, compressed=True) or "")]
+            except Exception:
+                pass
+        unref = []
+        for x in range(1, n):
+            if x in seen:
+                continue
+            try:
+                obj = doc.xref_object(x, compressed=True)
+            except Exception:
+                obj = ""
+            if obj and obj.strip() not in ("null", ""):
+                unref.append(x)
+        if unref:
+            problems.append("%d nicht referenzierte Objekt(e)" % len(unref))
+    finally:
+        if own:
+            doc.close()
+    return problems
+
+
+MAX_SCAN_STREAM = 20 * 1024 * 1024       # Datenstrom: höchstens so viel wird entpackt und durchsucht
+MAX_SCAN_TOTAL = 300 * 1024 * 1024       # alle Datenströme zusammen
+_HEX_STR = re.compile(r"<([0-9A-Fa-f\s]{2,})>")       # «<<» kann nicht passen (kein Hex-Zeichen)
+_NAME = re.compile(r"/[^\s/<>\[\]()%{}]+")
+_FONT_TYPES = ("/Font", "/FontDescriptor", "/CMap", "/EmbeddedFile", "/XRef", "/ObjStm")
+_FONT_SUBTYPES = ("/Image", "/Type1C", "/CIDFontType0C", "/OpenType")
+
+
+def _bounded_stream(doc, x, limit, encrypted=False):
+    """
+    Inhalt eines Datenstroms, höchstens `limit` Bytes entpackt (Schutz vor «Entpack-Bomben»).
+    Ohne Filter: Rohdaten; FlateDecode: begrenzt entpackt mit zlib. Andere Filter: None (= nicht prüfbar).
+    Bei verschlüsselten (eigenen) Dateien entschlüsselt die PDF-Engine.
+    """
+    import zlib
+    if encrypted:
+        data = doc.xref_stream(x) or b""
+        return data[:limit] if len(data) <= limit else None
+    t, filt = doc.xref_get_key(x, "Filter")
+    raw = doc.xref_stream_raw(x) or b""
+    if t == "null":
+        return raw if len(raw) <= limit else None
+    if filt.strip("[] ") == "/FlateDecode":
+        d = zlib.decompressobj()
+        out = d.decompress(raw, limit + 1)
+        return out if len(out) <= limit else None
+    return None
+
+
+def _strings_in_object(text):
+    """Text eines Objekts mit entschlüsselten Hex-Zeichenketten (Latin-1 und UTF-16)."""
+    extra = []
+    for m in _HEX_STR.finditer(text):
+        h = re.sub(r"\s", "", m.group(1))
+        try:
+            b = bytes.fromhex(h + ("0" if len(h) % 2 else ""))
+        except ValueError:
+            continue
+        extra.append(b.decode("utf-16", "ignore") if b[:2] in (b"\xfe\xff", b"\xff\xfe") else b.decode("latin-1"))
+    return text + "\n" + "\n".join(extra)
+
+
+def _term_pattern(term, whole_word):
+    t = re.escape(term)
+    if whole_word:
+        t = r"(?<![0-9A-Za-zÀ-ÖØ-öø-ÿ])" + t + r"(?![0-9A-Za-zÀ-ÖØ-öø-ÿ])"
+    return re.compile(t, re.IGNORECASE)
+
+
+def pdf_residues(doc, terms, strict, path=None):
+    """
+    Sucht Begriffe in den PDF-Objekten und (begrenzt entpackten) Datenströmen eines Dokuments.
+      strict=True  («Alle Treffer»-Begriffe): überall, auch in Inhaltsströmen, als Teilwort, dazu in den
+                   Rohdaten der Datei (path), auch als UTF-16.
+      strict=False (Wörter aus geschwärzten Flächen): nur dort, wo kein sichtbarer Text steht – also NICHT in
+                   Seiten-Inhaltsströmen, Formular-Objekten, Schriften und Bildern (dort ist dasselbe Wort an
+                   anderer Stelle legitim sichtbar; die Flächen selbst prüft region_words). Ganze Wörter,
+                   PDF-Namen (/Name) und Textfeld-Daten (eigene Prüfung) zählen nicht.
+    Nicht durchsucht werden: eingebettete Dateien (Prüfprozess, siehe attachment_texts), Bilder, Schriften
+    sowie Datenströme mit anderen Filtern als FlateDecode oder über MAX_SCAN_STREAM – diese werden in
+    `unchecked` gemeldet (nur bei strict oder wenn sie nicht zu Schrift/Bild/Inhalt gehören).
+    Rückgabe ({begriff: anzahl}, unchecked).
+    """
+    import boxes
+    terms = [t for t in terms if len(t) >= 3]
+    found, unchecked = {}, []
+    if not terms:
+        return found, unchecked
+    pats = {t: _term_pattern(t, not strict) for t in terms}
+    encrypted = bool(getattr(doc, "is_encrypted", False))
+    content = set()
+    for page in doc:
+        try:
+            content.update(page.get_contents())
+        except Exception:
+            pass
+    budget, n_unchecked = MAX_SCAN_TOTAL, 0
+    box_str = re.compile(r"/" + boxes.KEY + r"\s*(?:\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]*>)")
+    for x in range(1, doc.xref_length()):
+        try:
+            obj = doc.xref_object(x, compressed=True) or ""
+        except Exception:
+            n_unchecked += 1
+            continue
+        typ = doc.xref_get_key(x, "Type")[1]
+        sub = doc.xref_get_key(x, "Subtype")[1]
+        fontprog = re.search(r"/Length[123]\b", obj) is not None
+        if typ in ("/XRef", "/ObjStm"):
+            continue
+        text = _strings_in_object(box_str.sub(" ", obj))
+        if not strict:
+            text = _NAME.sub(" ", text)
+        for t, rx in pats.items():
+            k = len(rx.findall(text))
+            if k:
+                found[t] = found.get(t, 0) + k
+        if not doc.xref_is_stream(x) or typ == "/EmbeddedFile" or sub in _FONT_SUBTYPES or fontprog:
+            continue
+        visible = x in content or sub == "/Form" or typ in _FONT_TYPES
+        if visible and not strict:
+            continue
+        data = None
+        if budget > 0:
+            try:
+                data = _bounded_stream(doc, x, min(MAX_SCAN_STREAM, budget), encrypted)
+            except Exception:
+                data = None
+        if data is None:
+            n_unchecked += 1
+            continue
+        budget -= len(data)
+        stext = data.decode("latin-1")
+        if data[:2] in (b"\xfe\xff", b"\xff\xfe"):
+            stext += "\n" + data.decode("utf-16", "ignore")
+        else:
+            stext += "\n" + data.decode("utf-16-be", "ignore")
+        if not strict:
+            stext = _NAME.sub(" ", stext)
+        for t, rx in pats.items():
+            k = len(rx.findall(stext))
+            if k:
+                found[t] = found.get(t, 0) + k
+    if strict and path:
+        with open(path, "rb") as f:
+            raw = f.read().lower()
+        for t in terms:
+            n = sum(raw.count(p) for p in {t.lower().encode("utf-8"), t.lower().encode("latin-1", "ignore"),
+                                           t.lower().encode("utf-16-be"), t.upper().encode("utf-16-be")} if p)
+            if n:
+                found[t] = found.get(t, 0) + n
+    if n_unchecked:
+        unchecked.append("Datenströme mit unbekanntem Filter, zu gross oder fehlerhaft (nicht durchsuchbar)")
+    return found, unchecked
+
+
+def raw_occurrences(path, doc, terms):
+    """«Alle Treffer»-Begriffe in Rohdaten, Objekten und entpackten Datenströmen. Rückgabe {begriff: anzahl}."""
+    return pdf_residues(doc, terms, True, path)[0]
 
 
 def _link_text(lnk):
     return " ".join(str(lnk.get(k) or "") for k in ("uri", "file", "nameddest", "name"))
 
 
-def hidden_occurrences(doc, term, unchecked=None):
+def searchable_extras(doc, unchecked):
+    """Zusätzliche Fundorte: Alternativtexte (Inhaltsströme, Strukturbaum) und Anhang-Inhalte."""
+    out = []
+    for page in doc:
+        try:
+            for _x, t in alt_texts_in_page(doc, page):
+                out.append(("Alternativtexte (Seite %d)" % (page.number + 1), t))
+            for key in _HIDDEN_PAGE_KEYS[:1]:
+                if doc.xref_get_key(page.xref, key)[0] != "null":
+                    out.append(("Private Anwendungsdaten (Seite %d)" % (page.number + 1),
+                                doc.xref_object(page.xref)))
+        except Exception as ex:
+            unchecked.append("Alternativtexte Seite %d (%s)" % (page.number + 1, type(ex).__name__))
+    try:
+        for _x, _pages, texts in _struct_elems(doc):
+            for t in texts.values():
+                out.append(("Alternativtexte (Strukturbaum)", t))
+    except Exception as ex:
+        unchecked.append("Strukturbaum (%s)" % type(ex).__name__)
+    out += [(label, text) for label, text, _id in attachment_texts(doc, unchecked)]
+    return out
+
+
+def hidden_occurrences(doc, term, unchecked=None, extras=None):
     """
     Wo kommt der Begriff ausserhalb des sichtbaren Seiteninhalts noch vor?
     Bereiche, die nicht geprüft werden konnten, werden in `unchecked` (Liste) eingetragen –
@@ -432,9 +1046,13 @@ def hidden_occurrences(doc, term, unchecked=None):
             info = doc.embfile_info(i)
             if any(rx.search(str(info.get(k) or "")) for k in ("name", "filename", "ufilename", "desc")):
                 add("Eingebettete Dateien (Name/Beschreibung)")
+    def extra():
+        for place, text in (extras if extras is not None else searchable_extras(doc, unchecked)):
+            if rx.search(text or ""):
+                add(re.sub(r" «.*?»| \(Seite \d+\)", "", place))
     for label, fn in (("Dokumenteigenschaften", meta), ("XMP-Metadaten", xmp), ("Lesezeichen", toc),
                       ("Kommentare/Formularfelder/Links", pages), ("Textfeld-Daten", boxdata),
-                      ("Eingebettete Dateien", embedded)):
+                      ("Eingebettete Dateien", embedded), ("Alternativtexte/Anhänge", extra)):
         guard(label, fn)
     return places
 
@@ -452,8 +1070,9 @@ def redaction_audit(doc, regions=(), full_terms=(), hidden_terms=()):
     for pno, r in regions:
         try:
             if pno >= doc.page_count:
+                unchecked.append("Fläche auf Seite %d (Seite fehlt)" % (pno + 1))
                 continue
-            if _words_inside(doc[pno], r):
+            if region_words(doc, pno, r):
                 found.setdefault("Geschwärzte Fläche auf Seite %d" % (pno + 1), {})["Seitentext"] = 1
         except Exception as ex:
             unchecked.append("Fläche auf Seite %d (%s)" % (pno + 1, type(ex).__name__))
@@ -464,19 +1083,91 @@ def redaction_audit(doc, regions=(), full_terms=(), hidden_terms=()):
                 found.setdefault(t, {})["Seitentext"] = n
         except Exception as ex:
             unchecked.append("Seitentext für «%s» (%s)" % (t, type(ex).__name__))
-    for t in sorted(set(full_terms) | set(hidden_terms)):
-        places = hidden_occurrences(doc, t, unchecked)
+    terms = sorted(set(full_terms) | set(hidden_terms))
+    extras = searchable_extras(doc, unchecked) if terms else []
+    for t in terms:
+        places = hidden_occurrences(doc, t, unchecked, extras)
         if places:
             found.setdefault(t, {}).update(places)
-    try:
-        n_emb = doc.embfile_count()
-        n_att = sum(1 for p in doc for a in p.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT]))
-        if n_emb or n_att:
-            unchecked.append("Inhalt von %d eingebetteten Datei(en)/Anhängen (wird nicht durchsucht – "
-                             "beim Bereinigen entfernen)" % (n_emb + n_att))
-    except Exception as ex:
-        unchecked.append("Eingebettete Dateien (%s)" % type(ex).__name__)
     return found, sorted(set(unchecked))
+
+
+_LIT_STR = re.compile(r"\((?:\\.|[^\\()])*\)")
+
+
+def _purge_other_objects(doc, rx):
+    """
+    Entfernt einen Begriff aus weiteren PDF-Objekten, die nicht sichtbar dargestellt werden (z. B. private
+    Einträge im Katalog, unbekannte Datenströme): in Zeichenketten und in Datenströmen wird der Begriff
+    durch «XXXXX» ersetzt. Seiteninhalte, Formular-Objekte, Schriften, Bilder, eingebettete Dateien und
+    Textfeld-Daten bleiben unberührt (sie werden an anderer Stelle behandelt). Gibt die Anzahl geänderter
+    Objekte zurück. Nicht entpackbare Datenströme werden nicht verändert (sie meldet die Prüfung als
+    «nicht durchsuchbar»).
+    """
+    import boxes
+    content = set()
+    for page in doc:
+        try:
+            content.update(page.get_contents())
+        except Exception:
+            pass
+    rep = "XXXXX"
+
+    def lit(m):
+        return rx.sub(rep, m.group(0))
+
+    def hexs(m):
+        h = re.sub(r"\s", "", m.group(1))
+        try:
+            b = bytes.fromhex(h + ("0" if len(h) % 2 else ""))
+        except ValueError:
+            return m.group(0)
+        u16 = b[:2] in (b"\xfe\xff", b"\xff\xfe")
+        txt = b.decode("utf-16", "ignore") if u16 else b.decode("latin-1")
+        if not rx.search(txt):
+            return m.group(0)
+        txt = rx.sub(rep, txt)
+        out = (b"\xfe\xff" + txt.encode("utf-16-be")) if u16 else txt.encode("latin-1", "replace")
+        return "<" + out.hex().upper() + ">"
+    changed = 0
+    for x in range(1, doc.xref_length()):
+        try:
+            typ = doc.xref_get_key(x, "Type")[1]
+            sub = doc.xref_get_key(x, "Subtype")[1]
+            if typ in ("/XRef", "/ObjStm", "/EmbeddedFile") or typ in _FONT_TYPES or sub in _FONT_SUBTYPES \
+                    or sub in ("/Image", "/Form") or x in content:
+                continue
+            obj = doc.xref_object(x, compressed=False) or ""
+            if boxes.KEY in obj:
+                continue
+            new_obj = _HEX_STR.sub(hexs, _LIT_STR.sub(lit, obj))
+            is_stream = doc.xref_is_stream(x)
+            data = new_data = None
+            if is_stream:
+                if re.search(r"/Length[123]\b", obj):
+                    continue
+                data = doc.xref_stream(x)
+                if data is None:
+                    continue
+                t = data.decode("latin-1")
+                new_data = rx.sub(rep, t).encode("latin-1")
+                if b"\x00" in data:           # UTF-16-Text im Datenstrom
+                    for enc in ("utf-16-be", "utf-16-le"):
+                        u = new_data.decode(enc, "ignore")
+                        if rx.search(u) and len(u) * 2 == len(new_data):
+                            new_data = rx.sub(rep, u).encode(enc)
+            if new_obj == obj and (not is_stream or new_data == data):
+                continue
+            if new_obj != obj:
+                doc.update_object(x, new_obj)
+            if is_stream:
+                if doc.xref_get_key(x, "DecodeParms")[0] != "null":
+                    doc.xref_set_key(x, "DecodeParms", "null")
+                doc.update_stream(x, new_data)          # setzt Filter/Länge neu
+            changed += 1
+        except Exception:
+            continue
+    return changed
 
 
 def purge_term(doc, term):
@@ -532,6 +1223,41 @@ def purge_term(doc, term):
         if rx.search(boxes.data_text(doc, x)):
             doc.xref_set_key(x, boxes.KEY, "null")
             stats["textfeld-daten"] += 1
+    # Alternativtexte (markierte Inhalte, Strukturbaum) mit dem Begriff
+    for page in doc:
+        for x in _stream_xrefs(doc, page):
+            data = doc.xref_stream(x) or b""
+
+            def drop(m):
+                txt = _decode_pdf_string(re.sub(rb"^/\w+\s*", b"", m.group(0)))
+                return b"" if rx.search(txt) else m.group(0)
+            new = _ALT_IN_STREAM.sub(drop, data)
+            if new != data:
+                doc.update_stream(x, new)
+                stats["alternativtexte"] = stats.get("alternativtexte", 0) + 1
+        if doc.xref_get_key(page.xref, "PieceInfo")[0] != "null" and rx.search(doc.xref_object(page.xref)):
+            doc.xref_set_key(page.xref, "PieceInfo", "null")
+            stats["private daten"] = stats.get("private daten", 0) + 1
+    for x, _pages, texts in _struct_elems(doc):
+        for k, t in texts.items():
+            if rx.search(t):
+                doc.xref_set_key(x, k, "null")
+                stats["alternativtexte"] = stats.get("alternativtexte", 0) + 1
+    # Anhänge, deren Inhalt den Begriff enthält, werden entfernt (entpackt/durchsucht im Prüfprozess)
+    hits = [ident for _label, text, ident in attachment_texts(doc, []) if rx.search(text or "")]
+    for ident in hits:
+        try:
+            if ident[0] == "emb":
+                doc.embfile_del(ident[1])
+            else:
+                page = doc[ident[1]]
+                a = next((x for x in page.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT]) if x.xref == ident[2]), None)
+                if a is not None:
+                    page.delete_annot(a)
+            stats["anhänge"] = stats.get("anhänge", 0) + 1
+        except Exception:
+            pass
+    stats["weitere objekte"] = _purge_other_objects(doc, rx)
     return {k: v for k, v in stats.items() if v}
 
 
@@ -698,10 +1424,20 @@ def sanitize(doc, options=None):
     o = dict(SANITIZE_DEFAULTS, **(options or {}))
     n_emb = doc.embfile_count()
     n_att = sum(1 for p in doc for _ in p.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT]))
-    doc.scrub(attached_files=o["embedded"], clean_pages=False, embedded_files=o["embedded"],
-              hidden_text=o["hidden_text"], javascript=o["javascript"], metadata=o["metadata"],
-              redactions=True, redact_images=0, remove_links=o["links"], reset_fields=False,
-              reset_responses=False, thumbnails=o["thumbnails"], xml_metadata=o["metadata"])
+    # Schwärzungs-Markierungen werden hier NIE angewendet (das geschieht nur nach ausdrücklicher Bestätigung)
+    marks = {p.number: suspend_marks(p) for p in doc}
+    try:
+        doc.scrub(attached_files=o["embedded"], clean_pages=False, embedded_files=o["embedded"],
+                  hidden_text=o["hidden_text"], javascript=o["javascript"], metadata=o["metadata"],
+                  redactions=False, redact_images=0, remove_links=o["links"], reset_fields=False,
+                  reset_responses=False, thumbnails=o["thumbnails"], xml_metadata=o["metadata"])
+        if o["embedded"]:               # Dateianhang-Anmerkungen ganz entfernen (nicht nur leeren)
+            for p in doc:
+                for a in list(p.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT])):
+                    p.delete_annot(a)
+    finally:
+        for pno, rects in marks.items():
+            restore_marks(doc[pno], rects)
     removed_actions = remove_active_content(doc, keep_uri=not o["links"]) if o["javascript"] else 0
     drop_null_keys(doc)
     report = {"entfernt": [], "rest": []}
@@ -842,11 +1578,19 @@ def verify_network_block():
 # Prüfprozess: fremde PDFs zuerst isoliert öffnen (Zeit-/Speichergrenze)
 # --------------------------------------------------------------------------
 def _limit_own_process(mem_mb, cpu_s):
-    """Im Prüfprozess: eigene Ressourcen begrenzen (Windows: Job-Objekt, sonst rlimit)."""
+    """
+    Im Prüfprozess: eigene Ressourcen begrenzen und die Begrenzung NACHPRÜFEN.
+      Windows:  Job-Objekt (Speicher je Prozess, CPU-Zeit, höchstens 1 Prozess, beim Schliessen beenden),
+                danach Abfrage der tatsächlich gesetzten Grenzen und der Zugehörigkeit zum Job.
+      sonst:    setrlimit (RLIMIT_AS, RLIMIT_CPU) – für Entwicklung und Tests (Linux/macOS),
+                danach getrlimit-Kontrolle.
+    Gibt eine Beschreibung der aktiven Grenzen zurück. Wirft OSError, wenn eine Grenze nicht gesetzt oder
+    nicht bestätigt werden kann (der Aufrufer lehnt die PDF dann ab – fail-closed).
+    """
     if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
-        k32 = ctypes.windll.kernel32
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         k32.CreateJobObjectW.restype = wintypes.HANDLE
         k32.GetCurrentProcess.restype = wintypes.HANDLE
 
@@ -864,41 +1608,75 @@ def _limit_own_process(mem_mb, cpu_s):
             _fields_ = [("Basic", BASIC), ("Io", IO_COUNTERS), ("ProcessMemoryLimit", ctypes.c_size_t),
                         ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
                         ("PeakJobMemoryUsed", ctypes.c_size_t)]
+        flags = 0x2 | 0x8 | 0x100 | 0x2000   # CPU-Zeit, Prozessanzahl, Speicher, beenden beim Schliessen
         job = k32.CreateJobObjectW(None, None)
         if not job:
-            raise OSError("Job-Objekt")
+            raise OSError("Job-Objekt konnte nicht erstellt werden")
         info = EXT()
-        # CPU-Zeit (0x2), Prozessanzahl (0x8), Speicher (0x100), beenden wenn Handle geschlossen (0x2000)
-        info.Basic.LimitFlags = 0x2 | 0x8 | 0x100 | 0x2000
+        info.Basic.LimitFlags = flags
         info.Basic.PerProcessUserTimeLimit = int(cpu_s * 10_000_000)
         info.Basic.ActiveProcessLimit = 1       # Prüfprozess kann keine weiteren Prozesse starten
         info.ProcessMemoryLimit = mem_mb * 1024 * 1024
         if not k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
-            raise OSError("Job-Grenzen")
-        if not k32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(k32.GetCurrentProcess())):
-            raise OSError("Job-Zuordnung")
-        k32.SetPriorityClass(wintypes.HANDLE(k32.GetCurrentProcess()), 0x4000)      # BELOW_NORMAL
-    else:
-        import resource
-        resource.setrlimit(resource.RLIMIT_AS, (mem_mb * 1024 * 1024, mem_mb * 1024 * 1024))
-        resource.setrlimit(resource.RLIMIT_CPU, (int(cpu_s), int(cpu_s) + 5))
-        try:
-            os.nice(5)
-        except OSError:
-            pass
+            raise OSError("Job-Grenzen konnten nicht gesetzt werden")
+        me = wintypes.HANDLE(k32.GetCurrentProcess())
+        if not k32.AssignProcessToJobObject(wintypes.HANDLE(job), me):
+            raise OSError("Prozess konnte dem Job-Objekt nicht zugeordnet werden")
+        # Nachprüfen: wirklich im Job, und sind die Grenzen so gesetzt?
+        inside = wintypes.BOOL(False)
+        if not k32.IsProcessInJob(me, wintypes.HANDLE(job), ctypes.byref(inside)) or not inside.value:
+            raise OSError("Prozess ist nicht im Job-Objekt")
+        chk = EXT()
+        if not k32.QueryInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(chk), ctypes.sizeof(chk), None):
+            raise OSError("Job-Grenzen konnten nicht abgefragt werden")
+        if (chk.Basic.LimitFlags & flags) != flags or chk.ProcessMemoryLimit != info.ProcessMemoryLimit \
+                or chk.Basic.ActiveProcessLimit != 1:
+            raise OSError("Job-Grenzen nicht wie verlangt aktiv")
+        k32.SetPriorityClass(me, 0x4000)      # BELOW_NORMAL
+        _limit_own_process.job = job          # Handle offen halten (Prozessende = Job-Ende)
+        return "Windows-Job-Objekt: %d MB Speicher, %d s CPU, 1 Prozess" % (mem_mb, cpu_s)
+    import resource
+    want = mem_mb * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (want, want))
+    resource.setrlimit(resource.RLIMIT_CPU, (int(cpu_s), int(cpu_s) + 5))
+    if resource.getrlimit(resource.RLIMIT_AS)[0] != want or resource.getrlimit(resource.RLIMIT_CPU)[0] != int(cpu_s):
+        raise OSError("rlimit nicht wie verlangt aktiv")
+    try:
+        os.nice(5)
+    except OSError:
+        pass
+    return "rlimit: %d MB Adressraum, %d s CPU" % (mem_mb, cpu_s)
 
 
-def _probe_inspect(data):
-    """Läuft im Prüfprozess: öffnet, prüft Grenzen, lädt jede Seite, rendert einige Seiten, sucht aktive Inhalte."""
+def _probe_open(data, password=None):
+    """Im Prüfprozess: öffnen, JavaScript aus, ggf. entsperren. Rückgabe (doc, info)."""
+    doc = open_pdf_bytes(data)
+    info = {"pages": doc.page_count, "objects": doc.xref_length(), "encrypted": bool(doc.needs_pass),
+            "repaired": bool(getattr(doc, "is_repaired", False)), "auth": True}
+    if info["objects"] > MAX_OBJECTS:
+        raise SecurityError("Die PDF ist zu komplex (%d Objekte, erlaubt: %d)." % (info["objects"], MAX_OBJECTS))
+    if doc.needs_pass:
+        if password is None or not doc.authenticate(password):
+            info["auth"] = False
+            return doc, info
+        doc = fz.open(stream=doc.tobytes(encryption=fz.PDF_ENCRYPT_NONE), filetype="pdf")
+        disable_javascript(doc)
+        info["pages"], info["objects"] = doc.page_count, doc.xref_length()
+    return doc, info
+
+
+def _probe_inspect(data, password=None, rewrite=True):
+    """
+    Läuft im Prüfprozess: öffnet, prüft Grenzen, lädt JEDE Seite, stellt JEDE Seite verkleinert dar
+    (verarbeitet dabei alle Bilder, Schriften und Inhaltsströme), liest Text, sucht aktive Inhalte und
+    schreibt das Dokument neu (bereinigte Struktur). Nur dieses neu geschriebene Dokument öffnet der
+    Hauptprozess. Rückgabe (info, neu_geschriebene_bytes_oder_None).
+    """
     fz.TOOLS.mupdf_display_errors(False)
     fz.TOOLS.mupdf_display_warnings(False)
-    doc = open_pdf_bytes(data)
-    out = {"pages": doc.page_count, "objects": doc.xref_length(), "encrypted": bool(doc.needs_pass),
-           "repaired": bool(getattr(doc, "is_repaired", False))}
-    if doc.needs_pass:             # ohne Passwort nur die Struktur – nach dem Entsperren erneut prüfen
-        if out["objects"] > MAX_OBJECTS:
-            raise SecurityError("Die PDF ist zu komplex (%d Objekte, erlaubt: %d)." % (out["objects"], MAX_OBJECTS))
-        return out
+    doc, out = _probe_open(data, password)
+    if out["encrypted"] and not out["auth"]:
+        return out, None              # ohne (richtiges) Passwort: nur die Struktur – Hauptprozess fragt nach
     check_limits(doc)
     out["embedded"] = check_embedded(doc)
     widgets = 0
@@ -916,20 +1694,169 @@ def _probe_inspect(data):
             v = w.field_value
             if isinstance(v, str) and len(v) > MAX_FIELD_VALUE:
                 raise SecurityError("Ein Formularfeld enthält einen zu langen Wert.")
-        if i < PROBE_RENDER_PAGES:   # Bilder/Schriften der ersten Seiten probehalber verarbeiten
-            sc = safe_scale(page.rect, 0.5, max_pixels=4_000_000)
-            if sc > 0:
-                page.get_pixmap(matrix=fz.Matrix(sc, sc), alpha=False, annots=True)
+        sc = safe_scale(page.rect, 1.0, max_pixels=PROBE_RENDER_PIXELS)
+        if sc > 0:                    # alle Seiten: Bilder, Schriften, Inhaltsströme werden hier verarbeitet
+            page.get_pixmap(matrix=fz.Matrix(sc, sc), alpha=False, annots=True)
+        if i < PROBE_TEXT_PAGES:
             page.get_text("dict")
+        else:
+            page.get_text("text")
     toc = doc.get_toc(simple=True)
     if len(toc) > MAX_TOC:
         raise SecurityError("Die PDF hat zu viele Lesezeichen (%d)." % len(toc))
     out["active"] = active_content(doc)
-    return out
+    clean = None
+    if rewrite:
+        clean = doc.tobytes(garbage=1, deflate=True)
+        if len(clean) > 2 * MAX_FILE_BYTES:
+            raise SecurityError("Die PDF wird beim Bereinigen zu gross.")
+        chk = fz.open(stream=clean, filetype="pdf")       # das Ergebnis muss sich selbst wieder öffnen lassen
+        if chk.page_count != doc.page_count:
+            raise SecurityError("Die PDF lässt sich nicht verlustfrei neu schreiben.")
+        chk.close()
+    return out, clean
+
+
+# ---- Anhänge im Prüfprozess durchsuchen (Entpacken nur unter Ressourcengrenzen) ----
+_TEXTLIKE_ZIP = (".xml", ".rels", ".txt", ".csv", ".htm", ".html", ".json")
+MAX_ATTACHMENT_SEARCH = 50 * 1024 * 1024       # einzelner Anhang: höchstens so gross (entpackt)
+MAX_ATTACHMENT_TOTAL = 200 * 1024 * 1024       # alle Anhänge zusammen (entpackt)
+MAX_ATTACHMENT_TEXT = 10 * 1024 * 1024         # Text pro Anhang, der zurückgegeben wird
+MAX_ATTACHMENT_PDFS = 20                       # so viele eingebettete PDFs werden durchsucht
+MAX_ZIP_ENTRIES = 5_000                        # Einträge in einem ZIP/Office-Anhang
+
+
+def _pdf_texts(sub):
+    """Alle durchsuchbaren Texte eines (eingebetteten) PDFs: Seiten, Metadaten, XMP, Kommentare,
+    Formularwerte, Links, Lesezeichen, Alternativtexte."""
+    parts = []
+    for p in sub:
+        parts.append(p.get_text())
+        for a in p.annots():
+            info = a.info or {}
+            parts += [info.get(k) or "" for k in ("content", "title", "subject")]
+        for w in p.widgets():
+            if isinstance(w.field_value, str):
+                parts.append(w.field_value)
+        for lnk in p.get_links():
+            parts.append(_link_text(lnk))
+        parts += [t for _x, t in alt_texts_in_page(sub, p)]
+    parts += [v for v in (sub.metadata or {}).values() if isinstance(v, str)]
+    parts.append(sub.get_xml_metadata() or "")
+    parts += [e[1] for e in sub.get_toc(simple=True)]
+    return "\n".join(parts)
+
+
+def _attachment_items(doc):
+    """Liste (id, bezeichnung, get) aller Anhänge – ohne sie zu entpacken."""
+    items = []
+    for i in range(doc.embfile_count()):
+        info = doc.embfile_info(i)
+        items.append((["emb", info.get("name")], "Eingebettete Datei «%s»" % (info.get("filename") or info.get("name") or i),
+                      lambda i=i: doc.embfile_get(i)))
+    for page in doc:
+        for a in page.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT]):
+            try:
+                fn = (a.file_info or {}).get("filename") or "Anhang"
+            except Exception:
+                fn = "Anhang"
+            items.append((["annot", page.number, a.xref], "Dateianhang «%s» (Seite %d)" % (fn, page.number + 1),
+                          lambda a=a: a.get_file()))
+    return items
+
+
+def _probe_attachments(data):
+    """Läuft im Prüfprozess: Inhalte aller Anhänge als Text. Rückgabe {"items": [...], "unchecked": [...]}."""
+    import io
+    import zipfile
+    fz.TOOLS.mupdf_display_errors(False)
+    fz.TOOLS.mupdf_display_warnings(False)
+    doc = open_pdf_bytes(data)
+    out, unchecked = [], []
+    total, pdfs = 0, 0
+    for ident, label, get in _attachment_items(doc):
+        try:
+            data_a = get() or b""
+        except MemoryError:
+            unchecked.append("%s (zu gross zum Entpacken – Speichergrenze)" % label)
+            continue
+        except Exception as ex:
+            unchecked.append("%s (nicht lesbar: %s)" % (label, type(ex).__name__))
+            continue
+        total += len(data_a)
+        if len(data_a) > MAX_ATTACHMENT_SEARCH or total > MAX_ATTACHMENT_TOTAL:
+            unchecked.append("%s (zu gross zum Durchsuchen)" % label)
+            continue
+        text = None
+        try:
+            if b"%PDF-" in data_a[:1024]:
+                pdfs += 1
+                if pdfs > MAX_ATTACHMENT_PDFS:
+                    unchecked.append("%s (zu viele eingebettete PDFs)" % label)
+                    continue
+                try:
+                    sub = fz.open(stream=data_a, filetype="pdf")
+                except Exception:
+                    unchecked.append("%s (eingebettete PDF beschädigt)" % label)
+                    continue
+                disable_javascript(sub)
+                if sub.needs_pass:
+                    unchecked.append("%s (eingebettete PDF passwortgeschützt – nicht geprüft)" % label)
+                    continue
+                check_limits(sub)                       # dieselben Grenzen wie für normale PDFs
+                check_embedded(sub)
+                if sub.embfile_count():
+                    unchecked.append("%s (enthält selbst Anhänge – diese nicht durchsucht)" % label)
+                text = _pdf_texts(sub)
+            elif data_a[:2] == b"PK":
+                z = zipfile.ZipFile(io.BytesIO(data_a))
+                infos = z.infolist()
+                if len(infos) > MAX_ZIP_ENTRIES:
+                    unchecked.append("%s (zu viele Einträge)" % label)
+                    continue
+                parts, used = [], 0
+                for zi in infos:
+                    if not zi.filename.lower().endswith(_TEXTLIKE_ZIP):
+                        continue
+                    with z.open(zi) as fh:                  # tatsächlich entpackte Menge begrenzen
+                        chunk = fh.read(MAX_ATTACHMENT_SEARCH - used + 1)
+                    used += len(chunk)
+                    if used > MAX_ATTACHMENT_SEARCH:
+                        raise ValueError("entpackt zu gross")
+                    parts.append(chunk.decode("utf-8", "ignore"))
+                if not parts:
+                    unchecked.append("%s (Format nicht durchsuchbar)" % label)
+                    continue
+                text = re.sub(r"<[^>]{0,2000}>", "", "\n".join(parts))
+            elif data_a[:2] in (b"\xff\xfe", b"\xfe\xff"):
+                text = data_a.decode("utf-16", "ignore")
+            elif b"\x00" not in data_a[:4096]:
+                text = data_a.decode("utf-8", "ignore") + "\n" + data_a.decode("latin-1", "ignore")
+            else:
+                unchecked.append("%s (Binärformat, Inhalt nicht durchsuchbar – beim Bereinigen entfernen)" % label)
+                continue
+        except SecurityError as ex:
+            unchecked.append("%s (%s)" % (label, ex))
+            continue
+        except MemoryError:
+            unchecked.append("%s (zu gross zum Durchsuchen – Speichergrenze)" % label)
+            continue
+        except Exception as ex:
+            unchecked.append("%s (nicht durchsuchbar: %s)" % (label, type(ex).__name__))
+            continue
+        if len(text) > MAX_ATTACHMENT_TEXT:
+            text = text[:MAX_ATTACHMENT_TEXT]
+            unchecked.append("%s (nur teilweise durchsucht)" % label)
+        out.append({"id": ident, "label": label, "text": text})
+    return {"items": out, "unchecked": unchecked}
+
+
+# ---- Kommunikation mit dem Prüfprozess ----
+_PROBE_MAGIC = b"PDFEPROBE2\n"
 
 
 def _probe_read_stdin(limit):
-    """Liest die PDF-Daten über die Pipe (auch im fensterlosen Programm, wo sys.stdin fehlen kann)."""
+    """Liest die Eingabe über die Pipe (auch im fensterlosen Programm, wo sys.stdin fehlen kann)."""
     chunks, total = [], 0
     while True:
         b = os.read(0, 1 << 20)
@@ -942,38 +1869,79 @@ def _probe_read_stdin(limit):
     return b"".join(chunks)
 
 
-def _probe_write(obj):
-    data = ("\n" + json.dumps(obj) + "\n").encode("utf-8")
+def _probe_write(obj, payload=None):
+    """Ergebnis: MAGIC, Länge + JSON, Länge + Daten (z. B. die neu geschriebene PDF)."""
+    js = json.dumps(obj).encode("utf-8")
+    payload = payload or b""
+    data = _PROBE_MAGIC + b"%012d" % len(js) + js + b"%012d" % len(payload) + payload
     while data:
         n = os.write(1, data)
         data = data[n:]
 
 
-def probe_main():
-    """Einstieg des Prüfprozesses: PDF-Daten von stdin, Ergebnis als JSON auf stdout."""
+def _probe_parse(raw):
+    i = raw.find(_PROBE_MAGIC)
+    if i < 0:
+        return None, None
+    j = i + len(_PROBE_MAGIC)
     try:
-        _limit_own_process(PROBE_MEMORY_MB, PROBE_TIMEOUT_S)
-        limited = True
-    except Exception:
-        limited = False          # Zeitgrenze des Hauptprozesses greift trotzdem
+        n = int(raw[j:j + 12])
+        obj = json.loads(raw[j + 12:j + 12 + n].decode("utf-8"))
+        k = j + 12 + n
+        m = int(raw[k:k + 12])
+        payload = raw[k + 12:k + 12 + m]
+        if len(payload) != m:
+            return None, None
+        return obj, payload
+    except (ValueError, UnicodeDecodeError):
+        return None, None
+
+
+def probe_main():
+    """
+    Einstieg des Prüfprozesses. Eingabe über stdin: eine Kopfzeile (JSON: mode, password) und die PDF-Daten.
+    Ausgabe über stdout (siehe _probe_write). Ohne bestätigte Ressourcengrenze wird NICHTS verarbeitet.
+    """
+    try:
+        limits = _limit_own_process(PROBE_MEMORY_MB, PROBE_TIMEOUT_S)
+    except Exception as ex:
+        try:
+            _probe_read_stdin(MAX_FILE_BYTES + 4096)       # Eingabe abnehmen, aber NICHT verarbeiten
+        except OSError:
+            pass
+        _probe_write({"ok": False, "limited": False,
+                      "error": "Die Ressourcenbegrenzung des Prüfprozesses konnte nicht aktiviert werden (%s). "
+                               "Die PDF wird aus Sicherheitsgründen nicht verarbeitet." % type(ex).__name__})
+        return 3
     block_network()
     try:
-        data = _probe_read_stdin(MAX_FILE_BYTES)
+        raw = _probe_read_stdin(MAX_FILE_BYTES + 4096)
+        nl = raw.find(b"\n")
+        head = json.loads(raw[:nl].decode("utf-8")) if 0 <= nl < 4096 and raw[:1] == b"{" else {}
+        data = raw[nl + 1:] if head else raw
         if len(data) > MAX_FILE_BYTES:
             raise SecurityError("Die Datei ist zu gross.")
-        res = _probe_inspect(data)
-        res["limited"] = limited
-        _probe_write({"ok": True, "info": res})
+        mode = head.get("mode", "open")
+        if mode == "attachments":
+            res = _probe_attachments(data)
+            res["limited"], res["limits"] = True, limits
+            _probe_write({"ok": True, "info": res})
+            return 0
+        info, clean = _probe_inspect(data, head.get("password"), rewrite=head.get("rewrite", True))
+        info["limited"], info["limits"] = True, limits
+        _probe_write({"ok": True, "info": info}, clean)
         return 0
     except SecurityError as ex:
-        _probe_write({"ok": False, "error": str(ex)})
+        _probe_write({"ok": False, "limited": True, "error": str(ex)})
         return 2
     except MemoryError:
-        _probe_write({"ok": False, "error": "Die PDF benötigt zu viel Arbeitsspeicher und wird nicht geöffnet."})
+        _probe_write({"ok": False, "limited": True,
+                      "error": "Die PDF benötigt zu viel Arbeitsspeicher und wird nicht geöffnet."})
         return 2
     except Exception as ex:
-        _probe_write({"ok": False, "error": "Die PDF ist beschädigt und kann nicht sicher angezeigt werden (%s)."
-                                            % type(ex).__name__})
+        _probe_write({"ok": False, "limited": True,
+                      "error": "Die PDF ist beschädigt und kann nicht sicher angezeigt werden (%s)."
+                               % type(ex).__name__})
         return 2
 
 
@@ -985,37 +1953,77 @@ def probe_command():
             "--pdf-probe"]
 
 
-def probe_pdf(data, timeout=PROBE_TIMEOUT_S):
-    """
-    Prüft PDF-Daten in einem eigenen Prozess (Speicher-/Zeitgrenze, kein Netzwerk, kann keine weiteren
-    Prozesse starten). Die Daten gehen über eine Pipe – geprüft wird genau das, was danach geöffnet wird.
-    Gibt die Prüfinfos zurück oder wirft SecurityError. Fail-closed: lässt sich die Prüfung nicht
-    durchführen, wird die PDF nicht geöffnet.
-    """
+def _run_probe(data, head, timeout):
+    """Startet den Prüfprozess. Rückgabe (info, payload). Fail-closed: jeder Fehler -> SecurityError."""
     flags = 0x08000000 if sys.platform == "win32" else 0          # CREATE_NO_WINDOW
+    stdin = json.dumps(head).encode("utf-8") + b"\n" + data
     try:
-        proc = subprocess.run(probe_command(), input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        proc = subprocess.run(probe_command(), input=stdin, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               timeout=timeout, creationflags=flags)
     except subprocess.TimeoutExpired:
         raise SecurityError("Die Prüfung der PDF dauerte zu lange (über %d Sekunden) – die Datei ist "
-                            "möglicherweise manipuliert und wird nicht geöffnet." % timeout)
+                            "möglicherweise manipuliert oder zu umfangreich und wird nicht verarbeitet." % timeout)
     except OSError as ex:
         raise SecurityError("Der Prüfprozess konnte nicht gestartet werden (%s). Die PDF wird aus "
-                            "Sicherheitsgründen nicht geöffnet." % type(ex).__name__)
-    res = {}
-    out = proc.stdout.decode("utf-8", "replace")
-    i = out.rfind('{"ok"')
-    if i >= 0:
-        try:
-            res = json.loads(out[i:].strip())
-        except ValueError:
-            res = {}
+                            "Sicherheitsgründen nicht verarbeitet." % type(ex).__name__)
+    res, payload = _probe_parse(proc.stdout)
+    res = res or {}
     if proc.returncode == 0 and res.get("ok"):
-        return res.get("info") or {}
+        info = res.get("info") or {}
+        if info.get("limited") is not True:
+            raise SecurityError("Der Prüfprozess lief ohne bestätigte Ressourcenbegrenzung. Die PDF wird "
+                                "aus Sicherheitsgründen nicht verarbeitet.")
+        return info, payload
     if res.get("error"):
         raise SecurityError(res["error"])
     raise SecurityError("Die PDF hat die PDF-Engine im Prüfprozess zum Absturz gebracht (Code %s) – sie ist "
-                        "beschädigt oder manipuliert und wird nicht geöffnet." % proc.returncode)
+                        "beschädigt oder manipuliert und wird nicht verarbeitet." % proc.returncode)
+
+
+def probe_document(data, password=None, timeout=PROBE_TIMEOUT_S):
+    """
+    Prüft PDF-Daten im Prüfprozess und gibt (info, bereinigte_pdf_bytes) zurück. Der Hauptprozess öffnet
+    danach nur die vom Prüfprozess neu geschriebene Fassung. Bei verschlüsselten PDFs ohne (richtiges)
+    Passwort: info["encrypted"] = True, info["auth"] = False, keine Daten.
+    """
+    info, payload = _run_probe(data, {"mode": "open", "password": password}, timeout)
+    if info.get("encrypted") and not info.get("auth"):
+        return info, None
+    if not payload or b"%PDF-" not in payload[:1024]:
+        raise SecurityError("Der Prüfprozess hat kein gültiges Ergebnis geliefert. Die PDF wird nicht geöffnet.")
+    return info, payload
+
+
+def probe_pdf(data, timeout=PROBE_TIMEOUT_S):
+    """Prüft PDF-Daten im Prüfprozess (ohne Neuschreiben). Gibt die Prüfinfos zurück oder wirft SecurityError."""
+    info, _payload = _run_probe(data, {"mode": "open", "rewrite": False}, timeout)
+    return info
+
+
+def probe_attachments(data, timeout=PROBE_TIMEOUT_S):
+    """Durchsucht alle Anhänge der PDF-Daten im Prüfprozess. Rückgabe (items, unchecked)."""
+    info, _payload = _run_probe(data, {"mode": "attachments"}, timeout)
+    return info.get("items") or [], list(info.get("unchecked") or [])
+
+
+def has_attachments(doc):
+    try:
+        return doc.embfile_count() > 0 or any(True for p in doc for _ in p.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT]))
+    except Exception:
+        return True
+
+
+def attachment_texts(doc, unchecked):
+    """Anhang-Inhalte als [(bezeichnung, text, id)] – entpackt und durchsucht wird NUR im Prüfprozess."""
+    if not has_attachments(doc):
+        return []
+    try:
+        items, unc = probe_attachments(doc.tobytes())
+    except SecurityError as ex:
+        unchecked.append("Inhalt der Anhänge (Prüfung nicht möglich: %s)" % ex)
+        return []
+    unchecked.extend(unc)
+    return [(it["label"], it["text"], it["id"]) for it in items]
 
 
 def is_network_path(path):

@@ -400,7 +400,7 @@ check("…und kein falscher Erfolg (Dokument unverändert, kein Rückgängig-Sch
       and len(w.boxes(0)) == 1)
 # Prüfung nach dem Schwärzen schlägt fehl -> rückgängig, Meldung
 orig_verify = sec.verify_redaction
-sec.verify_redaction = lambda page, rects: ["Text in der geschwärzten Fläche gefunden"]
+sec.verify_redaction = lambda page, rects, digests=None: ["Text in der geschwärzten Fläche gefunden"]
 MSGS.clear()
 w.redact_rect(0, fz.Rect(60, 90, 400, 110))
 sec.verify_redaction = orig_verify
@@ -450,7 +450,17 @@ places = set(found.get(SECRET, {}))
 check("Restprüfung: Metadaten, Lesezeichen, Kommentare, Felder, Links, Anhang-Namen",
       {"Dokumenteigenschaften", "Lesezeichen", "Kommentare/Notizen", "Formularfelder", "Links",
        "Eingebettete Dateien (Name/Beschreibung)"} <= places, places)
-check("Restprüfung: Anhang-Inhalte als «nicht geprüft» gemeldet", any("eingebettet" in u for u in unchecked), unchecked)
+# ab 1.9.0: Anhang-Inhalte werden durchsucht (Text); nicht durchsuchbare Formate als «nicht geprüft» gemeldet
+d2 = fz.open()
+d2.new_page().insert_text((72, 72), "x")
+d2.embfile_add("t.txt", ("Inhalt " + SECRET).encode())
+d2.embfile_add("b.bin", b"\x00\x01\x02" + os.urandom(64))
+d2 = fz.open(stream=d2.tobytes())
+found2, unchecked2 = sec.redaction_audit(d2, hidden_terms=[SECRET])
+check("Restprüfung: Anhang-Inhalt (Text) wird durchsucht", "Eingebettete Datei" in found2.get(SECRET, {}),
+      found2)
+check("Restprüfung: nicht durchsuchbarer Anhang als «nicht geprüft» gemeldet",
+      any("Binärformat" in u for u in unchecked2), unchecked2)
 orig_toc = fz.Document.get_toc
 fz.Document.get_toc = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("kaputt"))
 found2, unchecked2 = sec.redaction_audit(d, hidden_terms=[SECRET])
@@ -460,15 +470,24 @@ check("Restprüfung: Prüffehler werden gemeldet statt verschluckt", any("Leseze
 
 # =========================================================================
 print("\n== Dateien und Windows ==")
-open(path(sec.TEMP_PREFIX + "alt.tmp"), "w").write("x")
-os.utime(path(sec.TEMP_PREFIX + "alt.tmp"), (time.time() - 3600, time.time() - 3600))
-open(path(sec.TEMP_PREFIX + "neu.tmp"), "w").write("x")
+old_t = time.time() - 3600
+for name, content, age in (("alt12345", b"%PDF-1.7 rest", old_t),       # eigener alter Rest -> löschen
+                           ("neu12345", b"%PDF-1.7 aktiv", None),       # gerade in Arbeit -> bleibt
+                           ("fremd123", b"kein pdf", old_t)):           # gleiches Muster, fremder Inhalt -> bleibt
+    open(path(sec.TEMP_PREFIX + name + ".tmp"), "wb").write(content)
+    if age:
+        os.utime(path(sec.TEMP_PREFIX + name + ".tmp"), (age, age))
 open(path("fremd.tmp"), "w").write("x")
-os.utime(path("fremd.tmp"), (time.time() - 3600, time.time() - 3600))
+os.utime(path("fremd.tmp"), (old_t, old_t))
+open(path(sec.TEMP_PREFIX + "zu-lang-name.tmp"), "wb").write(b"%PDF-1.7")
+os.utime(path(sec.TEMP_PREFIX + "zu-lang-name.tmp"), (old_t, old_t))
 n = sec.cleanup_stale_temp(_WORK)
 check("Alte eigene Zwischendateien aufgeräumt, fremde/aktuelle bleiben",
-      n == 1 and os.path.exists(path(sec.TEMP_PREFIX + "neu.tmp")) and os.path.exists(path("fremd.tmp")))
-os.remove(path(sec.TEMP_PREFIX + "neu.tmp"))
+      n == 1 and not os.path.exists(path(sec.TEMP_PREFIX + "alt12345.tmp"))
+      and all(os.path.exists(path(f)) for f in (sec.TEMP_PREFIX + "neu12345.tmp", sec.TEMP_PREFIX + "fremd123.tmp",
+                                                "fremd.tmp", sec.TEMP_PREFIX + "zu-lang-name.tmp")), n)
+for f in (sec.TEMP_PREFIX + "neu12345.tmp", sec.TEMP_PREFIX + "fremd123.tmp", sec.TEMP_PREFIX + "zu-lang-name.tmp"):
+    os.remove(path(f))
 iss = open(os.path.join(ROOT, "installer", "setup.iss"), encoding="utf-8").read()
 check("Installer: kein Autostart, keine Dienste, keine geplanten Aufgaben",
       not re.search(r"CurrentVersion\\Run|RunOnce|schtasks|sc(\.exe)? create|CreateService|Startup", iss, re.I))

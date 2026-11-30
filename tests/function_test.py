@@ -170,6 +170,8 @@ check("Text auf gedrehter Seite aufrecht", bool(dirs) and dirs[0] == (0.0, -1.0)
 show(0); w.set_tool(pe.T_REDACT)
 r20 = w.doc[0].search_for("Zeile 20")[0]
 drag(0, (r20.x0 - 1, r20.y0 + 1), (r20.x1 + 1, r20.y1 - 1))
+check("Schwärzen: Aufziehen markiert nur (Vorschau)", "Zeile 20" in text(0) and w.mark_count() == 1)
+w.apply_redaction_marks()          # ab 1.9.0: erst nach Bestätigung (hier: Ja) wird geschwärzt
 check("Schwärzen entfernt Text", "Zeile 20" not in text(0) and "Zeile 19" in text(0) and "Zeile 21" in text(0))
 
 # 10) Formularfelder + Ausfüllen

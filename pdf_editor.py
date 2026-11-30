@@ -15,6 +15,34 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--pdf-probe
     import security as _sec
     sys.exit(_sec.probe_main())
 
+if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--selftest-security":
+    # Selbsttest des fertigen Programms (build.py): Netzwerksperre und geladene Module – ohne Fenster
+    import json as _json
+    import importlib.util as _ilu
+    import security as _sec
+    _fail = _sec.block_network()
+    import pymupdf as _fz
+    import PySide6.QtWidgets as _qtw
+    import boxes as _bx
+    import dialogs as _dg
+    import textengine as _te
+    import formula as _fm
+    _app_modules = (_fz, _qtw, _bx, _dg, _te, _fm)       # wie im echten Programm laden
+    _bad_loaded = sorted(m for m in sys.modules if m in ("ssl", "_ssl", "http.client", "urllib.request",
+                                                          "ftplib", "smtplib", "PySide6.QtNetwork"))
+
+    def _spec(m):
+        try:
+            return _ilu.find_spec(m) is not None
+        except (ImportError, ValueError):
+            return False
+    _importable = sorted(m for m in ("PySide6.QtNetwork", "http.client", "urllib.request", "ftplib", "smtplib",
+                                     "ssl", "_ssl") if _spec(m))
+    _out = _json.dumps({"network_failures": _fail, "forbidden_loaded": _bad_loaded,
+                        "importable": _importable, "frozen": bool(getattr(sys, "frozen", False))})
+    os.write(1, (_out + "\n").encode("utf-8"))
+    sys.exit(0 if not _fail and not _bad_loaded else 4)
+
 import pymupdf as fz
 from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRectF,
                             QSettings, QSize, QTimer, QTranslator, Signal)
@@ -25,7 +53,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QGraphicsView, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog)
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
+                               QFrame, QHBoxLayout, QPushButton)
 
 import boxes as bx
 import security as sec
@@ -37,7 +66,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import apply_theme
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "1.8.0"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "1.9.1"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -374,7 +403,8 @@ TOOLS = [
      "Unterschrift: Klicken oder Rechteck aufziehen, um die Unterschrift zu platzieren."),
     (T_STAMP, "Stempel", "🔖 Stempel", "G", "Stempel: An die gewünschte Stelle klicken."),
     (T_REDACT, "Schwärzen", "⬛ Schwärzen", "Q",
-     "Schwärzen: Bereich aufziehen – Inhalt wird dauerhaft entfernt und schwarz überdeckt."),
+     "Schwärzen: Bereich aufziehen = zur Schwärzung MARKIEREN (Vorschau, Inhalt noch unverändert). "
+     "Endgültig entfernen: «⬛ Anwenden» bzw. Strg+Shift+Q."),
     (T_FORM, "Formularfeld erstellen", "☐ Formularfeld", "F", "Formularfeld: Rechteck für das Feld aufziehen."),
     (T_ERASE, "Radierer (Anmerkung entfernen)", "⌫ Radierer", "E",
      "Radierer: Auf eine Markierung, Notiz, Zeichnung, Stempel oder ein Formularfeld klicken."),
@@ -440,6 +470,7 @@ class PdfView(QGraphicsView):
         self.scene().clear()
         self.items, self.rects, self.overlay, self.sel_items, self.search_items = [], [], [], [], []
         self.obj_items = []
+        self.mark_items = {}
         self.rendered = {}
         if not self.doc:
             self.obj_sel = None
@@ -508,10 +539,29 @@ class PdfView(QGraphicsView):
             qp = QPixmap.fromImage(img)
             qp.setDevicePixelRatio(dpr * scale / want)   # gleiche Anzeigegrösse, ggf. geringere Schärfe
             self.items[pno].setPixmap(qp)
+            self.draw_marks(pno)
         except Exception:
             self.items[pno].setPixmap(QPixmap())
             self.win.statusBar().showMessage("Seite %d konnte nicht angezeigt werden (beschädigter Inhalt)."
                                              % (pno + 1), 6000)
+
+    def draw_marks(self, pno):
+        """Schwärzungs-Markierungen (Vorschau) deutlich hervorheben: dunkel schraffiert, rot gestrichelt."""
+        for it in getattr(self, "mark_items", {}).pop(pno, []):
+            if it.scene() is self.scene():
+                self.scene().removeItem(it)
+        if not self.win.mark_count(pno):
+            return
+        items = []
+        for r in self.win.marks(pno):
+            sr = self.to_scene(pno, r)
+            a = self.scene().addRect(sr, QPen(Qt.NoPen), QBrush(QColor(0, 0, 0, 110)))
+            b = self.scene().addRect(sr, QPen(QColor("#d93025"), 2, Qt.DashLine),
+                                     QBrush(QColor(255, 255, 255, 90), Qt.BDiagPattern))
+            for it in (a, b):
+                it.setZValue(6)
+                items.append(it)
+        self.mark_items[pno] = items
 
     def refresh_page(self, pno):
         self.rendered.pop(pno, None)
@@ -1103,6 +1153,10 @@ class MainWindow(QMainWindow):
         self.redacted_terms = set()           # geschwärzte Wörter (nur im Speicher, für die Restprüfung)
         self.redacted_full_terms = set()      # «Alle Treffer schwärzen»: dürfen nirgends mehr vorkommen
         self.redaction_regions = []           # [(Seiten-xref, Rect)] geschwärzte Flächen (für die Prüfung)
+        self.pending_terms = set()            # Suchbegriffe, deren Treffer markiert, aber noch nicht geschwärzt sind
+        self.redacted_image_digests = set()   # Prüfsummen der Originalbilder in geschwärzten Flächen
+        self.source_path = None               # geöffnete Originaldatei (geschwärzt -> als neue Datei speichern)
+        self.marks_cache = {}
         self.active_info = {}                 # aktive Inhalte der geöffneten PDF (Prüfprozess)
         self.disk_fp = None                   # Fingerabdruck der Datei beim Öffnen/Speichern
         self.undo_note_shown = False
@@ -1120,7 +1174,13 @@ class MainWindow(QMainWindow):
         self._build_sidebar()
         split = QSplitter()
         split.addWidget(self.sidebar)
-        split.addWidget(self.view)
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(0)
+        rl.addWidget(self._build_mark_banner())
+        rl.addWidget(self.view)
+        split.addWidget(right)
         split.setStretchFactor(1, 1)
         split.setSizes([255, 1100])
         self.setCentralWidget(split)
@@ -1157,6 +1217,29 @@ class MainWindow(QMainWindow):
         if slot:
             a.triggered.connect(slot)
         return a
+
+    def _build_mark_banner(self):
+        """Hinweisleiste über der Seitenansicht, solange Schwärzungs-Markierungen offen sind
+        (klare Unterscheidung: markiert = Vorschau  /  angewendet = Inhalt entfernt)."""
+        bar = QFrame()
+        bar.setObjectName("markBanner")
+        bar.setStyleSheet("#markBanner { background: #fde7e9; border-bottom: 2px solid #d93025; }"
+                          "#markBanner QLabel { color: #5f1212; font-weight: bold; }")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(10, 4, 10, 4)
+        self.mark_banner_label = QLabel()
+        self.mark_banner_label.setWordWrap(True)
+        lay.addWidget(self.mark_banner_label, 1)
+        b_apply = QPushButton("Jetzt endgültig schwärzen…  (Strg+Shift+Q)")
+        b_apply.setToolTip("Den markierten Inhalt nach Bestätigung dauerhaft aus dem Dokument entfernen")
+        b_apply.clicked.connect(lambda: self.apply_redaction_marks())
+        b_clear = QPushButton("Markierungen entfernen")
+        b_clear.clicked.connect(self.clear_redaction_marks)
+        lay.addWidget(b_apply)
+        lay.addWidget(b_clear)
+        bar.setVisible(False)
+        self.mark_banner = bar
+        return bar
 
     def _build_sidebar(self):
         self.sidebar = QTabWidget()
@@ -1234,6 +1317,11 @@ class MainWindow(QMainWindow):
         self.a_find = A("Suchen", lambda: (self.search_edit.setFocus(), self.search_edit.selectAll()), "Ctrl+F")
         self.a_mark_hits = A("Alle Suchtreffer markieren", self.mark_all_hits)
         self.a_redact_hits = A("Alle Suchtreffer schwärzen…", self.redact_all_hits)
+        self.a_apply_marks = A("Markierte Bereiche endgültig schwärzen…", self.apply_redaction_marks,
+                               "Ctrl+Shift+Q", "Markierte Bereiche endgültig schwärzen (Inhalt wird entfernt)",
+                               short="⬛ Anwenden")
+        self.a_clear_marks = A("Alle Schwärzungs-Markierungen entfernen", self.clear_redaction_marks)
+        self.addAction(self.a_apply_marks)
         self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark)
         self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers)
         self.a_night = A("Seiten dunkel darstellen (Nachtmodus)", self.toggle_night, checkable=True)
@@ -1470,6 +1558,8 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_find)
         m.addAction(self.a_mark_hits)
         m.addAction(self.a_redact_hits)
+        m.addAction(self.a_apply_marks)
+        m.addAction(self.a_clear_marks)
         m.addSeparator()
         m.addAction(self._act("Alle Markierungen der Seite entfernen", self.clear_page_marks))
 
@@ -1560,6 +1650,15 @@ class MainWindow(QMainWindow):
             w.setEnabled(has)
         self.a_undo.setEnabled(bool(self.undo_stack))
         self.a_redo.setEnabled(bool(self.redo_stack))
+        n = self.mark_count() if has else 0
+        self.a_apply_marks.setEnabled(n > 0)
+        self.a_clear_marks.setEnabled(n > 0)
+        self.a_apply_marks.setIconText("⬛ Anwenden (%d)" % n if n else "⬛ Anwenden")
+        if hasattr(self, "mark_banner"):
+            self.mark_banner.setVisible(n > 0)
+            self.mark_banner_label.setText(
+                "⬛  %d Bereich(e) zur Schwärzung markiert – noch NICHT geschwärzt. "
+                "Der markierte Inhalt ist noch vollständig im Dokument." % n)
 
     def on_zoom_changed(self):
         self.zoom_label.setText("%d %%" % round(self.view.zoom * 100))
@@ -1693,35 +1792,32 @@ class MainWindow(QMainWindow):
 
     def _safe_open(self, path):
         """Öffnet eine PDF mit allen Prüfungen. Gibt (doc, passwort, repariert, fingerabdruck) zurück oder wirft SecurityError."""
-        fp = sec.file_fingerprint(path)
         data = sec.read_pdf_bytes(path)          # Grösse + Format prüfen, Datei danach nicht gesperrt
-        info = self._probe(data)                 # zuerst isoliert prüfen (eigener Prozess, Zeit-/Speichergrenze)
-        doc = sec.open_pdf_bytes(data)
-        del data
+        fp = sec.file_fingerprint(path, data)
+        # Die fremde PDF wird NUR im Prüfprozess (eigener Prozess mit bestätigter Zeit-/Speichergrenze)
+        # interpretiert: dort jede Seite dargestellt, geprüft und neu geschrieben. Der Hauptprozess öffnet
+        # ausschliesslich diese neu geschriebene Fassung – auch bei passwortgeschützten PDFs (entsperrt
+        # wird im Prüfprozess).
         password = None
-        if doc.needs_pass:
-            while True:
-                pw, ok = QInputDialog.getText(self, "Passwort", "«%s» ist geschützt. Passwort:"
-                                              % os.path.basename(path), QLineEdit.Password)
-                if not ok:
-                    return None, None, False, fp
-                if doc.authenticate(pw):
-                    password = pw
-                    break
-            try:   # entschlüsselt im Speicher halten (Rückgängig/Speichern brauchen das)
-                doc = sec.decrypted_copy(doc)
-                info = self._probe(doc.tobytes())    # Inhalt erst jetzt lesbar -> erneut isoliert prüfen
-            except Exception:
-                raise sec.SecurityError("Die geschützte PDF konnte nicht entschlüsselt werden "
-                                        "(fehlende Berechtigung).")
+        info, clean = self._probe(data)
+        while info.get("encrypted") and not info.get("auth"):
+            pw, ok = QInputDialog.getText(self, "Passwort", "«%s» ist geschützt. Passwort:"
+                                          % os.path.basename(path), QLineEdit.Password)
+            if not ok:
+                return None, None, False, fp
+            info, clean = self._probe(data, pw)
+            if info.get("auth"):
+                password = pw
+        del data
+        doc = sec.open_pdf_bytes(clean)
         sec.check_limits(doc)
         self._last_probe = info
-        return doc, password, bool(getattr(doc, "is_repaired", False)), fp
+        return doc, password, bool(info.get("repaired")), fp
 
-    def _probe(self, data):
+    def _probe(self, data, password=None):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            return sec.probe_pdf(data)
+            return sec.probe_document(data, password)
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -1738,7 +1834,8 @@ class MainWindow(QMainWindow):
         if doc is None:
             return False
         keep = ("doc", "path", "open_password", "disk_fp", "modified", "undo_stack", "redo_stack",
-                "redacted", "redacted_terms", "needs_subset")
+                "redacted", "redacted_terms", "redacted_full_terms", "redaction_regions", "pending_terms",
+                "redacted_image_digests", "source_path", "needs_subset")
         prev = {k: getattr(self, k, None) for k in keep}
         try:
             self._load_doc(doc, path, password)
@@ -1774,6 +1871,9 @@ class MainWindow(QMainWindow):
         self.redacted_terms = set()
         self.redacted_full_terms = set()
         self.redaction_regions = []
+        self.pending_terms = set()
+        self.redacted_image_digests = set()
+        self.source_path = path
         self.disk_fp = None
         self.undo_stack, self.redo_stack = [], []
         self._invalidate_caches()
@@ -1870,59 +1970,96 @@ class MainWindow(QMainWindow):
                         verify=verify, **kw)
 
     def _regions_now(self):
-        """Geschwärzte Flächen mit aktueller Seitennummer (Seiten können verschoben/gelöscht worden sein)."""
+        """
+        Geschwärzte Flächen [(seite, rect)] mit aktueller Seitennummer (Seiten können verschoben/gelöscht
+        worden sein). JEDE Fläche wird geprüft – nachträglich gesetzte eigene Textfelder sind nur innerhalb
+        der Fläche ausgenommen, die sie tatsächlich überlappen (siehe security.region_words).
+        """
         idx = {self.doc[i].xref: i for i in range(self.doc.page_count)}
-        out = []
-        for pxref, r in self.redaction_regions:
-            if pxref in idx:
-                pno = idx[pxref]
-                # eigene, NACH dem Schwärzen gesetzte Textfelder (z. B. «GESCHWÄRZT») nicht als Rest werten
-                boxes = [b.rect for b in self.boxes(pno)]
-                out.append((pno, r, boxes))
-        return out
+        return [(idx[pxref], fz.Rect(r)) for pxref, r in self.redaction_regions if pxref in idx]
+
+    @staticmethod
+    def _merge_residues(found, residues, place):
+        for t, n in residues.items():
+            found.setdefault(t, {})[place] = found.get(t, {}).get(place, 0) + n
+
+    def _full_check(self, doc, regions, path=None):
+        """
+        Gesamtprüfung (vor dem Speichern am Dokument, danach an der gespeicherten Datei):
+        Flächen, Begriffe in allen bekannten Bereichen, Anhang-Inhalte (im Prüfprozess) und alle weiteren
+        PDF-Objekte/Datenströme – für «Alle Treffer»-Begriffe UND für Wörter aus geschwärzten Flächen.
+        Rückgabe (funde, nicht_geprüft).
+        """
+        full, hidden = sorted(self.redacted_full_terms), sorted(self.redacted_terms)
+        found, unchecked = sec.redaction_audit(doc, regions, full, hidden)
+        res, unc = sec.pdf_residues(doc, full, True, path)
+        self._merge_residues(found, res, "PDF-Objekte/Rohdaten")
+        unchecked += unc
+        res, unc = sec.pdf_residues(doc, [t for t in hidden if t not in full], False)
+        self._merge_residues(found, res, "Weitere PDF-Objekte")
+        unchecked += unc
+        return found, sorted(set(unchecked))
 
     def _audit(self, doc=None):
         doc = doc or self.doc
-        regions = []
-        for pno, r, boxes in self._regions_now():
-            regions.append((pno, r))
-        found, unchecked = sec.redaction_audit(doc, regions, sorted(self.redacted_full_terms),
-                                               sorted(self.redacted_terms))
-        # Text in einer Fläche, der vollständig in einem eigenen (später gesetzten) Textfeld liegt, ist gewollt
-        if doc is self.doc:
-            for pno, r, boxes in self._regions_now():
-                key = "Geschwärzte Fläche auf Seite %d" % (pno + 1)
-                if key in found and boxes:
-                    words = sec._words_inside(doc[pno], r)
-                    if not words or all(self._word_in_boxes(doc[pno], r, boxes)):
-                        found.pop(key, None)
-        return found, unchecked
+        return self._full_check(doc, self._regions_now())
 
-    @staticmethod
-    def _word_in_boxes(page, r, boxes):
-        out = []
-        for w in page.get_text("words", clip=fz.Rect(r)):
-            wr = fz.Rect(w[:4])
-            c = fz.Point((wr.x0 + wr.x1) / 2, (wr.y0 + wr.y1) / 2)
-            if fz.Rect(r).contains(c):
-                out.append(any(b.contains(c) for b in boxes))
-        return out
+    def _confirm_unchecked(self, items, saving=True):
+        """Ausdrückliche Ausnahme für NICHT prüfbare Inhalte (Vorgabe: Nein). Rückgabe True = akzeptiert."""
+        r = QMessageBox.question(
+            self, "Prüfung unvollständig",
+            "Folgende Inhalte konnten NICHT geprüft werden – ob sie geschwärzte Informationen enthalten, ist "
+            "unbekannt:\n\n%s\n\nEmpfohlen: «Nein» und die Inhalte mit «Datei → Dokument bereinigen…» "
+            "entfernen.\n\nTrotzdem %s?" % ("\n".join("• " + u for u in items[:12]),
+                                              "speichern" if saving else "fortfahren"),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if r == QMessageBox.Yes:
+            self._accepted_unchecked = set(getattr(self, "_accepted_unchecked", set())) | set(items)
+            return True
+        return False
 
-    def _redaction_verifier(self):
-        """Prüfung der gespeicherten Zwischendatei, bevor sie die Zieldatei ersetzt."""
+    def _redaction_verifier(self, regions=None):
+        """
+        Prüfung der gespeicherten Zwischendatei, bevor sie die Zieldatei ersetzt. Reste, die nicht
+        ausdrücklich akzeptiert wurden, brechen ab; nicht prüfbare Inhalte brechen ab, ausser der Benutzer
+        akzeptiert sie ausdrücklich (getrennt von den Resten gespeichert).
+        """
         accepted = set(getattr(self, "_accepted_residue", set()))
-        full = sorted(self.redacted_full_terms)
-        hidden = sorted(self.redacted_terms)
-        regions = [(pno, r) for pno, r, boxes in self._regions_now() if not boxes]
+        regions = self._regions_now() if regions is None else regions
+        digests = set(self.redacted_image_digests)
 
         def verify(chk):
-            found, _unchecked = sec.redaction_audit(chk, regions, full, hidden)
+            found, unchecked = self._full_check(chk, regions, chk.name)
+            problems = self._file_problems(chk, regions, digests)
             new = {k: v for k, v in found.items() if k not in accepted}
+            new.update(problems)
             if new:
                 raise sec.RedactionError(
                     "Die gespeicherte Datei enthält noch geschwärzte Inhalte (%s). Sie wurde NICHT gespeichert; "
                     "die vorhandene Datei ist unverändert." % ", ".join(sorted(new)[:5]))
+            open_items = [u for u in unchecked if u not in getattr(self, "_accepted_unchecked", set())]
+            if open_items and not self._confirm_unchecked(open_items):
+                raise sec.RedactionError(
+                    "Die gespeicherte Datei konnte nicht vollständig geprüft werden (%s). Sie wurde NICHT "
+                    "gespeichert; die vorhandene Datei ist unverändert." % "; ".join(open_items[:3]))
+            self._final_check = ({k: v for k, v in found.items() if k in accepted}, list(unchecked))
         return verify
+
+    @staticmethod
+    def _file_problems(chk, regions, digests):
+        """
+        Prüfungen an der gespeicherten Datei selbst, die NICHT als Ausnahme akzeptiert werden können:
+        genau eine Fassung (keine alten Revisionen), keine nicht referenzierten Objekte, keine Originalbilder
+        mehr in den geschwärzten Flächen.
+        """
+        out = {}
+        for pr in sec.file_structure_problems(chk.name, chk):
+            out["Dateistruktur: %s" % pr] = {"Datei": 1}
+        if digests:
+            for pno, r in regions:
+                if pno < chk.page_count and sec._image_digests(chk[pno], [r]) & digests:
+                    out["Originalbild in der Fläche auf Seite %d" % (pno + 1)] = {"Bild": 1}
+        return out
 
     def _format_found(self, found):
         lines = ["• «%s»: %s" % (t, ", ".join("%s (%d)" % kv for kv in p.items()))
@@ -1941,6 +2078,8 @@ class MainWindow(QMainWindow):
         Rückgabe False = nicht speichern.
         """
         self._accepted_residue = set()
+        self._accepted_unchecked = set()
+        self._final_check = None
         if not self.secret_redacted:
             return True
         try:
@@ -1982,20 +2121,19 @@ class MainWindow(QMainWindow):
                     found, unchecked = self._audit()
                 except Exception as ex:
                     found, unchecked = {}, ["Gesamtprüfung (%s)" % type(ex).__name__]
-        if found or unchecked:
-            msg = "Die Schwärzung ist NICHT vollständig bestätigt.\n\n"
-            if found:
-                msg += "Noch vorhanden:\n%s\n\n" % self._format_found(found)
-            if unchecked:
-                msg += "Nicht geprüft:\n%s\n\n" % "\n".join("• " + u for u in unchecked[:10])
-            msg += "Trotzdem speichern?"
-            r = QMessageBox.question(self, "Schwärzung unvollständig", msg,
-                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if found:
+            r = QMessageBox.question(
+                self, "Schwärzung unvollständig",
+                "Die Schwärzung ist NICHT vollständig: geschwärzte Inhalte sind noch vorhanden:\n\n%s\n\n"
+                "Trotzdem mit diesen Resten speichern?" % self._format_found(found),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if r != QMessageBox.Yes:
                 self.statusBar().showMessage("Nicht gespeichert – die Schwärzung ist unvollständig.", 8000)
                 return False
-            self._accepted_residue = set(found)
-        self._last_audit = (found, unchecked)
+            self._accepted_residue = set(found)          # Ausnahme 1: bekannte Reste
+        if unchecked and not self._confirm_unchecked(unchecked):   # Ausnahme 2: nicht prüfbare Inhalte
+            self.statusBar().showMessage("Nicht gespeichert – nicht alle Inhalte konnten geprüft werden.", 8000)
+            return False
         return True
 
     def _run_sanitize(self, options):
@@ -2036,20 +2174,34 @@ class MainWindow(QMainWindow):
         """Bericht nach dem Speichern eines geschwärzten Dokuments; Rückgängig-Daten mit Originalinhalt löschen."""
         if not self.secret_redacted:
             return
-        found, unchecked = getattr(self, "_last_audit", ({}, []))
+        found, unchecked = getattr(self, "_final_check", None) or ({}, ["Abschlussprüfung (Ergebnis fehlt)"])
         n_regions = len(self.redaction_regions)
-        lines = ["✓ Datei vollständig neu geschrieben (alte, nicht mehr benutzte Objekte entfernt)",
-                 "✓ Gespeicherte Datei vor dem Ersetzen geprüft"]
+        lines = ["✓ Datei vollständig neu geschrieben: genau eine Fassung, keine früheren Revisionen, "
+                 "keine nicht referenzierten Objekte (geprüft)"]
+        if unchecked:
+            lines.append("⚠ Prüfung der gespeicherten Datei UNVOLLSTÄNDIG – einzelne Inhalte konnten nicht "
+                         "geprüft werden (siehe unten). Für diese Inhalte gibt es keine Aussage.")
+        else:
+            lines.append("✓ Gespeicherte Datei vor dem Ersetzen geprüft (Text, Bilder, Anmerkungen, Felder, "
+                         "Metadaten, Alternativtexte, Anhänge, weitere PDF-Objekte)")
+        if self.redacted_image_digests:
+            lines.append("✓ Originalbilder in den geschwärzten Flächen nicht mehr in der Datei")
         if n_regions:
             lines.append("✓ %d geschwärzte Fläche(n): kein Text mehr vorhanden" % n_regions)
         if self.redacted_full_terms:
             lines.append("✓ Begriff(e) %s: nicht mehr im Seitentext, in Metadaten, Lesezeichen, Kommentaren, "
                          "Feldern, Links oder Textfeld-Daten" % ", ".join("«%s»" % t for t in
                                                                           sorted(self.redacted_full_terms)[:5]))
-        for k in sorted(found):
-            lines.append("⚠ Bewusst gespeichert, obwohl noch vorhanden: %s" % k)
-        for u in unchecked:
-            lines.append("⚠ Nicht geprüft: %s" % u)
+            if not any(t in found for t in self.redacted_full_terms):
+                lines.append("✓ Rohdaten und durchsuchbare Datenströme: Begriff(e) nicht gefunden")
+        if found:
+            lines.append("")
+            lines.append("GEFUNDENE RESTE (bewusst so gespeichert):")
+            lines += ["⚠ %s: %s" % (k, ", ".join(sorted(v))) for k, v in sorted(found.items())]
+        if unchecked:
+            lines.append("")
+            lines.append("NICHT GEPRÜFT (bewusst akzeptiert):")
+            lines += ["⚠ %s" % u for u in unchecked]
         lines.append("ℹ Inhalte in Bildern (z. B. eingescannter Text) werden nur in den geschwärzten Flächen "
                      "entfernt – nicht per Textsuche gefunden.")
         if self.undo_stack or self.redo_stack:
@@ -2066,17 +2218,35 @@ class MainWindow(QMainWindow):
         if not self.path:
             return self.save_as()
         # Wurde die Datei inzwischen von einem anderen Programm geändert?
-        if self.disk_fp and os.path.exists(self.path) and sec.file_fingerprint(self.path) != self.disk_fp:
+        if self.disk_fp and os.path.exists(self.path) and sec.fingerprint_changed(self.disk_fp, self.path):
             r = QMessageBox.question(
                 self, APP_NAME, "«%s» wurde seit dem Öffnen ausserhalb des PDF Editors geändert.\n\n"
                 "Trotzdem überschreiben? (Mit «Nein» kannst du unter einem anderen Namen speichern.)"
                 % os.path.basename(self.path), QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if r != QMessageBox.Yes:
                 return self.save_as()
-        if not self._offer_sanitize():
+        if not self._resolve_pending_marks():
             return False
-        if not self._write_reported(self.path):
-            return False
+        if self.secret_redacted and self.source_path and not getattr(self, "_overwrite_confirmed", False) \
+                and os.path.abspath(self.path) == os.path.abspath(self.source_path):
+            r = QMessageBox.question(
+                self, "Geschwärztes Dokument speichern",
+                "Das Dokument enthält Schwärzungen.\n\nEmpfohlen: als NEUE Datei speichern – das Original "
+                "«%s» bleibt unverändert.\n\nJa = als neue Datei speichern…\nNein = Original überschreiben\n"
+                "Abbrechen = nicht speichern" % os.path.basename(self.path),
+                QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
+            if r == QMessageBox.Yes:
+                return self.save_as(suffix="_geschwaerzt")
+            if r != QMessageBox.No:
+                return False
+            self._overwrite_confirmed = True
+        try:
+            if not self._offer_sanitize():
+                return False
+            if not self._write_reported(self.path):
+                return False
+        finally:
+            self._overwrite_confirmed = False
         self.disk_fp = sec.file_fingerprint(self.path)
         self.modified = False
         self._update_title()
@@ -2113,10 +2283,13 @@ class MainWindow(QMainWindow):
             path += ".pdf"
         return path
 
-    def save_as(self):
+    def save_as(self, suffix=None):
         if not self.doc:
             return False
-        path = self._ask_save_path("Speichern unter", "_bearbeitet" if self.path else "")
+        if suffix is None:
+            suffix = ("_geschwaerzt" if self.secret_redacted or self.mark_count() else "_bearbeitet") \
+                if self.path else ""
+        path = self._ask_save_path("Speichern unter", suffix)
         if not path:
             return False
         old, old_fp = self.path, self.disk_fp
@@ -2135,6 +2308,8 @@ class MainWindow(QMainWindow):
         if not ok:
             return
         dpi, quality = {0: (96, 60), 1: (150, 75), 2: (200, 85)}[levels.index(lv)]
+        if not self._resolve_pending_marks():
+            return
         path = self._ask_save_path("Verkleinert speichern", "_klein")
         if not path:
             return
@@ -2175,6 +2350,8 @@ class MainWindow(QMainWindow):
         if dlg.exec() != PasswordDialog.Accepted:
             return
         v = dlg.values()
+        if not self._resolve_pending_marks():
+            return
         path = self._ask_save_path("Geschützte Kopie speichern", "_geschuetzt")
         if not path:
             return
@@ -2419,12 +2596,15 @@ class MainWindow(QMainWindow):
     # Undo / Redo / Änderungen
     # ======================================================================
     def _redaction_state(self):
-        return (list(self.redaction_regions), set(self.redacted_full_terms), set(self.redacted_terms))
+        return (list(self.redaction_regions), set(self.redacted_full_terms), set(self.redacted_terms),
+                set(self.pending_terms), set(self.redacted_image_digests))
 
     def _set_redaction_state(self, meta):
         if meta is not None:
             self.redaction_regions, self.redacted_full_terms, self.redacted_terms = \
                 list(meta[0]), set(meta[1]), set(meta[2])
+            if len(meta) >= 5:
+                self.pending_terms, self.redacted_image_digests = set(meta[3]), set(meta[4])
 
     def _snap(self):
         sn = Snap(self.doc.tobytes())
@@ -2477,6 +2657,7 @@ class MainWindow(QMainWindow):
         self._update_enabled()
 
     def _page_changed(self, pno):
+        self.marks_cache.pop(pno, None)
         self.words_cache.pop(pno, None)
         self.spans_cache.pop(pno, None)
         self.boxes_cache.pop(pno, None)
@@ -2491,6 +2672,7 @@ class MainWindow(QMainWindow):
 
     def _invalidate_caches(self):
         self.words_cache, self.spans_cache, self.boxes_cache, self.objs_cache = {}, {}, {}, {}
+        self.marks_cache = {}
 
     def _modify(self, pno, func):
         """Änderung an einer Seite mit Undo-Punkt und Fehlerbehandlung."""
@@ -2714,6 +2896,8 @@ class MainWindow(QMainWindow):
     def extract_pages(self):
         if not self.doc:
             return
+        if not self._resolve_pending_marks():
+            return
         rows = self.selected_pages()
         base = os.path.splitext(os.path.basename(self.path or "Dokument.pdf"))[0]
         folder = os.path.dirname(self.path) if self.path else os.path.expanduser("~")
@@ -2725,7 +2909,8 @@ class MainWindow(QMainWindow):
             out = fz.open()
             for r in rows:
                 out.insert_pdf(self.doc, from_page=r, to_page=r)
-            sec.atomic_save(out, path, garbage=4 if self.redacted else 3, deflate=True,
+            self._accepted_residue, self._accepted_unchecked = set(), set()   # Export: keine Reste akzeptiert
+            sec.atomic_save(out, path, garbage=4 if self.redacted else 3, deflate=True, clean=self.redacted,
                             verify=self._redaction_verifier_for_pages(rows) if self.secret_redacted else None)
         except Exception as ex:
             QMessageBox.critical(self, APP_NAME, "Fehler beim Speichern – die Datei wurde nicht geschrieben.\n%s"
@@ -2736,15 +2921,8 @@ class MainWindow(QMainWindow):
     def _redaction_verifier_for_pages(self, rows):
         """Prüfung für «Seiten als neue PDF»: Flächen-Seiten auf die neue Nummerierung umrechnen."""
         pos = {p: i for i, p in enumerate(rows)}
-        regions = [(pos[pno], r) for pno, r, boxes in self._regions_now() if pno in pos and not boxes]
-        full, hidden = sorted(self.redacted_full_terms), sorted(self.redacted_terms)
-
-        def verify(chk):
-            found, _ = sec.redaction_audit(chk, regions, full, hidden)
-            if found:
-                raise sec.RedactionError("Die neue Datei enthielte noch geschwärzte Inhalte (%s)."
-                                         % ", ".join(sorted(found)[:5]))
-        return verify
+        regions = [(pos[pno], r) for pno, r in self._regions_now() if pno in pos]     # jede Fläche
+        return self._redaction_verifier(regions)
 
     def _thumb_context_menu(self, pos):
         if not self.doc:
@@ -3183,6 +3361,10 @@ class MainWindow(QMainWindow):
 
     def tooltip_at(self, pno, pt):
         page = self.doc[pno]
+        if any(r.contains(pt) for r in self.marks(pno)):
+            return ("<b>⬛ Zur Schwärzung markiert – noch NICHT geschwärzt</b><br>Der Inhalt ist noch vorhanden. "
+                    "Endgültig: Bearbeiten → Markierte Bereiche endgültig schwärzen (Strg+Shift+Q).<br>"
+                    "Markierung entfernen: Radierer oder Rechtsklick.")
         for a in page.annots(types=[fz.PDF_ANNOT_TEXT, fz.PDF_ANNOT_FREE_TEXT]):
             if a.rect.contains(pt):
                 c = a.info.get("content") or ""
@@ -3328,6 +3510,7 @@ class MainWindow(QMainWindow):
 
         def apply(page):
             vrect = te.page_rect_to_view(page, rect)
+            marks = sec.suspend_marks(page)          # Schwärzungs-Markierungen hier NICHT anwenden
             for r in span_rects:
                 h = r.height
                 page.add_redact_annot(fz.Rect(r.x0 + 0.2, r.y0 + h * 0.2, r.x1 - 0.2, r.y1 - h * 0.2), fill=False)
@@ -3337,6 +3520,7 @@ class MainWindow(QMainWindow):
             page.apply_redactions(images=fz.PDF_REDACT_IMAGE_NONE,
                                   graphics=fz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
                                   text=fz.PDF_REDACT_TEXT_NONE)
+            sec.restore_marks(self.doc[pno], marks)
             self.redacted = True
             if v["text"].strip():
                 data = self._box_data(v, wrap=True, w=vrect.width * 1.05 + 2 * bx.PAD + 2)
@@ -3574,7 +3758,7 @@ class MainWindow(QMainWindow):
                 self._style_annot(a, stroke=color, width=self.pen_width)
             return self._modify(pno, apply)
         if tool == T_REDACT:
-            return self.redact_rect(pno, rect)
+            return self.mark_redaction(pno, rect)
         if tool == T_FORM:
             return self.add_form_field(pno, rect, click_pt)
         if tool in (T_IMAGE, T_SIGN, T_STAMP):
@@ -3715,66 +3899,250 @@ class MainWindow(QMainWindow):
         if ok and text.strip():
             self.prepare_stamp(text.strip().upper(), "#1a4fd6")
 
-    def redact_rect(self, pno, rect):
+    # ---------- Schwärzen: markieren (Vorschau) -> ausdrücklich anwenden ----------
+    def _scan_marks(self, pno):
+        """Anzahl Schwärzungs-Markierungen einer Seite – schnell über die Objektliste (ohne Seite zu laden)."""
+        doc = self.doc
+        try:
+            pxref = doc.page_xref(pno)
+            t, v = doc.xref_get_key(pxref, "Annots")
+            if t == "xref":
+                v = doc.xref_object(int(v.split()[0]))
+            elif t != "array":
+                return 0
+            return sum(1 for m in re.finditer(r"(\d+) 0 R", v or "")
+                       if doc.xref_get_key(int(m.group(1)), "Subtype")[1] == "/Redact")
+        except Exception:
+            return 0
+
+    def mark_count(self, pno=None):
+        if not self.doc:
+            return 0
+        pages = range(self.doc.page_count) if pno is None else [pno]
+        n = 0
+        for i in pages:
+            if i not in self.marks_cache:
+                self.marks_cache[i] = None if self._scan_marks(i) else []
+            if self.marks_cache[i] is None:
+                self.marks_cache[i] = sec.redaction_marks(self.doc[i])
+            n += len(self.marks_cache[i])
+        return n
+
+    def marks(self, pno):
+        self.mark_count(pno)
+        return list(self.marks_cache.get(pno) or [])
+
+    def all_marks(self):
+        self.mark_count()
+        return {p: list(r) for p, r in self.marks_cache.items() if r}
+
+    def mark_redaction(self, pno, rect):
+        """Bereich zur Schwärzung markieren (Vorschau). Der Inhalt bleibt, bis ausdrücklich angewendet wird."""
         if rect is None or rect.width < 2 or rect.height < 2:
             return
         if not self.redact_hint_shown:
             self.redact_hint_shown = True
-            QMessageBox.information(self, "Schwärzen",
-                                    "Geschwärzter Inhalt wird dauerhaft aus der PDF entfernt – nicht nur "
-                                    "überdeckt: Text (auch in eingebetteten Objekten), Bildpixel, Grafiken "
-                                    "sowie Notizen, Kommentare, Formularfelder und Links im Bereich.\n\n"
-                                    "Bis zum Speichern kannst du es mit Strg+Z rückgängig machen.")
-        removed, words = [], set()
+            QMessageBox.information(
+                self, "Schwärzen",
+                "Schwärzen geht in zwei Schritten:\n\n"
+                "1. Bereiche aufziehen = MARKIEREN. Sie erscheinen dunkel schraffiert mit rotem Rahmen – "
+                "das ist nur eine Vorschau, der Inhalt ist noch vollständig vorhanden.\n\n"
+                "2. «⬛ Anwenden» (Strg+Shift+Q) = endgültig schwärzen. Erst nach deiner Bestätigung wird der "
+                "Inhalt tatsächlich entfernt – nicht nur überdeckt: Text (auch unsichtbarer), Bildpixel, "
+                "Grafiken, Anmerkungen, Formularfelder und Links im Bereich.\n\n"
+                "Markierungen entfernen: Radierer oder Rechtsklick.")
+        if self._modify(pno, lambda page: sec.add_mark(page, rect)):
+            n = self.mark_count()
+            self._update_enabled()
+            self.statusBar().showMessage("Zur Schwärzung markiert – noch NICHT geschwärzt (%d Markierung(en)). "
+                                         "Endgültig: «⬛ Anwenden» / Strg+Shift+Q." % n, 8000)
+
+    def remove_mark_at(self, pno, pt):
+        def apply(page):
+            for a in page.annots(types=[fz.PDF_ANNOT_REDACT]):
+                if a.rect.contains(pt):
+                    page.delete_annot(a)
+                    break
+        if self._modify(pno, apply):
+            if not self.mark_count():
+                self.pending_terms = set()
+            self._update_enabled()
+            self.statusBar().showMessage("Schwärzungs-Markierung entfernt.", 3000)
+
+    def clear_redaction_marks(self):
+        marks = self.all_marks()
+        if not marks:
+            return
+        if QMessageBox.question(self, "Schwärzen", "Alle %d Schwärzungs-Markierungen entfernen? "
+                                "(Es wurde noch nichts geschwärzt.)" % sum(map(len, marks.values()))) \
+                != QMessageBox.Yes:
+            return
+
+        def apply(page, pno):
+            sec.suspend_marks(page)
+        if self._modify_pages(sorted(marks), apply, "Schwärzungs-Markierungen entfernt."):
+            self.pending_terms = set()
+            self._update_enabled()
+
+    def apply_redaction_marks(self, confirm=True):
+        """
+        Alle markierten Bereiche endgültig schwärzen (nach ausdrücklicher Bestätigung). Pro Seite wird
+        geschwärzt und geprüft; schlägt eine Seite fehl, wird ALLES zurückgenommen. Rückgabe True = erfolgreich.
+        """
+        marks = self.all_marks()
+        if not marks:
+            self.statusBar().showMessage("Keine Schwärzungs-Markierungen vorhanden. Zuerst mit dem Werkzeug "
+                                         "«Schwärzen» Bereiche markieren.", 5000)
+            return False
+        n = sum(map(len, marks.values()))
+        if confirm and QMessageBox.question(
+                self, "Endgültig schwärzen",
+                "%d markierte(n) Bereich(e) auf %d Seite(n) endgültig schwärzen?\n\n"
+                "Der Inhalt wird aus dem Dokument ENTFERNT – nicht nur überdeckt:\n"
+                "• Text, auch unsichtbarer Text und Texterkennungs-Schichten\n"
+                "• Bildpixel im Bereich\n"
+                "• Vektorgrafiken im Bereich (ragen sie hinaus: ganz)\n"
+                "• Kommentare, Anmerkungen, Formularfelder und Links, die den Bereich berühren\n"
+                "• Alternativtexte, Vorschaubild und private Daten der betroffenen Seiten%s\n\n"
+                "Danach wird jede Seite geprüft. In der Datei wird es beim Speichern endgültig (die Datei wird "
+                "vollständig neu geschrieben und nochmals geprüft); bis dahin ist Strg+Z möglich."
+                % (n, len(marks), "\n• Begriff(e) %s auch in Metadaten, Lesezeichen, Kommentaren, Feldern, "
+                   "Links und Anhängen" % ", ".join("«%s»" % t for t in sorted(self.pending_terms)[:5])
+                   if self.pending_terms else ""),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self.statusBar().showMessage("Nicht geschwärzt – die Markierungen bleiben bestehen.", 5000)
+            return False
+        words, digests, results, stats = set(), set(), [], {}
+        terms = sorted(self.pending_terms)
+        last = max(marks)
+
+        def apply(page, pno):
+            rects = marks[pno]
+            for r in rects:
+                words.update(sec.words_in_rect(page, r))
+            digests.update(sec._image_digests(page, rects))
+            results.append(sec.redact_rects(self.doc[pno], rects))   # prüft selbst; Fehler -> alles zurück
+            if pno == last:
+                for t in terms:                 # Suchbegriffe auch ausserhalb des Seiteninhalts entfernen
+                    for k, v in sec.purge_term(self.doc, t).items():
+                        stats[k] = stats.get(k, 0) + v
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            ok = self._modify_pages(sorted(marks), apply)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not ok:
+            self._update_enabled()
+            return False
+        self.redacted = True
+        self.redacted_terms |= words
+        self.redacted_full_terms |= set(terms)
+        self.pending_terms = set()
+        self.redacted_image_digests |= digests
+        for pno, rects in marks.items():
+            for r in rects:
+                self.redaction_regions.append((self.doc[pno].xref, fz.Rect(r)))
+        if stats or terms:
+            self._structure_changed()
+        self._update_enabled()
+        rest = sum(len(p.search_for(t)) for t in terms for p in self.doc)
+        lines = ["✓ %d Bereich(e) auf %d Seite(n) geschwärzt – Inhalt entfernt, nicht nur überdeckt" % (n, len(marks)),
+                 "✓ Geprüft: kein Text (auch kein unsichtbarer), keine Originalbildpixel, keine Grafiken, "
+                 "Anmerkungen, Felder oder Links mehr in den Flächen"]
+        extra = sum(int(x) for x in results)
+        if extra:
+            lines.append("✓ %d Anmerkung(en)/Formularfeld(er)/Link(s) entfernt" % extra)
+        n_img = sum(x.images for x in results)
+        if n_img:
+            lines.append("✓ %d Bild(er): Pixel im Bereich entfernt" % n_img)
+        n_cx = sum(x.complex_removed for x in results)
+        if n_cx:
+            lines.append("✓ %d Vektorgrafik(en) ragten über die Fläche hinaus und wurden ganz entfernt" % n_cx)
+        n_alt = sum(x.alternatives for x in results)
+        if n_alt:
+            lines.append("✓ %d Alternativtext(e)/versteckte Daten der Seiten entfernt" % n_alt)
+        if stats:
+            lines.append("✓ Ausserhalb des Seiteninhalts entfernt: %s"
+                         % ", ".join("%d in %s" % (v, k) for k, v in stats.items()))
+        if rest:
+            lines.append("⚠ %d Fundstelle(n) der Suchbegriffe sind noch im Seitentext – bitte prüfen!" % rest)
+        lines.append("")
+        lines.append("Wichtig: Endgültig in der Datei wird die Schwärzung beim Speichern. Dabei wird die Datei "
+                     "vollständig neu geschrieben (ohne frühere Fassungen) und nochmals geprüft. "
+                     "Empfohlen: als neue Datei speichern – das Original bleibt unverändert.")
+        QMessageBox.information(self, "Schwärzung angewendet", "\n".join(lines))
+        self.statusBar().showMessage("%d Bereich(e) geschwärzt und geprüft – noch nicht gespeichert." % n, 8000)
+        return True
+
+    def _resolve_pending_marks(self):
+        """Vor dem Speichern: offene (nicht angewendete) Markierungen klären. Rückgabe False = abbrechen."""
+        n = self.mark_count()
+        if not n:
+            return True
+        r = QMessageBox.question(
+            self, "Nicht angewendete Schwärzungen",
+            "Es gibt %d markierte, noch NICHT angewendete Schwärzung(en).\n"
+            "Der markierte Inhalt ist noch vollständig im Dokument!\n\n"
+            "Ja = jetzt endgültig schwärzen und dann speichern\n"
+            "Nein = speichern, die Markierungen bleiben nur Markierungen (Inhalt lesbar)\n"
+            "Abbrechen = nicht speichern" % n,
+            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Cancel)
+        if r == QMessageBox.Yes:
+            return self.apply_redaction_marks(confirm=False)
+        return r == QMessageBox.No
+
+    def redact_rect(self, pno, rect):
+        """Einen Bereich sofort schwärzen (intern/Tests; die Oberfläche markiert zuerst, siehe mark_redaction)."""
+        if rect is None or rect.width < 2 or rect.height < 2:
+            return
+        removed, words, digests = [], set(), set()
 
         def apply(page):
             words.update(sec.words_in_rect(page, rect))
+            digests.update(sec._image_digests(page, [rect]))
             removed.append(sec.redact_rects(page, [rect]))      # prüft selbst; Fehler -> nichts geändert
         if self._modify(pno, apply):
             self.redacted = True
             self.redacted_terms |= words
+            self.redacted_image_digests |= digests
             self.redaction_regions.append((self.doc[pno].xref, fz.Rect(rect)))
             extra = " (inkl. %d Anmerkung(en)/Feld(er))" % removed[0] if removed and removed[0] else ""
             self.statusBar().showMessage("Bereich geschwärzt und geprüft%s." % extra, 5000)
 
     def redact_all_hits(self):
+        """Alle Suchtreffer zur Schwärzung markieren (Vorschau) und danach ausdrücklich bestätigen lassen."""
         if not self.search_hits:
             self.run_search()
         if not self.search_hits:
             self.statusBar().showMessage("Keine Suchtreffer zum Schwärzen.", 3000)
             return
-        n = len(self.search_hits)
-        if QMessageBox.question(self, "Schwärzen", "Alle %d Treffer für «%s» dauerhaft schwärzen?"
-                                % (n, self.search_edit.text())) != QMessageBox.Yes:
-            return
+        term = self.search_edit.text().strip()
         by_page = {}
         for pno, r in self.search_hits:
-            by_page.setdefault(pno, []).append(r)
+            by_page.setdefault(pno, []).append(fz.Rect(r))
+        n = len(self.search_hits)
 
-        term = self.search_edit.text().strip()
-        stats = {}
-
-        def apply(page, pno):
-            sec.redact_rects(page, by_page[pno])                 # prüft selbst; Fehler -> nichts geändert
-            if pno == max(by_page):          # nach der letzten Seite: auch ausserhalb des Seiteninhalts
-                stats.update(sec.purge_term(self.doc, term))
-        if self._modify_pages(sorted(by_page), apply):
-            self.redacted = True
-            if term:
-                self.redacted_full_terms.add(term)
-            for pno, rects in by_page.items():
-                for r in rects:
-                    self.redaction_regions.append((self.doc[pno].xref, fz.Rect(r)))
-            self.search_hits, self.search_idx = [], -1
-            self.redraw_search_hits()
-            if stats:
-                self._structure_changed()     # Lesezeichen/Anmerkungen neu anzeigen
-            rest = sum(1 for page in self.doc for _ in page.search_for(term)) if term else 0
-            details = ", ".join("%d in %s" % (v, k) for k, v in stats.items())
-            msg = "%d Treffer geschwärzt." % n + (" Zusätzlich entfernt: %s." % details if details else "")
-            if rest:
-                msg += " Achtung: %d Fundstelle(n) konnten nicht entfernt werden – bitte prüfen." % rest
-            QMessageBox.information(self, "Schwärzen", msg)
+        def mark(page, pno):
+            for r in by_page[pno]:
+                sec.add_mark(page, r)
+        if not self._modify_pages(sorted(by_page), mark):
+            return
+        if term:
+            self.pending_terms.add(term)
+        self.search_hits, self.search_idx = [], -1
+        self.redraw_search_hits()
+        self._update_enabled()
+        total = self.mark_count()
+        if QMessageBox.question(
+                self, "Schwärzen", "%d Treffer für «%s» sind jetzt zur Schwärzung markiert (Vorschau, dunkel "
+                "schraffiert).\n\nJetzt alle %d markierten Bereiche endgültig schwärzen? Der Inhalt wird "
+                "entfernt – auch aus Metadaten, Lesezeichen, Kommentaren, Formularfeldern, Links und Anhängen."
+                "\n\nNein = Markierungen zuerst prüfen (später: «⬛ Anwenden»)." % (n, term, total),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            self.apply_redaction_marks(confirm=False)
+        else:
+            self.statusBar().showMessage("%d Treffer markiert – noch NICHT geschwärzt. Endgültig: «⬛ Anwenden» "
+                                         "/ Strg+Shift+Q." % n, 8000)
 
     def _unique_field_name(self, base):
         names = set()
@@ -3918,6 +4286,12 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         if self.selected_text:
             m.addAction("Kopieren").triggered.connect(self.copy_selection)
+            m.addSeparator()
+        if any(r.contains(pt) for r in self.marks(pno)):
+            m.addAction("⬛ Markierte Bereiche endgültig schwärzen… (%d)" % self.mark_count()) \
+                .triggered.connect(self.apply_redaction_marks)
+            m.addAction("Diese Schwärzungs-Markierung entfernen").triggered.connect(
+                lambda: self.remove_mark_at(pno, pt))
             m.addSeparator()
         hit = self.erasable_at(pno, pt)
         note = self.annot_at(pno, pt, [fz.PDF_ANNOT_TEXT, fz.PDF_ANNOT_FREE_TEXT, fz.PDF_ANNOT_SQUARE,
@@ -4065,6 +4439,8 @@ class MainWindow(QMainWindow):
                  ("Text-Dialog", "Strg+Shift+↑ / ↓", "Hoch- / Tiefstellen"),
                  ("Text-Dialog", "x^y  a_n  x^{…}  a_{…}", "Hoch-/Tiefstellen beim Tippen"),
                  ("Seiten", "Strg+L / Strg+R", "Seite drehen"),
+                 ("Schwärzen", "Q, Bereich aufziehen", "Zur Schwärzung markieren (Vorschau)"),
+                 ("Schwärzen", "Strg+Shift+Q", "Markierte Bereiche endgültig schwärzen"),
                  ("Seiten", "Strg+Shift+N", "Leere Seite einfügen"), ("Seiten", "Strg+Shift+A", "PDF anhängen"),
                  ("Seiten", "Strg+Shift+↑ / ↓", "Seite nach oben / unten"),
                  ("Seiten", "Rechtsklick auf Seite (Reiter «Seiten»)", "Seite(n) löschen"),
