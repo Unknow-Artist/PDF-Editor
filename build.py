@@ -113,10 +113,30 @@ def build_app(version):
 
 FORBIDDEN_BUNDLE = ("qt6network", "qtnetwork.", "qopensslbackend", "qschannelbackend", "qcertonlybackend",
                     "qtwebengine", "qt6webengine",
-                    # Qt-Module mit bekannten offenen Lücken in Qt 6.12.0, die das Programm nicht braucht (cve_review.json)
+                    # Qt-Module mit bekannten Lücken, die das Programm nicht braucht (cve_review.json):
+                    # Qt6Xml: CVE-2026-15037 (in Qt 6.11.3 offen); die übrigen: Lücken in Qt 6.12.0
+                    "qt6xml", "qtxml.",
                     "qt6httpserver", "qt6websockets", "qt63d", "qt6core5compat", "qt6coap", "qt6qml", "qt6quick",
+                    # Weitere Qt-Teile, die fremde Daten lesen könnten und nicht gebraucht werden (1.9.4)
+                    "qt6pdf", "qtpdf.", "qt6sql", "qt6designer", "qt6virtualkeyboard", "qt6lottie", "opengl32sw",
                     # OpenSSL darf nicht im Programm sein (kein Netzwerk/TLS)
                     "libssl", "libcrypto")
+# Qt-Plugins: nur diese dürfen ins Programm (alles andere entfernt prune(), verify_bundle() bricht sonst ab).
+# Bildformate: PNG/BMP sind in Qt6Gui eingebaut; JPEG/GIF/TIFF für «Bild einfügen», SVG nur für die
+# selbst erzeugten Häkchen-Grafiken des Stylesheets (theme.py). Stil: Fusion ist in Qt6Widgets eingebaut.
+# Nicht-Windows-Builds (nur Tests): Plattform-Plugins des Systems bleiben erlaubt.
+PLUGIN_ALLOW = {"imageformats": {"qjpeg", "qgif", "qtiff", "qsvg"},
+                "platforms": {"qwindows"}}
+PLUGIN_ALLOW_NONWIN_DIRS = {"platforms", "platformthemes", "platforminputcontexts", "xcbglintegrations",
+                            "egldeviceintegrations", "wayland-decoration-client", "wayland-graphics-integration-client",
+                            "wayland-shell-integration"}
+# Bildleser, die Qt im fertigen Programm anbieten darf: in Qt6Gui eingebaut (bmp, png, pbm, pgm, ppm, xbm, xpm –
+# nicht entfernbar, fremde Bilder lässt security.ALLOWED_IMAGE_FORMATS trotzdem nur als PNG/JPEG/BMP/GIF/TIFF zu)
+# und die erlaubten Plugins.
+QT_IMAGE_FORMATS_ALLOWED = {"bmp", "png", "pbm", "pgm", "ppm", "xbm", "xpm", "jpeg", "jpg", "jfif", "gif", "tif",
+                            "tiff", "svg", "svgz"}
+# Qt-Module (Python), die das Programm laden darf
+QT_MODULES_ALLOWED = {"QtCore", "QtGui", "QtWidgets", "QtPrintSupport"}
 SECRET_SUFFIXES = (".pfx", ".p12", ".pem", ".key", ".snk", ".jks")
 
 
@@ -128,6 +148,7 @@ def verify_bundle(appdir):
         n = f.name.lower()
         if f.is_file() and (any(x in n for x in FORBIDDEN_BUNDLE) or n.endswith(SECRET_SUFFIXES)):
             bad.append(str(f.relative_to(appdir)))
+    bad += ["Qt-Plugin ausserhalb der Positivliste: " + p for p in unexpected_plugins(appdir)]
     if bad:
         sys.exit("[FEHLER] Unerwartete Bestandteile im Programm:\n  " + "\n  ".join(bad[:20]))
     exe = appdir / (NAME + (".exe" if sys.platform == "win32" else ""))
@@ -172,6 +193,15 @@ def verify_bundle(appdir):
     if st.get("signing_blocked") is not True:
         sys.exit("[FEHLER] Signier-Funktionen der PDF-Engine im fertigen Programm nicht gesperrt (CVE-2026-112036).")
     print("Signier-Funktionen gesperrt (CVE-2026-112036); MuPDF %s, Qt %s im Programm." % (st.get("mupdf"), st.get("qt")))
+    fmts = st.get("image_formats")
+    extra = sorted(set(fmts or ["?"]) - QT_IMAGE_FORMATS_ALLOWED)
+    if extra:
+        sys.exit("[FEHLER] Unerwartete Qt-Bildleser im fertigen Programm: %s" % ", ".join(extra))
+    mods = st.get("qt_modules") or []
+    bad_mods = [m for m in mods if m.split(".")[1] not in QT_MODULES_ALLOWED]
+    if bad_mods:
+        sys.exit("[FEHLER] Unerwartete Qt-Module im fertigen Programm geladen: %s" % ", ".join(bad_mods))
+    print("Qt %s: Bildleser %s; Module %s." % (st.get("qt"), ", ".join(fmts), ", ".join(mods)))
     hard = [m for m in st.get("importable") or [] if m in ("PySide6.QtNetwork", "http.client", "urllib.request",
                                                           "ftplib", "smtplib")]
     if hard:
@@ -182,21 +212,62 @@ def verify_bundle(appdir):
     print("Keine Netzwerk-/TLS-Bestandteile, keine Schlüsseldateien gefunden.")
 
 
-def prune(appdir):
-    """Nicht benötigte Teile entfernen: fremde Übersetzungen, Qt-Netzwerk/TLS-Plugins."""
+def _plugin_stem(f):
+    """'libqjpeg.so' / 'qjpeg.dll' -> 'qjpeg'"""
+    n = f.name.lower()
+    n = n.split(".")[0]
+    return n[3:] if n.startswith("lib") else n
+
+
+def plugin_allowed(sub, f, windows=None):
+    """Darf das Qt-Plugin f (im Unterordner sub von plugins) ins Programm?"""
+    windows = (sys.platform == "win32") if windows is None else windows
+    if not windows and sub in PLUGIN_ALLOW_NONWIN_DIRS:
+        return True
+    return _plugin_stem(f) in PLUGIN_ALLOW.get(sub, ())
+
+
+def qt_plugin_dirs(appdir):
+    return [p for p in appdir.rglob("plugins") if p.is_dir() and "PySide6" in p.parts]
+
+
+def unexpected_plugins(appdir, windows=None):
+    """Alle Qt-Plugins im Programm, die nicht in der Positivliste stehen."""
+    bad = []
+    for plug in qt_plugin_dirs(appdir):
+        for f in plug.rglob("*"):
+            if f.is_file() and f.suffix.lower() in (".dll", ".so", ".dylib") or (f.is_file() and ".so." in f.name):
+                sub = f.relative_to(plug).parts[0]
+                if not plugin_allowed(sub, f, windows):
+                    bad.append(str(f.relative_to(appdir)))
+    return sorted(bad)
+
+
+def prune(appdir, windows=None):
+    """Nicht benötigte Teile entfernen: fremde Übersetzungen, alle Qt-Plugins ausserhalb der Positivliste,
+    Qt-Module, die das Programm nicht braucht (FORBIDDEN_BUNDLE). Gibt die entfernten Dateien zurück."""
+    removed = []
     for tr in appdir.rglob("translations"):
         if tr.is_dir() and "PySide6" in tr.parts:
             for f in tr.iterdir():
                 if not f.name.startswith("qtbase_de"):
                     f.unlink() if f.is_file() else shutil.rmtree(f)
-    for plug in appdir.rglob("plugins"):
-        if plug.is_dir() and "PySide6" in plug.parts:
-            for sub in ("tls", "networkinformation"):
-                shutil.rmtree(plug / sub, ignore_errors=True)
+    for rel in unexpected_plugins(appdir, windows):
+        (appdir / rel).unlink()
+        removed.append(rel)
+    for plug in qt_plugin_dirs(appdir):                     # leere Plugin-Ordner entfernen
+        for d in sorted((p for p in plug.rglob("*") if p.is_dir()), key=lambda p: -len(p.parts)):
+            if not any(d.iterdir()):
+                d.rmdir()
     for f in list(appdir.rglob("*")):
         n = f.name.lower()
-        if f.is_file() and ("qt6network" in n or n.startswith("qtnetwork.")):
+        if f.is_file() and any(x in n for x in FORBIDDEN_BUNDLE) and n.endswith((".dll", ".pyd", ".so", ".pyi")) \
+                or (f.is_file() and ".so." in n and any(x in n for x in FORBIDDEN_BUNDLE)):
             f.unlink()
+            removed.append(str(f.relative_to(appdir)))
+    if removed:
+        print("Entfernt (nicht benötigt): %d Dateien, z. B. %s" % (len(removed), ", ".join(removed[:8])))
+    return removed
 
 
 RELEASE = "--release" in sys.argv or os.environ.get("PDFEDITOR_RELEASE", "").strip() == "1"
@@ -257,21 +328,104 @@ def _pe_version(path):
         return None
 
 
+QT_ANY_DLL = re.compile(r"^qt6\w*\.dll$", re.I)
+
+
+def _pe_qt_imports(path):
+    """Qt-/PySide-Bibliotheken, die eine Windows-DLL/PYD importiert (pefile)."""
+    import pefile
+    pe = pefile.PE(str(path), fast_load=True)
+    try:
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+        return sorted({e.dll.decode("ascii", "replace") for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])
+                       if e.dll.decode("ascii", "replace").lower().startswith(("qt6", "pyside6", "shiboken6"))})
+    finally:
+        pe.close()
+
+
+def missing_qt_dependencies(appdir):
+    """
+    Windows-Bundle: Jede DLL/PYD, die eine Qt-/PySide-Bibliothek importiert, muss sie im Programm finden.
+    Schützt davor, dass prune() etwas entfernt, das noch gebraucht wird (sonst Absturz erst beim Anwender).
+    """
+    files = [f for f in appdir.rglob("*") if f.is_file() and f.suffix.lower() in (".dll", ".pyd")]
+    present = {f.name.lower() for f in files}
+    missing = []
+    for f in files:
+        try:
+            imps = _pe_qt_imports(f)
+        except Exception:
+            continue
+        for d in imps:
+            if d.lower() not in present:
+                missing.append("%s braucht %s" % (f.relative_to(appdir), d))
+    return sorted(missing)
+
+
+def inventory_problems(inv, qt, py):
+    """Versionsmischungen erkennen: alle Qt-DLLs (Module und Plugins) müssen genau die Qt-Version der
+    Build-Umgebung haben, die Python-DLL die Python-Version."""
+    bad = []
+    for item in inv:
+        n = item["file"].rsplit("/", 1)[-1].lower()
+        ver = item.get("file_version")
+        is_qt = QT_LIB.match(n) or QT_ANY_DLL.match(n) or ("/plugins/" in item["file"].lower() and n.endswith(".dll"))
+        if is_qt and qt and ver and ver.startswith("6.") and not ver.startswith(qt + "."):
+            bad.append("%s hat Version %s statt Qt %s" % (item["file"], ver, qt))
+        if PY_LIB.match(n) and ver and not ver.startswith(py + ".") and not ver.startswith(py.rsplit(".", 1)[0]):
+            bad.append("%s hat Version %s statt Python %s" % (item["file"], ver, py))
+    return bad
+
+
+def reference_hashes():
+    """SHA-256 aller Bibliotheken der installierten Pakete PySide6/shiboken6 (Build-Umgebung), Schlüssel =
+    Pfad ab dem Paketordner in Kleinbuchstaben, z. B. 'pyside6/qt6core.dll'."""
+    import importlib.util
+    ref = {}
+    for pkg in ("PySide6", "shiboken6"):
+        spec = importlib.util.find_spec(pkg)
+        if not spec or not spec.submodule_search_locations:
+            continue
+        base = Path(list(spec.submodule_search_locations)[0])
+        for f in base.rglob("*"):
+            n = f.name.lower()
+            if f.is_file() and (n.endswith((".dll", ".pyd")) or ".so" in n):
+                ref[(pkg + "/" + str(f.relative_to(base))).replace("\\", "/").lower()] = \
+                    hashlib.sha256(f.read_bytes()).hexdigest()
+    return ref
+
+
+def hash_mismatches(inv, ref):
+    """Bibliotheken aus PySide6/shiboken6 im Programm, die nicht byte-gleich mit der Build-Umgebung sind
+    (erkennt Versionsmischungen auch bei Dateien ohne Versionsangabe, z. B. pyside6.abi3.dll, *.pyd)."""
+    bad = []
+    for item in inv:
+        low = item["file"].lower()
+        for pkg in ("pyside6/", "shiboken6/"):
+            k = low.find(pkg)
+            if k >= 0:
+                key = low[k:]
+                if key in ref and ref[key] != item["sha256"]:
+                    bad.append("%s weicht von der installierten Version ab (SHA-256)" % item["file"])
+                break
+    return bad
+
+
 def binary_inventory(appdir):
     """
     Alle Bibliotheken (DLL/so/pyd) im Programm mit SHA-256 und – unter Windows – Dateiversion.
-    Prüft, dass die Qt- und Python-Bibliotheken genau die Versionen der Build-Umgebung haben (keine
-    veralteten Kopien aus anderen Quellen). Abbruch bei Abweichung.
+    Prüft, dass alle Qt-Bibliotheken und -Plugins sowie die Python-Bibliothek genau die Versionen der
+    Build-Umgebung haben (keine Versionsmischung) und dass keine benötigte Qt-Bibliothek fehlt. Abbruch bei Abweichung.
     """
     import platform
-    step("Bibliotheken im Programm prüfen (Versionen)")
+    step("Bibliotheken im Programm prüfen (Versionen, Abhängigkeiten)")
     try:
         from PySide6 import QtCore
         qt = QtCore.qVersion()
     except Exception:
         qt = None
     py = platform.python_version()
-    inv, bad = [], []
+    inv = []
     for f in sorted(appdir.rglob("*")):
         n = f.name.lower()
         if not f.is_file() or not (n.endswith((".dll", ".pyd", ".exe")) or ".so" in n):
@@ -281,14 +435,14 @@ def binary_inventory(appdir):
         if sys.platform == "win32":
             item["file_version"] = _pe_version(f)
         inv.append(item)
-        ver = item.get("file_version")
-        if QT_LIB.match(n) and qt and ver and not ver.startswith(qt + "."):
-            bad.append("%s hat Version %s statt Qt %s" % (item["file"], ver, qt))
-        if PY_LIB.match(n) and ver and not ver.startswith(py + ".") and not ver.startswith(py.rsplit(".", 1)[0]):
-            bad.append("%s hat Version %s statt Python %s" % (item["file"], ver, py))
+    bad = inventory_problems(inv, qt, py) + hash_mismatches(inv, reference_hashes())
+    if sys.platform == "win32":
+        bad += missing_qt_dependencies(appdir)
     if bad:
-        sys.exit("[FEHLER] Unerwartete Bibliotheksversionen im Programm:\n  " + "\n  ".join(bad))
-    print("%d Bibliotheken erfasst (Qt %s, Python %s)." % (len(inv), qt, py))
+        sys.exit("[FEHLER] Unerwartete Bibliotheksversionen oder fehlende Bibliotheken im Programm:\n  "
+                 + "\n  ".join(bad))
+    qt_files = [i["file"] for i in inv if "pyside6/" in i["file"].lower()]
+    print("%d Bibliotheken erfasst, davon %d aus PySide6/Qt (Qt %s, Python %s)." % (len(inv), len(qt_files), qt, py))
     return inv
 
 

@@ -4,7 +4,8 @@
     "und begründete Ausnahmen. Wird von cve_check.py beim Bauen ausgewertet. Python-Pakete werden zusätzlich",
     "online über pypi.org geprüft (Feld 'vulnerabilities', Daten aus der OSV-Datenbank).",
     "Pflege: bei jedem Abhängigkeits-Update und mindestens monatlich mit NVD/OSV/Herstellerhinweisen abgleichen.",
-    "Eine Ausnahme braucht: reason, reviewed_by, date, expires (JJJJ-MM-TT). Abgelaufene Ausnahmen gelten nicht."
+    "Eine Ausnahme braucht: reason, reviewed_by, date, expires (JJJJ-MM-TT). Abgelaufene Ausnahmen gelten nicht.",
+    "Ab 1.9.4: «affected» = Liste von Versionsbereichen (Qt hat parallele Zweige 6.8 LTS / 6.11 / 6.12; eine höhere Versionsnummer ist nicht automatisch korrigiert). Qt-Daten: Qt-Wiki «List of known vulnerabilities», Qt-Sicherheitshinweise, NVD; Korrektur für CVE-2026-105924 zusätzlich im Qt-Quelltext (Tags v6.11.3/v6.12.0/v6.12.1) geprüft."
   ],
   "reviewed": "2026-11-30",
   "entries": [
@@ -19,7 +20,11 @@
       "reachable": false,
       "reachability": "Erreichbar nur über die Signier-Funktionen (pdf_sign_signature..., pdf_signature_set_value -> enact_sig_locking), nicht beim Öffnen, Darstellen oder Speichern. Der PDF Editor signiert nicht digital; security.disable_signing_api() sperrt diese Funktionen zusätzlich im Programm (Test: review_test/deps_test).",
       "fix": "Upstream-Commit 3984925b660afb8a781ddf504021e91be1bc671e. MuPDF 1.28.6 (PyMuPDF 2.2) enthält ihn laut Versionshinweis nicht; PyMuPDF 2.x verschiebt ausserdem beim Schwärzen Text (Regressionstest). Kein PyMuPDF mit Korrektur verfügbar.",
-      "sources": ["https://vuldb.com/cve/CVE-2026-112036", "https://osv.dev/vulnerability/UBUNTU-CVE-2026-112036", "https://security-tracker.debian.org/tracker/CVE-2026-112036"]
+      "sources": [
+        "https://vuldb.com/cve/CVE-2026-112036",
+        "https://osv.dev/vulnerability/UBUNTU-CVE-2026-112036",
+        "https://security-tracker.debian.org/tracker/CVE-2026-112036"
+      ]
     },
     {
       "id": "CVE-2026-7233",
@@ -27,7 +32,9 @@
       "last_affected": "1.28.0",
       "severity": "medium",
       "summary": "Lesen ausserhalb des Speichers in fz_subset_cff_for_gids (CFF)",
-      "sources": ["https://security-tracker.debian.org/tracker/CVE-2026-7233"]
+      "sources": [
+        "https://security-tracker.debian.org/tracker/CVE-2026-7233"
+      ]
     },
     {
       "id": "CVE-2026-3308",
@@ -36,7 +43,9 @@
       "severity": "high",
       "cvss": 7.8,
       "summary": "Ganzzahlüberlauf in pdf_load_image_imp, Heap-Überlauf",
-      "sources": ["https://kb.cert.org/vuls/id/951662"]
+      "sources": [
+        "https://kb.cert.org/vuls/id/951662"
+      ]
     },
     {
       "id": "CVE-2026-25556",
@@ -46,7 +55,9 @@
       "severity": "high",
       "cvss": 7.5,
       "summary": "Double Free in fz_fill_pixmap_from_display_list (Barcode-Erkennung)",
-      "sources": ["https://osv.dev/vulnerability/CVE-2026-25556"]
+      "sources": [
+        "https://osv.dev/vulnerability/CVE-2026-25556"
+      ]
     },
     {
       "id": "CVE-2026-40505",
@@ -54,99 +65,846 @@
       "fixed": "1.27.0",
       "severity": "low",
       "summary": "ANSI-Injektion in mutool (Kommandozeilenwerkzeug, nicht enthalten)",
-      "sources": ["https://security-tracker.debian.org/tracker/source-package/mupdf"]
+      "sources": [
+        "https://security-tracker.debian.org/tracker/source-package/mupdf"
+      ]
     },
     {
       "id": "CVE-2026-105924",
       "component": "qt",
-      "introduced": "5.12.0",
-      "last_affected": "6.12.0",
-      "severity": "unknown",
-      "summary": "NULL-Zeiger in QCborValue (CBOR-nach-JSON-Umwandlung), Qt Core, Absturz",
+      "module": "QtCore",
+      "affected": [
+        {
+          "introduced": "5.12.0",
+          "last_affected": "6.8.9"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        },
+        {
+          "introduced": "6.12.0",
+          "last_affected": "6.12.0"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.11.3",
+        "6.12.1"
+      ],
+      "cvss": 4.3,
+      "summary": "NULL-Zeiger in der Umwandlung QCborValue -> JSON (Qt Core), Absturz bei präparierten CBOR-Daten",
       "reachable": false,
-      "reachability": "Der PDF Editor verwendet weder QCborValue noch QJsonDocument (JSON nur über das Python-Modul json). Quelltextprüfung in deps_test.py.",
-      "fix": "Qt 6.12.1; PySide6 6.12.1 ist auf PyPI noch nicht verfügbar.",
+      "reachability": "Qt 6.11.3 ist nicht betroffen (Korrektur in qjsoncbor.cpp am Tag v6.11.3 im Quelltext geprüft). Für Qt 6.12.0 gilt: Das Programm ruft QCbor*/QJson* nicht auf, Qt selbst wandelt aber Plugin-Metadaten (CBOR aus jeder Datei im Plugin-Ordner, OHNE die DLL zu laden) nach JSON um – in qlibrary.cpp nur bei aktivierter Plugin-Protokollierung (QT_DEBUG_PLUGINS / QT_LOGGING_RULES) und in QPluginLoader::metaData(). Erreichbar also nur mit einer präparierten Datei im Plugin-Ordner und gesetzter Umgebungsvariable; Folge: Absturz.",
+      "sources": [
+        "https://www.qt.io/blog/security-advisory-cve-2026-105924",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-105924"
+      ]
+    },
+    {
+      "id": "CVE-2026-15037",
+      "component": "qt",
+      "module": "QtXml",
+      "affected": [
+        {
+          "introduced": "4.0.0",
+          "fixed": "6.12.0"
+        }
+      ],
+      "fixed_in": [
+        "6.12.0"
+      ],
+      "cvss": 2.9,
+      "cvss_version": "4.0",
+      "summary": "XML-Injektion beim Serialisieren von QDom-Kommentaren, CDATA und Processing Instructions (Qt XML)",
+      "reachable": false,
+      "reachability": "Betrifft Qt 6.11.3 (keine 6.11-Korrektur). Qt XML (Qt6Xml.dll, PySide6.QtXml) ist nicht im Programm: wird nicht importiert, von keiner enthaltenen Qt-Bibliothek gebraucht (pefile-Prüfung), von build.py entfernt und verboten. Ausserdem nur bei Anwendungen relevant, die fremden Text mit QDom in XML schreiben.",
       "exception": {
-        "reason": "Nicht erreichbar: keine CBOR/JSON-Funktionen von Qt im Programm (automatisch geprüft). Aktualisieren, sobald PySide6 6.12.1 auf PyPI erscheint.",
-        "reviewed_by": "Sicherheitsprüfung 1.9.3",
+        "reason": "Qt XML ist nicht im Programm (build.py: prune + verify_bundle, Test qt_test). Entfernen, sobald PySide6 >= 6.12.1 verwendet wird.",
+        "reviewed_by": "Qt-Prüfung 1.9.4",
         "date": "2026-11-30",
         "expires": "2027-02-28"
       },
-      "sources": ["https://www.qt.io/blog/security-advisory-cve-2026-105924", "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "sources": [
+        "https://www.qt.io/blog/security-advisory-cve-2026-15037-xml-injection",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-15037"
+      ]
     },
     {
       "id": "CVE-2026-116337",
       "component": "qt",
       "module": "QtNetwork",
-      "last_affected": "6.12.0",
-      "severity": "unknown",
-      "summary": "Speicherverbrauch bei HTTP-Antworten (Qt Network)",
+      "affected": [
+        {
+          "introduced": "4.5.0",
+          "fixed": "6.8.10"
+        },
+        {
+          "introduced": "6.9.0",
+          "fixed": "6.12.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.12.1"
+      ],
+      "cvss": 0.6,
+      "cvss_version": "4.0",
+      "summary": "Unbegrenzter Speicherverbrauch bei HTTP-Antworten (Qt Network)",
       "reachable": false,
-      "reachability": "Modul nicht im Programm (Bundle-Prüfung bricht ab, falls doch enthalten).",
-      "exception": {"reason": "Qt Network ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
-      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "reachability": "Modul nicht im Programm: build.py entfernt es (prune) und bricht ab, falls es doch enthalten ist (FORBIDDEN_BUNDLE, verify_bundle). Das Programm baut keine Netzwerkverbindung auf (Netzwerksperre, Selbsttest).",
+      "exception": {
+        "reason": "Qt Network ist nicht im Programm (build.py verify_bundle).",
+        "reviewed_by": "Qt-Prüfung 1.9.4",
+        "date": "2026-11-30",
+        "expires": "2027-02-28"
+      },
+      "sources": [
+        "https://www.qt.io/blog/security-issue-cve-2026-116337",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
     },
     {
       "id": "CVE-2026-110944",
       "component": "qt",
       "module": "QtHttpServer",
-      "introduced": "6.4.0",
-      "last_affected": "6.12.0",
+      "affected": [
+        {
+          "introduced": "6.4.0",
+          "last_affected": "6.11.2"
+        },
+        {
+          "introduced": "6.12.0",
+          "last_affected": "6.12.0"
+        }
+      ],
+      "fixed_in": [
+        "6.11.3",
+        "6.12.1"
+      ],
       "severity": "unknown",
       "summary": "Speicherverbrauch in QHttpServer",
       "reachable": false,
-      "reachability": "Modul nicht im Programm.",
-      "exception": {"reason": "Qt HTTP Server ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
-      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "reachability": "Modul nicht im Programm: build.py entfernt es (prune) und bricht ab, falls es doch enthalten ist (FORBIDDEN_BUNDLE, verify_bundle).",
+      "exception": {
+        "reason": "Qt HTTP Server ist nicht im Programm (und nicht in PySide6-Essentials).",
+        "reviewed_by": "Qt-Prüfung 1.9.4",
+        "date": "2026-11-30",
+        "expires": "2027-02-28"
+      },
+      "sources": [
+        "https://www.qt.io/blog/security-advisory-cve-2026-110944",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
     },
     {
       "id": "CVE-2026-114366",
       "component": "qt",
       "module": "QtWebSockets",
-      "introduced": "6.6.0",
-      "last_affected": "6.12.0",
+      "affected": [
+        {
+          "introduced": "6.6.0",
+          "last_affected": "6.8.9"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        },
+        {
+          "introduced": "6.12.0",
+          "last_affected": "6.12.0"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.11.3",
+        "6.12.1"
+      ],
       "severity": "unknown",
       "summary": "Informationspreisgabe bei der Anmeldung in QWebSocket",
       "reachable": false,
-      "reachability": "Modul nicht im Programm.",
-      "exception": {"reason": "Qt WebSockets ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
-      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "reachability": "Modul nicht im Programm: build.py entfernt es (prune) und bricht ab, falls es doch enthalten ist (FORBIDDEN_BUNDLE, verify_bundle).",
+      "exception": {
+        "reason": "Qt WebSockets ist nicht im Programm.",
+        "reviewed_by": "Qt-Prüfung 1.9.4",
+        "date": "2026-11-30",
+        "expires": "2027-02-28"
+      },
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
     },
     {
       "id": "CVE-2026-111487",
       "component": "qt",
       "module": "Qt3D",
-      "introduced": "5.9.0",
-      "last_affected": "6.12.0",
+      "affected": [
+        {
+          "introduced": "5.9.0",
+          "last_affected": "6.8.9"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        },
+        {
+          "introduced": "6.12.0",
+          "last_affected": "6.12.0"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.11.3",
+        "6.12.1"
+      ],
       "severity": "unknown",
       "summary": "Schreiben ausserhalb des Speichers im assimp-Import von Qt3D",
       "reachable": false,
-      "reachability": "Modul nicht im Programm.",
-      "exception": {"reason": "Qt3D ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
-      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "reachability": "Modul nicht im Programm: build.py entfernt es (prune) und bricht ab, falls es doch enthalten ist (FORBIDDEN_BUNDLE, verify_bundle).",
+      "exception": {
+        "reason": "Qt3D ist nicht im Programm.",
+        "reviewed_by": "Qt-Prüfung 1.9.4",
+        "date": "2026-11-30",
+        "expires": "2027-02-28"
+      },
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
     },
     {
       "id": "CVE-2026-100140",
       "component": "qt",
       "module": "Qt5Compat",
-      "introduced": "6.0.0",
-      "last_affected": "6.12.0",
+      "affected": [
+        {
+          "introduced": "6.0.0",
+          "last_affected": "6.8.9"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        },
+        {
+          "introduced": "6.12.0",
+          "last_affected": "6.12.0"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.11.3",
+        "6.12.1"
+      ],
       "severity": "unknown",
       "summary": "Ganzzahlüberlauf beim XML-Lesen in Qt5Compat",
       "reachable": false,
-      "reachability": "Modul nicht im Programm.",
-      "exception": {"reason": "Qt5Compat ist nicht im Programm enthalten (build.py verify_bundle).", "reviewed_by": "Sicherheitsprüfung 1.9.3", "date": "2026-11-30", "expires": "2027-02-28"},
-      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "reachability": "Modul nicht im Programm: build.py entfernt es (prune) und bricht ab, falls es doch enthalten ist (FORBIDDEN_BUNDLE, verify_bundle).",
+      "exception": {
+        "reason": "Qt5Compat ist nicht im Programm.",
+        "reviewed_by": "Qt-Prüfung 1.9.4",
+        "date": "2026-11-30",
+        "expires": "2027-02-28"
+      },
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
     },
     {
       "id": "CVE-2026-101201",
       "component": "qt",
-      "last_affected": "6.11.2",
-      "unclear_for": "6.12.0",
+      "module": "QtCore",
+      "affected": [
+        {
+          "introduced": "5.0.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3"
+      ],
       "severity": "unknown",
-      "summary": "Lesen ausserhalb des Speichers beim JSON-Lesen (Qt Core). Stand für 6.12.0 in den Quellen nicht eindeutig; nicht erreichbar (kein QJsonDocument im Programm).",
-      "sources": ["https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"]
+      "summary": "Lesen ausserhalb des Speichers beim JSON-Lesen (Qt Core)",
+      "reachable": false,
+      "reachability": "Qt 6.11.3 und 6.12.0 liegen ausserhalb der betroffenen Bereiche.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-82292",
+      "component": "qt",
+      "module": "QtXml",
+      "affected": [
+        {
+          "introduced": "4.1.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3"
+      ],
+      "severity": "unknown",
+      "summary": "NULL-Zeiger in QDomDocument::setContent() bei ungültigen XML-Zeichen",
+      "reachable": false,
+      "reachability": "Nicht betroffen (6.11.3); Qt XML zudem nicht im Programm.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-96432",
+      "component": "qt",
+      "module": "QtNetwork",
+      "affected": [
+        {
+          "introduced": "6.8.0",
+          "last_affected": "6.8.9"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.11.3"
+      ],
+      "severity": "unknown",
+      "summary": "NULL-Zeiger in QNetworkAccessManager (HTTP/2)",
+      "reachable": false,
+      "reachability": "Nicht betroffen; Qt Network nicht im Programm.",
+      "sources": [
+        "https://www.qt.io/blog/security-advisory-cve-2026-96432",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-95620",
+      "component": "qt",
+      "module": "QtNetwork",
+      "affected": [
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "Use-after-free in QNetworkAccessManager (HTTP/2)",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://www.qt.io/blog/security-advisory-cve-2026-95620",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-79680",
+      "component": "qt",
+      "module": "QtVncServer",
+      "affected": [
+        {
+          "introduced": "6.4.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3"
+      ],
+      "severity": "unknown",
+      "summary": "Umgehung der Passwortprüfung im Qt VNC Server",
+      "reachable": false,
+      "reachability": "Nicht betroffen; VNC-Plattform-Plugin nicht im Programm.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-105923",
+      "component": "qt",
+      "module": "QtQuickVectorImage",
+      "affected": [
+        {
+          "introduced": "6.8.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "NULL-Zeiger in QTriangulator über VectorImage (SVG in QML)",
+      "reachable": false,
+      "reachability": "Nicht betroffen; QML/Quick nicht im Programm.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-107479",
+      "component": "qt",
+      "module": "Qt5Compat",
+      "affected": [
+        {
+          "introduced": "5.0.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "QTextCodec: Ganzzahl-Abschneidung",
+      "reachable": false,
+      "reachability": "Nicht betroffen; QTextCodec liegt in Qt 6 in Qt5Compat (nicht im Programm).",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-107590",
+      "component": "qt",
+      "module": "Qt5Compat",
+      "affected": [
+        {
+          "introduced": "4.5.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "QTextCodec (iconv): Schreiben ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-107472",
+      "component": "qt",
+      "module": "Qt5Compat",
+      "affected": [
+        {
+          "introduced": "4.0.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "QTextCodec (TSCII): Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-103653",
+      "component": "qt",
+      "module": "QtCoap",
+      "affected": [
+        {
+          "introduced": "5.13.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "Qt CoAP: Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-107457",
+      "component": "qt",
+      "module": "QtMqtt",
+      "affected": [
+        {
+          "introduced": "5.12.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.2"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.3",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "QMqttClient: Speicherbeschädigung (MQTT 5)",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-105946",
+      "component": "qt",
+      "module": "QtNetwork",
+      "affected": [
+        {
+          "introduced": "6.8.0",
+          "last_affected": "6.8.9"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.10",
+        "6.11.2",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "NTLM-Anmeldung: Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-107157",
+      "component": "qt",
+      "module": "QtCore",
+      "affected": [
+        {
+          "introduced": "5.12.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2",
+        "6.12.0"
+      ],
+      "cvss": 2.0,
+      "summary": "QCborValue::fromCbor: Lesen ausserhalb des Speichers (64 Bit)",
+      "reachable": false,
+      "reachability": "Nicht betroffen (6.11.3/6.12.0). Hinweis: CBOR-Parsing läuft in Qt für Plugin-Metadaten.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products",
+        "https://security-tracker.debian.org/tracker/CVE-2026-107157"
+      ]
+    },
+    {
+      "id": "CVE-2026-16762",
+      "component": "qt",
+      "module": "QtCore",
+      "affected": [
+        {
+          "introduced": "4.3.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "QXmlStreamReader: CPU-Überlastung",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-78253",
+      "component": "qt",
+      "module": "QtCore",
+      "affected": [
+        {
+          "introduced": "5.10.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2"
+      ],
+      "severity": "unknown",
+      "summary": "QXmlStreamReader::readElementText: Stapelüberlauf",
+      "reachable": false,
+      "reachability": "Nicht betroffen (6.11.3); für 6.12.0 nicht als betroffen gelistet.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-8168",
+      "component": "qt",
+      "module": "QtSvg",
+      "affected": [
+        {
+          "introduced": "4.1.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2",
+        "6.12.0"
+      ],
+      "severity": "unknown",
+      "summary": "SVG: Stapelüberlauf durch Rekursion",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-6210",
+      "component": "qt",
+      "module": "QtSvg",
+      "affected": [
+        {
+          "introduced": "6.7.0",
+          "fixed": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "fixed": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.8",
+        "6.11.1"
+      ],
+      "cvss": 8.7,
+      "cvss_version": "4.0",
+      "summary": "Qt SVG: Typverwechslung bei Markern",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-79616",
+      "component": "qt",
+      "module": "QtQuick",
+      "affected": [
+        {
+          "introduced": "5.10.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2"
+      ],
+      "severity": "unknown",
+      "summary": "Qt Quick Context2D/PathSvg: Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-76151",
+      "component": "qt",
+      "module": "QtNetwork",
+      "affected": [
+        {
+          "introduced": "6.0.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2"
+      ],
+      "severity": "unknown",
+      "summary": "Cache-Control-Header: Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://www.qt.io/blog/security-advisory-cve-2026-76151",
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-19248",
+      "component": "qt",
+      "module": "QtXml",
+      "affected": [
+        {
+          "introduced": "2.2.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2"
+      ],
+      "severity": "unknown",
+      "summary": "QDomNode-Destruktor: unbegrenzte Rekursion",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-13326",
+      "component": "qt",
+      "module": "QtNfc",
+      "affected": [
+        {
+          "introduced": "5.2.0",
+          "last_affected": "6.8.8"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.10.3"
+        },
+        {
+          "introduced": "6.11.0",
+          "last_affected": "6.11.1"
+        }
+      ],
+      "fixed_in": [
+        "6.8.9",
+        "6.11.2"
+      ],
+      "severity": "unknown",
+      "summary": "QNdefNfcTextRecord: Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products"
+      ]
+    },
+    {
+      "id": "CVE-2026-9499",
+      "component": "qt",
+      "module": "Qt5Compat",
+      "affected": [
+        {
+          "introduced": "4.0.0",
+          "last_affected": "6.8.7"
+        },
+        {
+          "introduced": "6.9.0",
+          "last_affected": "6.11.0"
+        }
+      ],
+      "fixed_in": [
+        "6.8.8",
+        "6.11.1"
+      ],
+      "cvss": 6.3,
+      "cvss_version": "4.0",
+      "summary": "QTextCodec::codecForName: Lesen ausserhalb des Speichers",
+      "reachable": false,
+      "reachability": "Nicht betroffen.",
+      "sources": [
+        "https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-9499"
+      ]
     }
   ],
-  "pypi_exceptions": []
+  "pypi_exceptions": [],
+  "qt_target": {
+    "pyside6": "6.11.3",
+    "qt": "6.11.3",
+    "checked": "2026-11-30",
+    "note": "Wechsel auf PySide6 >= 6.12.1, sobald auf PyPI verfügbar; dann alle Tests und diese Liste erneut prüfen."
+  }
 }

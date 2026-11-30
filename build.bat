@@ -40,7 +40,7 @@ if defined PY goto :pyfound
 echo   - "python" liefert kein Python
 goto :nopython
 :pyfound
-%PY% -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] <= (3, 15) else 1)" >nul 2>&1 || goto :badpython
+%PY% -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)" >nul 2>&1 || goto :badpython
 echo Python gefunden:
 %PY% --version
 echo.
@@ -97,15 +97,15 @@ echo keine installierte Python-Version (Microsoft-Store-Platzhalter oder Python
 echo Install Manager ohne Laufzeit). Am einfachsten:
 echo.
 echo   Diesen Befehl hier eingeben und Enter druecken:
-echo      winget install -e --id Python.Python.3.15
+echo      winget install -e --id Python.Python.3.14
 echo   Danach dieses Fenster schliessen und build.bat erneut doppelklicken.
 goto :eof
 
 :badpython
 echo [FEHLER] Diese Python-Version wird nicht unterstuetzt:
 %PY% --version
-echo Benoetigt wird Python 3.11 bis 3.15 (PyInstaller unterstuetzt noch keine neuere Version).
-echo Installation z. B.:  winget install -e --id Python.Python.3.15
+echo Benoetigt wird Python 3.11 bis 3.14 (PySide6 6.11.3 unterstuetzt keine neuere Version).
+echo Installation z. B.:  winget install -e --id Python.Python.3.14
 goto :eof
 
 :error

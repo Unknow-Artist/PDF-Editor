@@ -46,7 +46,14 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--selftest-
         _sign_blocked = True
     except Exception:
         _sign_blocked = False
+    try:                                                  # 1.9.4: welche Qt-Bildleser sind im Programm?
+        from PySide6.QtGui import QImageReader as _qir
+        _img_formats = sorted(bytes(x).decode("ascii", "replace") for x in _qir.supportedImageFormats())
+    except Exception as _ex:
+        _img_formats = ["FEHLER: %s" % _ex]
     _out = _json.dumps({"network_failures": _fail, "forbidden_loaded": _bad_loaded,
+                        "image_formats": _img_formats, "qt_modules": sorted(m for m in sys.modules
+                                                                            if m.startswith("PySide6.Qt")),
                         "importable": _importable, "frozen": bool(getattr(sys, "frozen", False)),
                         "signing_blocked": _sign_blocked, "mupdf": _fz.VersionFitz,
                         "qt": _qtc.qVersion()})
@@ -76,7 +83,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import apply_theme
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "1.9.3"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "1.9.4"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -3913,8 +3920,7 @@ class MainWindow(QMainWindow):
                 for u in md.urls():
                     f = u.toLocalFile()
                     if f.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff")):
-                        sec.check_image_file(f)
-                        img = QImage(f)
+                        img = sec.read_image_file(f)
                         break
         except sec.SecurityError as ex:
             QMessageBox.warning(self, APP_NAME, str(ex))
@@ -3957,12 +3963,11 @@ class MainWindow(QMainWindow):
             self.set_tool(self.view.tool)
             return
         try:
-            sec.check_image_file(path)
+            img = sec.read_image_file(path)
         except sec.SecurityError as ex:
             QMessageBox.warning(self, APP_NAME, str(ex))
             self.set_tool(self.view.tool)
             return
-        img = QImage(path)
         if img.isNull():
             QMessageBox.warning(self, APP_NAME, "Das Bild konnte nicht gelesen werden.")
             return
@@ -4624,6 +4629,7 @@ def _install_excepthook():
 
 def main():
     net_failures = sec.block_network()      # keinerlei Netzwerkverbindungen aus dem Programm (+ Selbsttest)
+    sec.harden_qt_environment()             # fertiges Programm: keine Qt-Diagnose-/Plugin-Variablen von aussen
     _install_excepthook()
     try:
         fz.TOOLS.mupdf_display_errors(False)  # Meldungen der PDF-Engine nicht auf die Konsole

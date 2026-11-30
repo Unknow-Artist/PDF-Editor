@@ -102,6 +102,17 @@ for name in ("pymupdf", "pyside6-essentials", "shiboken6", "fonttools"):
         bad_py.append("%s verlangt %s" % (name, rp))
 check("Python-Mindestversion in build.bat (%s) passt zu allen Laufzeitpaketen" % (py_min,), py_min and not bad_py,
       bad_py)
+py_max = (3, int(m.group(4))) if m else None
+bad_max = []
+for name in ("pymupdf", "pyside6-essentials", "shiboken6", "fonttools"):
+    try:
+        rp = metadata.metadata(name).get("Requires-Python") or ""
+    except metadata.PackageNotFoundError:
+        continue
+    if py_max and rp and "%d.%d" % py_max not in SpecifierSet(rp):
+        bad_max.append("%s verlangt %s" % (name, rp))
+check("Python-Höchstversion in build.bat (%s) passt zu allen Laufzeitpaketen (1.9.4)" % (py_max,),
+      py_max and not bad_max, bad_max)
 
 # =========================================================================
 print("\n== B: Getestete Versionen = festgelegte Versionen ==")
@@ -185,7 +196,7 @@ check("Echte Liste: CVE-2026-112036 für MuPDF 1.28.2 erkannt (offen, mittel, ni
       and rid["CVE-2026-112036"]["reachable"] is False, rid.get("CVE-2026-112036"))
 check("Echte Liste: CVE-2026-3308/-25556/-7233 für 1.28.2 nicht mehr zutreffend",
       not {"CVE-2026-3308", "CVE-2026-25556", "CVE-2026-7233"} & set(rid))
-check("Echte Liste: Qt-6.12.0-Lücken nur mit gültiger, begründeter Ausnahme; nichts blockiert",
+check("Echte Liste: Qt-Lücken der verwendeten Qt-Version nur mit gültiger, begründeter Ausnahme; nichts blockiert",
       all(f["status"] in ("Ausnahme", "unklar") for f in real["findings"] if f["component"] == "qt")
       and not [f for f in real["findings"] if f["blocking"]], [f["id"] for f in real["findings"] if f["blocking"]])
 bad_e = [e.get("id") for e in db["entries"] if not (e.get("id") and e.get("component") and e.get("sources")
@@ -257,19 +268,19 @@ check("PDF mit Signaturfeld + Sperre: Prüfprozess, Öffnen, Darstellen, Bearbei
 print("\n== E: Nicht erreichbare Qt-Lücken ==")
 check("Kein QCborValue/QJsonDocument/QCbor* im Quelltext (CVE-2026-105924, CVE-2026-101201)",
       not re.search(r"QCbor|QJson", src))
-check("Kein QtNetwork/QtWebSockets/QtHttpServer/Qt3D/Qt5Compat im Quelltext",
-      not re.search(r"(from|import)\s+PySide6\.(QtNetwork|QtWebSockets|QtHttpServer|Qt3D\w*|QtCore5Compat)|"
-                    r"from\s+PySide6\s+import\s+[^\n]*\b(QtNetwork|QtWebSockets|QtHttpServer|Qt3D\w*|QtCore5Compat)\b",
+check("Kein QtNetwork/QtWebSockets/QtHttpServer/Qt3D/Qt5Compat/QtXml im Quelltext",
+      not re.search(r"(from|import)\s+PySide6\.(QtNetwork|QtWebSockets|QtHttpServer|Qt3D\w*|QtCore5Compat|QtXml)|"
+                    r"from\s+PySide6\s+import\s+[^\n]*\b(QtNetwork|QtWebSockets|QtHttpServer|Qt3D\w*|QtCore5Compat|QtXml)\b",
                     src))
-mods = [e.get("module") for e in db["entries"] if e.get("module")]
+mods = sorted({e.get("module") for e in db["entries"] if e.get("module") and e.get("exception")})
 low_bp = bp.lower()
 LIBNAME = {"QtNetwork": "qt6network", "QtHttpServer": "qt6httpserver", "QtWebSockets": "qt6websockets",
-           "Qt3D": "qt63d", "Qt5Compat": "qt6core5compat"}
-check("Diese Qt-Module sind im Bundle verboten (Build bricht ab)",
+           "Qt3D": "qt63d", "Qt5Compat": "qt6core5compat", "QtXml": "qt6xml"}
+check("Qt-Module mit Ausnahme in der CVE-Liste sind im Bundle verboten (Build bricht ab)",
       mods and all('"%s"' % LIBNAME.get(m, "?") in low_bp for m in mods), mods)
 importlib.import_module("pdf_editor")                     # lädt alle Programm-Module
 loaded = [m for m in sys.modules if m.startswith("PySide6.") and m.split(".")[1] in
-          ("QtNetwork", "QtWebSockets", "QtHttpServer", "Qt3DCore", "QtCore5Compat")]
+          ("QtNetwork", "QtWebSockets", "QtHttpServer", "Qt3DCore", "QtCore5Compat", "QtXml")]
 check("Programm lädt keines dieser Module", not loaded, loaded)
 
 # =========================================================================

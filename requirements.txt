@@ -13,12 +13,19 @@
 #   - Qt 6.12.0 (in PySide6): mehrere Lücken in Modulen, die nicht im Programm sind, und CVE-2026-105924
 #     (QCborValue, nicht verwendet). PySide6 6.12.1 ist auf PyPI nicht verfügbar -> 6.12.0 bleibt.
 #   - fonttools 4.68.0 verlangt Python >= 3.11 -> Mindestversion für den Build ist jetzt 3.11.
+# 1.9.4 (Qt-Prüfung 30.11.2026, Details: docs/AENDERUNGEN_1.9.4.md):
+#   - PySide6-Essentials/shiboken6 6.12.0 -> 6.11.3 (Qt 6.11.3, erschienen NACH 6.12.0). Kein Rückschritt:
+#     6.11.3 enthält die Korrektur für CVE-2026-105924 (Qt Core, im Quelltext geprüft) und neuere Fremdbibliotheken
+#     (libpng 1.6.59, FreeType 2.15.0, HarfBuzz 14.6.0, PCRE2 10.49, md4c 0.6.0) sowie die SVG-Blur-Korrektur.
+#     Nur in 6.12.0, nicht in 6.11.3: CVE-2026-15037 (Qt XML) -> Qt6Xml ist nicht im Programm (Build-Prüfung),
+#     TGA-Härtung -> TGA-Plugin entfernt. PySide6 6.12.1 ist auf PyPI nicht verfügbar (Qt 6.12.1 seit 23.11.2026).
+#   - PySide6 6.11.3 verlangt Python < 3.15 -> Build mit Python 3.11 bis 3.14.
 #   Vor jedem Update: tests/run_all.py und python cve_check.py --release müssen bestehen.
 pymupdf==1.28.2 \
     --hash=sha256:ebd244918798502d7b4504c90410d1711a4d7675a32584ca30f1bab419ecbffe
-PySide6-Essentials==6.12.0 \
-    --hash=sha256:c9a95102aa23c1f86516a30d5a9be37552d324eee7e567eb7508973f1218cb42
-shiboken6==6.12.0 \
-    --hash=sha256:a1906cb8116869178c64b6bab52623bbc8b4ceed7b30bfc3c9aa0f6e67f6438e
+PySide6-Essentials==6.11.3 \
+    --hash=sha256:ea61687d2c27f8cc7a851c259481be1001dbffa3bebacea4491d9905e7a5d0cf
+shiboken6==6.11.3 \
+    --hash=sha256:1d38919492d08417b7579ad077bc81110d05183d21eb21d66316bc556140a8a3
 fonttools==4.68.0 \
     --hash=sha256:d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104
