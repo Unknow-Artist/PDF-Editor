@@ -5,7 +5,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TESTS = ["security_test.py", "function_test.py", "pages_test.py", "boxes_test.py", "objects_test.py", "hardening_test.py"]
+TESTS = ["security_test.py", "function_test.py", "pages_test.py", "boxes_test.py", "objects_test.py", "hardening_test.py",
+         "redaction_test.py", "review_test.py"]
 failed = []
 for t in TESTS:
     print("\n" + "=" * 70 + "\n" + t + "\n" + "=" * 70, flush=True)

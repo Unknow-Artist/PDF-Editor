@@ -4,6 +4,13 @@
 #   pip install --require-hashes --only-binary=:all: --no-deps -r requirements.txt
 # Aktualisieren: Version ändern UND neuen Hash von https://pypi.org/project/<paket>/#files eintragen.
 # 1.8.0: PyMuPDF 1.26.7 -> 1.28.2 (MuPDF 1.28.2) wegen CVE-2026-3308 und CVE-2026-7233 (siehe DOKUMENTATION 3.11).
+# 1.9.1 (Abhängigkeitsprüfung, Details in docs/AENDERUNGEN_1.9.1.md):
+#   CVE-2026-112036 (MuPDF bis 1.28.5, Double Free in der Signatur-Sperre, CVSS 4.3–5.3) betrifft auch
+#   MuPDF 1.28.2. Eine verfügbare Version mit nachgewiesener Korrektur wurde nicht gefunden; PyMuPDF 2.x
+#   (MuPDF 1.28.6) verschiebt beim Schwärzen nachfolgenden Text (tests/review_test.py, B7) und wurde
+#   deshalb NICHT übernommen. Die Lücke ist damit weiterhin vorhanden; sie wird nur durch den begrenzten
+#   Prüfprozess eingedämmt. Vor einem Update: alle Tests (tests/run_all.py) müssen bestehen.
+#   PySide6/shiboken6 bleiben auf 6.12.0 (keine neuere, geprüfte Version verfügbar).
 pymupdf==1.28.2 \
     --hash=sha256:ebd244918798502d7b4504c90410d1711a4d7675a32584ca30f1bab419ecbffe
 PySide6-Essentials==6.12.0 \

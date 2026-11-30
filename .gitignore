@@ -1,0 +1,37 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# --- Build-Ergebnisse (entstehen durch build.bat) ---
+build/
+dist/
+output/
+*.spec
+
+# --- Zwischendateien des PDF Editors (nach Absturz beim Speichern) ---
+.~pdfeditor-*.tmp
+
+# --- Schlüssel und Zertifikate: NIE hochladen ---
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+*.crt
+*.snk
+.env
+.env.*
+
+# --- Editoren / Betriebssystem ---
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Test- und eigene PDFs nicht versehentlich einchecken ---
+*.pdf

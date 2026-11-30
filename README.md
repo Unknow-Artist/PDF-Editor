@@ -6,7 +6,7 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 
 | | |
 |---|---|
-| **Version** | 1.8.0 |
+| **Version** | 1.9.1 |
 | **Plattform** | Windows 10 / 11, 64 Bit |
 | **Oberfläche** | Deutsch, helles und dunkles Design |
 
@@ -35,8 +35,8 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 **Echtheit des Setups prüfen** (empfohlen, PowerShell im Download-Ordner):
 
 ```powershell
-(Get-FileHash .\PDF-Editor-Setup-1.8.0.exe -Algorithm SHA256).Hash
-Get-Content .\PDF-Editor-Setup-1.8.0.exe.sha256
+(Get-FileHash .\PDF-Editor-Setup-1.9.1.exe -Algorithm SHA256).Hash
+Get-Content .\PDF-Editor-Setup-1.9.1.exe.sha256
 ```
 
 Beide Werte müssen übereinstimmen. Ist das Setup signiert, zusätzlich: Rechtsklick → *Eigenschaften → Digitale Signaturen*.
@@ -48,7 +48,7 @@ Ist noch kein Setup vorhanden, lässt es sich aus diesem Ordner erstellen:
 1. **Python 3.10 – 3.15** installieren: `winget install -e --id Python.Python.3.15` (nicht die Microsoft-Store-Version).
 2. Den Ordner herunterladen (auf GitHub: **Code → Download ZIP**) und entpacken (Rechtsklick → *Alle extrahieren…*).
 3. Im entpackten Ordner **`build.bat` doppelklicken**. Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
-4. Nach 2–4 Minuten öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-1.8.0.exe` und der Prüfsumme `.sha256`. Dieses Setup wie oben ausführen.
+4. Nach 2–4 Minuten öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-1.9.1.exe`, der Prüfsumme `.sha256` und der Stückliste `-sbom.cdx.json`. Dieses Setup wie oben ausführen.
 
 ---
 
@@ -87,7 +87,7 @@ Auswählbar in der Werkzeugleiste, im Menü *Werkzeuge* oder mit einer **einzeln
 | `B` | 🖼 Bild | Bild wählen, dann klicken oder Rechteck aufziehen (oder `Strg+V` aus der Zwischenablage) |
 | `S` | ✍ Unterschrift | Mit Maus/Stift/Touch unterschreiben oder Bild laden; auf Wunsch verschlüsselt gespeichert |
 | `G` | 🔖 Stempel | GENEHMIGT, GEPRÜFT, ERLEDIGT, BEZAHLT, ABGELEHNT, VERTRAULICH, ENTWURF, KOPIE … oder eigener Text |
-| `Q` | ⬛ Schwärzen | Bereich aufziehen → Inhalt wird **dauerhaft entfernt** (siehe 2.6) |
+| `Q` | ⬛ Schwärzen | Bereich aufziehen → zur Schwärzung **markieren**; mit «Jetzt endgültig schwärzen…» (`Strg+Shift+Q`) wird der Inhalt **dauerhaft entfernt** (siehe 2.6) |
 | `F` | ☐ Formularfeld | Textfeld, mehrzeiliges Textfeld, Kontrollkästchen oder Dropdown erstellen |
 | `E` | ⌫ Radierer | Markierung, Notiz, Zeichnung, Stempel, Bild oder Formularfeld anklicken → entfernt |
 
@@ -149,16 +149,30 @@ Beispiel: `\mathrm{WCSS}=\sum_{i=1}^{k}\sum_{x\in C_i}\left(x-\mu_i\right)^2`
 
 ### 2.6 Schwärzen und Dokument bereinigen
 
-1. Werkzeug **Schwärzen** (`Q`) wählen und den Bereich aufziehen – oder suchen (`Strg+F`) und *Bearbeiten → Alle Suchtreffer schwärzen…*.
-2. Entfernt wird **dauerhaft**: Text, Bildpixel, überdeckte Grafiken sowie Notizen, Formularfelder und Links im Bereich. Jede Schwärzung wird sofort geprüft; schlägt die Prüfung fehl, wird sie vollständig zurückgenommen.
-3. Beim **Speichern** prüft das Programm das ganze Dokument (auch Lesezeichen, Metadaten, Kommentare, Formularwerte, Links), bietet die Bereinigung an und prüft die gespeicherte Datei, bevor das Original ersetzt wird.
-4. Danach erscheint ein **Schwärzungsbericht**. Der Rückgängig-Verlauf wird gelöscht, weil er den ungeschwärzten Inhalt enthielt.
+Schwärzen **entfernt** den Inhalt aus der PDF – es wird nicht nur schwarz übermalt. Es geht in drei Schritten:
+
+**1. Markieren (Vorschau).** Werkzeug **Schwärzen** (`Q`) wählen und die Bereiche aufziehen – oder suchen (`Strg+F`) und *Bearbeiten → Alle Suchtreffer schwärzen…*. Markierte Bereiche erscheinen dunkel schraffiert mit rotem Rahmen, und oben erscheint eine rote Leiste: **«noch NICHT geschwärzt»**. Der Inhalt ist in diesem Moment noch vollständig vorhanden. Eine Markierung entfernst du mit `Strg+Z`, dem Radierer oder per Rechtsklick.
+
+![Markierte Bereiche vor dem Anwenden](docs/screenshots/schwaerzen.png)
+
+**2. Anwenden.** In der roten Leiste **«Jetzt endgültig schwärzen…»** klicken (oder `Strg+Shift+Q`) und bestätigen. Entfernt werden in den Bereichen:
+- Text, auch unsichtbarer Text und die Texterkennungs-Schicht von Scans
+- Bildpixel
+- Grafiken
+- Kommentare, Formularfelder und Links
+- Alternativtexte und versteckte Daten der Seite
+
+Jede Seite wird danach geprüft. Eine Meldung zeigt, was entfernt wurde; schlägt die Prüfung fehl, wird nichts geschwärzt und eine Warnung erscheint.
+
+**3. Speichern.** Das Programm schlägt eine **neue Datei** `…_geschwaerzt.pdf` vor – das Original bleibt unverändert, ausser du wählst ausdrücklich «Original überschreiben». Vor dem Speichern wird das ganze Dokument geprüft (jeder geschwärzte Bereich, Metadaten, Lesezeichen, Kommentare, Anhänge und alle weiteren Daten in der PDF), und du kannst gefundene Reste entfernen und das Dokument bereinigen. Konnte etwas **nicht geprüft** werden (z. B. ein Bild- oder passwortgeschützter Anhang), fragt das Programm extra nach – mit «Nein» (Vorgabe) wird nicht gespeichert. Die Datei wird vollständig neu geschrieben, ohne frühere Fassungen, und vor dem Ersetzen nochmals geprüft. Danach erscheint ein **Schwärzungsbericht** – er zeigt getrennt, was bewusst mit Resten gespeichert wurde und was nicht geprüft werden konnte; der Rückgängig-Verlauf wird gelöscht, weil er den ungeschwärzten Inhalt enthielt.
+
+> Speichern mit noch offenen Markierungen fragt nach – nicht angewendete Markierungen sind **keine** Schwärzung.
 
 ![Dokument bereinigen](docs/screenshots/bereinigen.png)
 
 **Datei → Dokument bereinigen…** entfernt wählbar: Metadaten, JavaScript und automatische Aktionen, eingebettete Dateien/Anhänge, Vorschaubilder, Links und unsichtbaren Text. Empfohlen vor jeder Weitergabe vertraulicher PDFs.
 
-> **Grenzen:** Text, der nur als Bild vorliegt (Scans), wird in geschwärzten Bereichen entfernt, aber von «Alle Suchtreffer» nicht gefunden (keine Texterkennung). Der Inhalt von Anhängen wird nicht durchsucht – Anhänge vor der Weitergabe mit «Dokument bereinigen» entfernen.
+> **Grenzen:** Text, der nur als Bild vorliegt (Scans), wird in geschwärzten Bereichen entfernt, aber von «Alle Suchtreffer» nicht gefunden (keine Texterkennung). Grafiken wie Unterschriften oder Diagrammlinien, die über einen geschwärzten Bereich hinausragen, werden ganz entfernt. Anhänge in Binärformaten und passwortgeschützte Anhänge lassen sich nicht durchsuchen – Anhänge vor der Weitergabe mit «Dokument bereinigen» entfernen. Eine vollständige Garantie gibt es nicht. Bei sehr vertraulichen Dokumenten das Ergebnis zusätzlich in einem anderen PDF-Programm kontrollieren.
 
 ### 2.7 Seiten verwalten
 
@@ -189,6 +203,7 @@ Die vollständige, durchsuchbare Liste öffnet sich im Programm unter **Hilfe �
 | `Strg+Z` / `Strg+Y` | Rückgängig / Wiederholen |
 | `Strg+C` / `Strg+V` | Text kopieren / Bild einfügen |
 | `Strg+F`, `F3` | Suchen, nächster Treffer |
+| `Q`, dann `Strg+Shift+Q` | Bereiche zur Schwärzung markieren, dann endgültig schwärzen |
 | `Strg+P` | Drucken |
 | `Strg+Mausrad`, `Strg++` / `Strg+−` | Zoomen |
 | `Strg+0` / `Strg+9` | an Breite anpassen / ganze Seite |
@@ -207,7 +222,7 @@ Die vollständige, durchsuchbare Liste öffnet sich im Programm unter **Hilfe �
         -Program "$env:ProgramFiles\PDF Editor\PDF-Editor.exe"
     # bei «Nur für mich»: -Program "$env:LOCALAPPDATA\Programs\PDF Editor\PDF-Editor.exe"
     ```
-- **Sicheres Öffnen:** Jede PDF wird zuerst in einem eigenen **Prüfprozess** mit Zeit- und Speichergrenze geöffnet. Beschädigte oder manipulierte PDFs werden abgelehnt, statt das Programm abstürzen zu lassen. JavaScript, PDF-Aktionen, Links und Anhänge werden **nie** ausgeführt.
+- **Sicheres Öffnen:** Jede PDF wird zuerst in einem eigenen **Prüfprozess** mit Zeit- und Speichergrenze geöffnet und dort neu geschrieben; das Programm öffnet nur diese geprüfte Fassung. Beschädigte oder manipulierte PDFs werden abgelehnt, statt das Programm abstürzen zu lassen. Lassen sich die Grenzen nicht aktivieren, wird die PDF nicht geöffnet. JavaScript, PDF-Aktionen, Links und Anhänge werden **nie** ausgeführt.
 - **Sicheres Speichern:** Zwischendatei → prüfen → ersetzen. Bei Fehlern bleibt das Original unverändert.
 - **Keine persönlichen Daten in PDFs** (kein Windows-Benutzername in Anmerkungen). Die Unterschrift wird nur auf Wunsch und verschlüsselt (Windows DPAPI) gespeichert.
 - **Keine Hintergrunddienste**, keine Autostart-Einträge, keine Logdateien, keine Adminrechte im Betrieb.
@@ -254,6 +269,8 @@ Manuelles Aufräumen (mit PowerShell-Skript): [DOKUMENTATION.md](DOKUMENTATION.m
 | Inno Setup fehlt | Frage beim Erstellen mit `j` bestätigen oder `winget install -e --id JRSoftware.InnoSetup` |
 | Windows SmartScreen warnt beim Setup | Das Setup ist nicht signiert → Prüfsumme kontrollieren (Abschnitt 1) |
 | PDF wird nicht geöffnet («Prüfung fehlgeschlagen») | Die Datei ist beschädigt oder zu komplex – sie wurde absichtlich abgelehnt, um Abstürze zu vermeiden |
+| Meldung «Ressourcenbegrenzung … konnte nicht aktiviert werden» | Windows erlaubt dem Programm die Schutzgrenzen nicht – aus Sicherheitsgründen werden dann keine PDFs geöffnet. Programm neu starten; tritt es weiter auf, den PC neu starten |
+| Beim Speichern einer Schwärzung: «… konnte NICHT geprüft werden» | Meist ein Anhang (Bild, passwortgeschützt). Mit «Nein» abbrechen und *Datei → Dokument bereinigen…* (Anhänge entfernen) ausführen, dann erneut speichern |
 | Beim Start erscheint eine Netzwerk-Sicherheitswarnung | Die Netzwerksperre konnte sich nicht vollständig bestätigen → Firewall-Regel aus Abschnitt 4 einrichten |
 | Gescannte PDF: Text lässt sich nicht markieren/bearbeiten | Scans enthalten Bilder statt Text (keine Texterkennung eingebaut). Notizen, Stempel, Zeichnungen funktionieren |
 

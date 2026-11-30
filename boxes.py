@@ -581,9 +581,28 @@ def all_data_xrefs(doc):
 
 
 def data_text(doc, xref):
-    """Rohtext der gespeicherten Daten (für Suche nach geschwärzten Begriffen)."""
+    """
+    Inhalt der gespeicherten Daten für die Suche nach geschwärzten Begriffen: der Text bzw. die Formel
+    (nicht die Namen der Einstellungen – sonst wäre z. B. «Text» immer ein Fund). Lassen sich die Daten
+    nicht lesen, wird vorsichtshalber der ganze Rohtext durchsucht.
+    """
     try:
         t, v = doc.xref_get_key(xref, KEY)
-        return v if t == "string" else ""
+        if t != "string" or not v:
+            return ""
     except Exception:
         return ""
+    try:
+        d = json.loads(v)
+        if not isinstance(d, dict):
+            return v
+        parts = [s[0] for s in d.get("segs") or [] if isinstance(s, list) and s and isinstance(s[0], str)]
+        for k in ("tex", "label"):
+            if isinstance(d.get(k), str):
+                parts.append(d[k])
+        font = d.get("font")
+        if isinstance(font, dict) and isinstance(font.get("name"), str):
+            parts.append(font["name"])
+        return "\n".join(parts)
+    except (ValueError, RecursionError):
+        return v

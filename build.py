@@ -88,6 +88,7 @@ def build_app(version):
            "--exclude-module", "PySide6.QtNetwork", "--exclude-module", "PySide6.QtWebEngineCore",
            "--exclude-module", "tkinter", "--exclude-module", "urllib.request",
            "--exclude-module", "http.client", "--exclude-module", "ftplib", "--exclude-module", "smtplib",
+           "--exclude-module", "ssl", "--exclude-module", "_ssl",
            "--distpath", str(DIST), "--workpath", str(BUILD / "pyi"), "--specpath", str(BUILD)]
     if sys.platform == "win32":
         cmd += ["--version-file", str(write_version_file(version))]
@@ -100,6 +101,9 @@ def build_app(version):
         sys.exit("[FEHLER] %s wurde nicht erzeugt." % exe)
     if sys.platform == "win32":
         sign_file(exe)
+        if sign_cmd():
+            verify_signature(exe)
+    write_sbom(DIST / NAME, version)
     print("OK:", exe)
 
 
@@ -119,23 +123,51 @@ def verify_bundle(appdir):
     if bad:
         sys.exit("[FEHLER] Unerwartete Bestandteile im Programm:\n  " + "\n  ".join(bad[:20]))
     exe = appdir / (NAME + (".exe" if sys.platform == "win32" else ""))
-    if exe.exists():
-        import json
-        import pymupdf
-        d = pymupdf.open()
-        d.new_page().insert_text((72, 72), "Probe")
-        flags = 0x08000000 if sys.platform == "win32" else 0
-        try:
-            proc = subprocess.run([str(exe), "--pdf-probe"], input=d.tobytes(), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, timeout=120, creationflags=flags)
-            out = proc.stdout.decode("utf-8", "replace")
-            res = json.loads(out[out.rfind('{"ok"'):].strip()) if '{"ok"' in out else {}
-        except Exception as ex:
-            sys.exit("[FEHLER] Prüfprozess des fertigen Programms nicht startbar: %s" % ex)
-        if not res.get("ok") or res.get("info", {}).get("pages") != 1:
-            sys.exit("[FEHLER] Prüfprozess des fertigen Programms funktioniert nicht (Code %s): %s"
-                     % (proc.returncode, out[-500:]))
-        print("Prüfprozess OK (Ressourcengrenzen aktiv: %s)" % res["info"].get("limited"))
+    if not exe.exists():
+        sys.exit("[FEHLER] Programmdatei fehlt: %s" % exe)
+    import json
+    import pymupdf
+    flags = 0x08000000 if sys.platform == "win32" else 0
+    # 1) Prüfprozess des fertigen Programms: muss funktionieren UND die Ressourcengrenze bestätigen
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 72), "Probe")
+    try:
+        proc = subprocess.run([str(exe), "--pdf-probe"], input=b'{"mode": "open"}\n' + d.tobytes(),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, creationflags=flags)
+    except Exception as ex:
+        sys.exit("[FEHLER] Prüfprozess des fertigen Programms nicht startbar: %s" % ex)
+    out = proc.stdout
+    k = out.find(b"PDFEPROBE2\n")
+    try:
+        n = int(out[k + 11:k + 23])
+        res = json.loads(out[k + 23:k + 23 + n].decode("utf-8"))
+    except Exception:
+        res = {}
+    info = res.get("info") or {}
+    if k < 0 or not res.get("ok") or info.get("pages") != 1:
+        sys.exit("[FEHLER] Prüfprozess des fertigen Programms funktioniert nicht (Code %s): %s"
+                 % (proc.returncode, (res.get("error") or out[-500:])))
+    if info.get("limited") is not True:
+        sys.exit("[FEHLER] Prüfprozess des fertigen Programms ohne bestätigte Ressourcenbegrenzung – "
+                 "Build abgebrochen.")
+    print("Prüfprozess OK – Ressourcengrenzen aktiv und bestätigt: %s" % info.get("limits"))
+    # 2) Selbsttest im fertigen Programm: Netzwerksperre wirksam, keine Netzwerk-/TLS-Module geladen
+    try:
+        proc = subprocess.run([str(exe), "--selftest-security"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=180, creationflags=flags)
+        st = json.loads(proc.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+    except Exception as ex:
+        sys.exit("[FEHLER] Sicherheits-Selbsttest des fertigen Programms nicht möglich: %s" % ex)
+    if st.get("network_failures") or st.get("forbidden_loaded"):
+        sys.exit("[FEHLER] Sicherheits-Selbsttest fehlgeschlagen: Netzwerksperre %s, geladene Module %s"
+                 % (st.get("network_failures") or "ok", st.get("forbidden_loaded") or "keine"))
+    hard = [m for m in st.get("importable") or [] if m in ("PySide6.QtNetwork", "http.client", "urllib.request",
+                                                          "ftplib", "smtplib")]
+    if hard:
+        sys.exit("[FEHLER] Netzwerk-Module im fertigen Programm enthalten: %s" % ", ".join(hard))
+    if st.get("importable"):
+        print("Hinweis: im Programm vorhanden, aber nicht geladen: %s" % ", ".join(st["importable"]))
+    print("Netzwerksperre im fertigen Programm wirksam (Selbsttest), keine Netzwerk-/TLS-Module geladen.")
     print("Keine Netzwerk-/TLS-Bestandteile, keine Schlüsseldateien gefunden.")
 
 
@@ -186,9 +218,93 @@ def sign_file(path):
 
 
 def verify_signature(path):
+    """Signatur prüfen (signtool verify /pa). Ohne signtool: Abbruch, wenn signiert werden sollte."""
     tool = shutil.which("signtool")
-    if tool:
-        subprocess.run([tool, "verify", "/pa", str(path)], check=True)
+    if not tool:
+        sys.exit("[FEHLER] signtool.exe fehlt – die Signatur von %s kann nicht geprüft werden." % path)
+    subprocess.run([tool, "verify", "/pa", str(path)], check=True)
+    print("Signatur geprüft:", path)
+
+
+def write_sbom(appdir, version):
+    """
+    Stückliste (SBOM, CycloneDX-JSON) des fertigen Programms: Python-Pakete (Version, Lizenz, Hash aus
+    requirements*.txt), PDF-Engine und Qt-Version sowie JEDE Programmdatei im Bundle mit SHA-256.
+    Ob ein Paket tatsächlich im Programm steckt, wird anhand der PyInstaller-Listen (PYZ/COLLECT) geprüft:
+    nur dort gefundene Pakete erhalten scope «required», reine Build-Werkzeuge scope «excluded».
+    Liegt neben dem Setup im Ordner «output».
+    """
+    import json
+    import uuid
+    from importlib import metadata
+    hashes = {}
+    for req in ("requirements.txt", "requirements-build.txt"):
+        cur = None
+        for line in (ROOT / req).read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^([A-Za-z0-9_.\-]+)==([^\s\\]+)", line.strip())
+            if m:
+                cur = m.group(1).lower().replace("_", "-")
+            h = re.search(r"--hash=sha256:([0-9a-f]{64})", line)
+            if h and cur:
+                hashes.setdefault(cur, []).append(h.group(1))
+    tocs = ""
+    for toc in ("PYZ-00.toc", "COLLECT-00.toc"):
+        f = BUILD / "pyi" / NAME / toc
+        if f.exists():
+            tocs += f.read_text(encoding="utf-8", errors="replace")
+    tocs = tocs.replace("\\\\", "/").replace("\\", "/")
+
+    def bundled(dist):
+        for rel in dist.files or []:
+            if rel.suffix in (".py", ".pyd", ".so", ".dll", ".pyc") or "Qt" in rel.parts:
+                try:
+                    loc = Path(dist.locate_file(rel))
+                    cands = {str(loc), os.path.abspath(str(loc)), str(loc.resolve())}
+                except Exception:
+                    continue
+                if any("'" + c.replace("\\", "/") + "'" in tocs for c in cands):
+                    return True
+        return False
+    comps = []
+    for dist in sorted(metadata.distributions(), key=lambda d: (d.metadata["Name"] or "").lower()):
+        name = dist.metadata["Name"] or "?"
+        key = name.lower().replace("_", "-")
+        inside = bundled(dist) if tocs else None
+        c = {"type": "library", "name": name, "version": dist.version,
+             "purl": "pkg:pypi/%s@%s" % (key, dist.version)}
+        if inside is not None:
+            c["scope"] = "required" if inside else "excluded"
+            if not inside:
+                c["description"] = "nur in der Build-Umgebung, nicht im Programm enthalten"
+        lic = dist.metadata.get("License-Expression") or dist.metadata.get("License")
+        if lic and len(lic) < 200:
+            c["licenses"] = [{"license": {"name": lic}}]
+        if key in hashes:
+            c["hashes"] = [{"alg": "SHA-256", "content": h} for h in hashes[key]]
+        comps.append(c)
+    try:
+        import pymupdf
+        comps.append({"type": "library", "name": "MuPDF", "version": pymupdf.VersionFitz,
+                      "description": "PDF-Engine (in PyMuPDF enthalten)"})
+    except Exception:
+        pass
+    try:
+        from PySide6 import QtCore
+        comps.append({"type": "library", "name": "Qt", "version": QtCore.qVersion(),
+                      "description": "Oberfläche (in PySide6-Essentials enthalten)"})
+    except Exception:
+        pass
+    for f in sorted(appdir.rglob("*")):
+        if f.is_file():
+            comps.append({"type": "file", "name": str(f.relative_to(appdir)).replace("\\", "/"),
+                          "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(f.read_bytes()).hexdigest()}]})
+    bom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "serialNumber": "urn:uuid:%s" % uuid.uuid4(),
+           "version": 1, "metadata": {"component": {"type": "application", "name": "PDF Editor", "version": version}},
+           "components": comps}
+    OUTPUT.mkdir(exist_ok=True)
+    out = OUTPUT / ("PDF-Editor-%s-sbom.cdx.json" % version)
+    out.write_text(json.dumps(bom, indent=1, ensure_ascii=False), encoding="utf-8")
+    print("SBOM:", out, "(%d Einträge)" % len(comps))
 
 
 def write_checksum(path):
