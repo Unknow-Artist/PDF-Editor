@@ -1,6 +1,6 @@
 # PDF Editor – Dokumentation
 
-> **Version 1.9.2** · Stand 30.11.2026
+> **Version 1.9.3** · Stand 30.11.2026
 > Bedienung und Installation: siehe [README.md](README.md). Diese Dokumentation beschreibt die technischen Details der aktuellen Version: wo das Programm Daten ablegt, wie es Sicherheit und Datenschutz umsetzt und wie man es selbst baut.
 
 ## Inhalt
@@ -17,7 +17,7 @@
 | | |
 |---|---|
 | Plattform | Windows 10 / 11, 64 Bit |
-| Programmiersprache | Python 3.10 – 3.15 |
+| Programmiersprache | Python 3.11 – 3.15 |
 | Bibliotheken | PyMuPDF 1.28.2 (PDF-Engine MuPDF), PySide6 6.12.0 (Qt-Oberfläche), fontTools 4.68.0 |
 | Installer | Inno Setup 6 |
 | Netzwerk | keines – das Programm arbeitet vollständig offline |
@@ -35,10 +35,11 @@
 | `theme.py` | Helles/dunkles Design |
 | `build.bat`, `build.py` | Programm und Setup bauen |
 | `installer/setup.iss` | Installer-Definition: Installation, Update, Deinstallation |
-| `requirements.txt`, `requirements-build.txt` | Python-Pakete mit festen Versionen und SHA-256-Hashes |
+| `requirements.txt`, `requirements-build.txt`, `requirements-pip.txt` | Python-Pakete (Programm, Build, pip selbst) mit festen Versionen und SHA-256-Hashes |
+| `cve_check.py`, `cve_review.json` | CVE-Prüfung beim Bauen und die geprüfte Liste bekannter Lücken mit begründeten Ausnahmen (4.6) |
 | `tests/` | Automatische Tests (`run_all.py` startet alle) |
 | `docs/screenshots/` | Bilder für das README |
-| `docs/AENDERUNGEN_1.9.2.md` | Was sich in dieser Version geändert hat (inkl. Prüfbericht und Testergebnissen) |
+| `docs/AENDERUNGEN_1.9.3.md` | Was sich in dieser Version geändert hat (inkl. Prüfbericht und Testergebnissen) |
 
 ---
 
@@ -207,16 +208,17 @@ Der PDF Editor schwärzt **nicht** durch Überdecken. Der Inhalt wird aus der Da
 | 2. **Anwenden** («Jetzt endgültig schwärzen…», `Strg+Shift+Q`, Rechtsklick) | Nach einer ausdrücklichen Bestätigung wird pro Seite geschwärzt und geprüft. Am Ende kommt eine Sicherheitsmeldung, was entfernt wurde. | **entfernt** (bis zum Speichern mit Strg+Z umkehrbar) |
 | 3. **Speichern** | Vorschlag: als **neue Datei** `…_geschwaerzt.pdf`; das Original wird nur nach ausdrücklicher Wahl überschrieben. Die Datei wird vollständig neu geschrieben und vor dem Ersetzen geprüft. | **endgültig** |
 
-**Zwei Werkzeuge zum Markieren (ab 1.9.2):**
+**Zwei Werkzeuge zum Markieren:**
 
 | Werkzeug | Bedienung | Geeignet für |
 |---|---|---|
-| **Text schwärzen** (`J`, Standard im Knopf ⬛) | Wie beim Markieren über den Text ziehen (auch mehrzeilig). Je ausgewählter Zeile entsteht eine Fläche genau um die ausgewählten Wörter. | Wörter, Namen, Nummern, Textstellen |
+| **Text schwärzen** (`J`, Standard im Knopf ⬛) | Über den Text ziehen (auch mehrzeilig). **Zeichengenau:** markiert werden genau die überstrichenen Buchstaben – auch nur ein Teil eines Wortes (z. B. «nummer» in «Kontonummer») oder ein einzelnes Zeichen. Je Zeile entsteht eine Fläche. | Wörter, Teile von Wörtern, Namen, Nummern, Textstellen |
 | **Bereich schwärzen** (`Q`, im Dropdown des Knopfs) | Rechteck aufziehen. | Bilder, Unterschriften, Grafiken, Scans, ganze Abschnitte |
 
-**So bestimmt «Text schwärzen» die Flächen** (`security.text_redaction_rects`):
-- Die Wortrechtecke der PDF-Engine sind oft höher als der Zeilenabstand. Darum werden kompakte Glyph-Höhen verwendet.
-- Vor dem Markieren wird an einer **Kopie der Seite** probeweise geschwärzt. Die Fläche wird nur übernommen, wenn dabei **genau** die ausgewählten Wörter entfernt werden: keine Nachbarwörter, nichts aus der Zeile darüber oder darunter. Dafür werden bis zu vier Varianten der Flächengrösse probiert.
+**So bestimmt «Text schwärzen» die Flächen** (`security.page_chars`, `security.text_redaction_rects`):
+- Grundlage sind die einzelnen **Zeichen** der Seite (nicht die Wörter). Anfang und Ende der Auswahl sind das Zeichen unter dem Mauszeiger beim Drücken bzw. Loslassen; dazwischen gilt die Lesereihenfolge. Leerzeichen werden nicht geschwärzt.
+- Die Zeichenrechtecke der PDF-Engine sind oft höher als der Zeilenabstand. Darum werden kompakte Glyph-Höhen verwendet.
+- Vor dem Markieren wird an einer **Kopie der Seite** probeweise geschwärzt. Die Fläche wird nur übernommen, wenn dabei **genau** die ausgewählten Zeichen entfernt werden (verglichen über Zeichen und Position der Grundlinie): keine Nachbarzeichen, nichts aus der Zeile darüber oder darunter. Dafür werden bis zu zwölf Varianten der Flächengrösse probiert (Einzug oben/unten und links/rechts).
 - Gelingt keine Variante (z. B. sehr enger Zeilenabstand, überlappende Zeichen), wird **nichts** markiert, und ein Hinweis empfiehlt «Bereich schwärzen».
 - Ziehen im leeren Bereich markiert nichts (anders als beim Markieren werden keine nahegelegenen Wörter gewählt).
 - Danach gilt derselbe Ablauf wie beim Bereich: Vorschau, ausdrücklich anwenden, Prüfung, Speichern mit Prüfung der Datei.
@@ -303,13 +305,16 @@ Danach wird **geprüft**, ob wirklich nichts mehr vorhanden ist; was nicht best�
 
 | Paket | Version | Bewertung |
 |---|---|---|
-| PyMuPDF / MuPDF | 1.28.2 | Enthält die Korrekturen für **CVE-2026-3308** (mögliche Codeausführung über präparierte Bilder) und **CVE-2026-7233**. **Offen: CVE-2026-112036** (Double Free in der Signatur-Sperre, MuPDF bis 1.28.5, CVSS 4.3–5.3) – betrifft diese Version; nach öffentlichen Angaben fehlt die Korrektur auch in 1.28.6. PyMuPDF 2.x (MuPDF 1.28.6) verschiebt beim Schwärzen nachfolgenden Text und wurde deshalb **nicht** übernommen (Test `review_test.py` B7). Eingedämmt durch Prüfprozess und Neuschreiben, **nicht behoben**. CVE-2026-25556 (Barcode-Erkennung) und CVE-2026-3029 (Kommandozeilenwerkzeug) betreffen nicht verwendete Teile. |
-| PySide6-Essentials / shiboken6 | 6.12.0 | Bekannte Qt-Hinweise für 6.12.0 betreffen Module, die der PDF Editor nicht verwendet bzw. die nicht enthalten sind. Keine geprüfte neuere Version verfügbar; aktualisieren, sobald eine erscheint – nur wenn alle Tests bestehen. |
-| fonttools | 4.68.0 | Keine bekannte offene Lücke. |
-| PyInstaller / hooks-contrib | 6.22.3 / 2026.10 | Keine bekannte offene Lücke; nur beim Bauen. |
-| Inno Setup | 6 | Nur beim Bauen. |
+| Paket | Version | Bewertung |
+|---|---|---|
+| PyMuPDF / MuPDF | 1.28.2 | Nicht betroffen von CVE-2026-3308, -25556, -7233 (behoben bis 1.28.0). **Offen: CVE-2026-112036** (Double Free in der Signatur-Sperre, MuPDF 1.28.0–1.28.5, mittel, CVSS 4.3–5.3). Nur über die Signier-Funktionen erreichbar, die das Programm nicht nutzt; diese sind beim Laden gesperrt (`security.disable_signing_api`, geprüft im Build-Selbsttest). Keine PyMuPDF-Version mit Korrektur: PyMuPDF 2.2 enthält MuPDF 1.28.6 (laut Versionshinweis nur ein Brotli-Update) und schwärzt fehlerhaft (nachfolgender Text verschiebt sich, die Schwärzungsprüfung schlägt fehl) – deshalb **nicht** übernommen. |
+| PySide6-Essentials / shiboken6 | 6.12.0 | Qt 6.12.0 hat offene Lücken (CVE-2026-116337, -110944, -114366, -111487, -100140) nur in Modulen, die **nicht** im Programm sind (der Build bricht ab, falls doch), und CVE-2026-105924 in QCborValue (Qt Core) – vom Programm nicht verwendet. Behoben in Qt 6.12.1; PySide6 6.12.1 ist auf PyPI noch nicht verfügbar. Begründete Ausnahmen bis 28.02.2027 in `cve_review.json`. |
+| fonttools | 4.68.0 | Keine bekannte Lücke (pypi.org/OSV). Verlangt Python ≥ 3.11. |
+| pip (nur Build) | 26.3 | Neu festgelegt: Die mit Python gelieferte pip-Version kann bekannte Lücken haben (CVE-2025-8869, CVE-2026-1703, -3219, -6357, -8643, -13346). |
+| PyInstaller, hooks-contrib, altgraph, packaging, pefile, pywin32-ctypes, setuptools (nur Build) | 6.22.3, 2026.10, 0.17.5, 26.4, 2024.8.26, 0.2.3, 84.2.1 | Keine bekannte Lücke (pypi.org/OSV). |
+| Inno Setup | 6 | Nur beim Bauen; nicht automatisch geprüft. |
 
-Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachgeladen. Welche Pakete und Dateien tatsächlich im Programm stecken, zeigt die Stückliste (SBOM, 4.1). Empfehlung: regelmässig nach neuen Sicherheitslücken dieser Pakete schauen; vor jedem Update müssen alle Tests bestehen.
+Alle Pakete mit fester Version und SHA-256-Hash (gegen pypi.org abgeglichen); zur Laufzeit wird nichts nachgeladen. Welche Pakete und Dateien tatsächlich im Programm stecken, zeigt die Stückliste (SBOM, 4.1). Bei jedem Build läuft die CVE-Prüfung (4.6).
 
 ### 3.10 Was ist umgesetzt, was getestet, was braucht zusätzliche Massnahmen?
 
@@ -329,7 +334,7 @@ Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachge
 | Atomares Speichern | ✅ | ✅ | – |
 | Keine Autostart-Einträge, Dienste, Aufgaben | ✅ | ✅ | Nachkontrolle mit Autoruns (Sysinternals) |
 | Unterschrift DPAPI-verschlüsselt | ✅ | teilweise (ohne DPAPI wird nachweislich nichts gespeichert) | Windows-Testlauf empfohlen |
-| Feste Abhängigkeiten mit Hash | ✅ | ✅ | regelmässige Kontrolle (3.9); **CVE-2026-112036 offen** |
+| Feste Abhängigkeiten mit Hash, automatische CVE-Prüfung beim Bauen (Release blockiert bei hohen/kritischen Lücken ohne begründete Ausnahme) | ✅ | ✅ (`deps_test.py`, Online-Prüfung gegen pypi.org ausgeführt) | `cve_review.json` regelmässig pflegen; **CVE-2026-112036 offen** (eingedämmt) |
 | Signierte Setups und EXE, Signatur geprüft | ✅ (Pflicht im Release-Modus) | – (nicht getestet) | Code-Signing-Zertifikat |
 
 ### 3.11 Bekannte Grenzen
@@ -345,13 +350,14 @@ Alle Pakete mit fester Version und SHA-256-Hash; zur Laufzeit wird nichts nachge
 ## 4. Bauen, Signieren, Testen
 
 ### 4.1 Setup bauen
-Voraussetzung: Python 3.10 – 3.15 (`winget install -e --id Python.Python.3.15`). Im Projektordner **`build.bat` doppelklicken**:
+Voraussetzung: Python 3.11 – 3.15 (`winget install -e --id Python.Python.3.15`). Im Projektordner **`build.bat` doppelklicken**:
 1. Virtuelle Umgebung `.venv\` anlegen (einmalig).
-2. Pakete aus `requirements.txt` und `requirements-build.txt` installieren – nur exakt diese Versionen, jede Datei per SHA-256 geprüft (`--require-hashes --only-binary=:all: --no-deps`).
-3. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind, der Prüfprozess des fertigen Programms nicht funktioniert oder seine Ressourcengrenzen nicht bestätigt, der Selbsttest (`--selftest-security`) einen Netzwerkversuch zulässt oder Netzwerkmodule lädt, oder `QtNetwork`, `http.client`, `urllib.request`, `ftplib`, `smtplib` im Programm importierbar sind.
-4. Setup mit Inno Setup erstellen (fehlt es, wird die Installation über winget angeboten – nur mit Zustimmung).
+2. Zuerst pip selbst aus `requirements-pip.txt`, dann die Pakete aus `requirements.txt` und `requirements-build.txt` installieren – nur exakt diese Versionen, jede Datei per SHA-256 geprüft (`--require-hashes --only-binary=:all: --no-deps`).
+3. **CVE-Prüfung** (4.6). Im Release-Modus bricht der Build bei offenen hohen/kritischen/unbekannten Lücken ohne gültige Ausnahme ab.
+4. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind, der Prüfprozess des fertigen Programms nicht funktioniert oder seine Ressourcengrenzen nicht bestätigt, der Selbsttest (`--selftest-security`) einen Netzwerkversuch zulässt oder Netzwerkmodule lädt, oder `QtNetwork`, `http.client`, `urllib.request`, `ftplib`, `smtplib` im Programm importierbar sind. Ausserdem: Qt-Module mit bekannten Lücken (HTTP Server, WebSockets, Qt3D, Qt5Compat, CoAP, QML/Quick) und OpenSSL dürfen nicht enthalten sein; die Signier-Funktionen der PDF-Engine müssen gesperrt sein; Qt- und Python-Bibliotheken im Programm müssen genau die Versionen der Build-Umgebung haben (Windows: Dateiversion der DLLs).
+5. Setup mit Inno Setup erstellen (fehlt es, wird die Installation über winget angeboten – nur mit Zustimmung).
 
-Ergebnis: `output\PDF-Editor-Setup-X.Y.Z.exe`, `output\PDF-Editor-Setup-X.Y.Z.exe.sha256` und die Stückliste `output\PDF-Editor-X.Y.Z-sbom.cdx.json` (CycloneDX: Pakete mit Version/Lizenz/Hash und ob sie im Programm stecken, MuPDF-/Qt-Version, jede Programmdatei mit SHA-256). Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
+Ergebnis: `output\PDF-Editor-Setup-X.Y.Z.exe`, `output\PDF-Editor-Setup-X.Y.Z.exe.sha256` und die Stückliste `output\PDF-Editor-X.Y.Z-sbom.cdx.json` (CycloneDX: Pakete mit Version/Lizenz/Hash und ob sie im Programm stecken, MuPDF-/Qt-Version, jede Programmdatei mit SHA-256 und – unter Windows – Dateiversion, dazu die Ergebnisse der CVE-Prüfung als «vulnerabilities») sowie `output\cve-report.json`. Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
 
 Beim Bauen entstehen: `.venv\` (~500 MB), `build\`, `dist\`, `output\` sowie die Caches `%LOCALAPPDATA%\pip\Cache\` und `%LOCALAPPDATA%\pyinstaller\` – alles gefahrlos löschbar (Setups in `output\` vorher sichern).
 
@@ -378,7 +384,7 @@ Programm, Setup und Deinstallationsprogramm werden signiert; Programm und Setup 
 ```powershell
 .venv\Scripts\python.exe tests\run_all.py
 ```
-Erwartet: **«ERGEBNIS: alle Tests bestanden»** (374 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
+Erwartet: **«ERGEBNIS: alle Tests bestanden»** (421 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
 
 | Datei | Prüfungen | Inhalt |
 |---|--:|---|
@@ -390,10 +396,30 @@ Erwartet: **«ERGEBNIS: alle Tests bestanden»** (374 Prüfungen). Die Tests lau
 | `objects_test.py` | 55 | Auswählen/Verschieben, Zwischenablage, Leuchtstift, Anordnen, Fenster-Fragen |
 | `redaction_test.py` | 65 | Schwärzung mit gezielten Test-PDFs: normaler Text, Text in Bildern, OCR-Schicht, unsichtbarer/weisser Text, Vektorgrafiken, Kommentare, Formularfelder, Links, Metadaten, überlagerte und ausgeblendete Ebenen, Alternativtexte, Strukturbaum, private Daten, Vorschaubild, Transparenzmaske, geteiltes Bild, frühere Revision. Prüft wie ein Angreifer (Kopieren, Suchen, pdftotext, Objekte/Datenströme, Bilder extrahieren, Revisionen, nicht referenzierte Objekte) und weist nach, dass ohne die schwarzen Flächen nichts mehr lesbar ist |
 | `review_test.py` | 36 | Regressionstests zur Sicherheitsüberprüfung von 1.9.0, je Befund: jede Fläche trotz eigener Textfelder (auch Seiten-Export), nicht prüfbare Inhalte fail-closed und getrennt im Bericht, eingebettete PDFs (Text, Metadaten, Kommentar, Lesezeichen, Passwort, beschädigt, zu gross, Entpack-Bombe), Reste in weiteren Objekten/Datenströmen und Entfernen, nur neu geschriebene Fassung im Hauptprozess, fail-closed Ressourcengrenzen, Schwärzung ohne Textverschiebung, Änderungserkennung |
-| `textredact_test.py` | 34 | «Text schwärzen»: Werkzeug und Taste J, ein Wort / mehrere Zeilen / gedrehte Seite genau markiert, leerer Bereich markiert nichts, enger Zeilenabstand (14/11/9 pt, drei Schriften) ohne Nachbartext, überlappende Zeichen abgelehnt, «Bereich schwärzen» unverändert, Anwenden und Speichern: Wörter entfernt, Nachbartext an gleicher Position, nichts in Objekten/Datenströmen/Rohdaten |
+| `textredact_test.py` | 42 | «Text schwärzen» (zeichengenau): Werkzeug und Taste J, ein Wort / Teil eines Wortes / einzelner Buchstabe / Ziffern über Leerzeichen / mehrzeilig mit Start und Ende mitten im Wort / gedrehte Seite genau markiert, Vorschau zeichengenau, leerer Bereich markiert nichts, enger Zeilenabstand (14/11/9 pt, drei Schriften) ohne Nachbartext, überlappende Zeichen abgelehnt, «Bereich schwärzen» unverändert, Anwenden und Speichern: Wörter entfernt, Nachbartext an gleicher Position, nichts in Objekten/Datenströmen/Rohdaten |
+| `deps_test.py` | 39 | Abhängigkeitssicherheit: feste Versionen, Hashes, nur PyPI, Python-Mindestversion, getestete = festgelegte Versionen; CVE-Prüfung (Versionsbereiche, Schweregrade, Ausnahmen, Release-Blockade, fail-closed ohne Netz); CVE-2026-112036: Signier-Funktionen gesperrt, PDF mit Signaturfeld und Sperre sicher verarbeitet; Qt-Lücken nicht erreichbar; ungewöhnlich grosse PDFs (3000 Seiten, 14'400-pt-Seite, 20'000 Objekte, Objekt-Grenze) |
 
 ### 4.5 Neue Version
 1. In `pdf_editor.py` die Version erhöhen (`APP_VERSION = "X.Y.Z"`).
-2. Tests laufen lassen, dann `build.bat`.
+2. Tests laufen lassen (`tests\run_all.py`), CVE-Prüfung (`cve_check.py --release`), dann `build.bat`.
 3. Das neue Setup ersetzt die installierte Version automatisch (gleicher Ordner, Einstellungen bleiben). Eine ältere Version über eine neuere zu installieren, wird abgefangen. Stille Installation: `/VERYSILENT /SUPPRESSMSGBOXES`.
 4. **Nie ändern:** `MyAppGuid` in `installer/setup.iss` und `APP_MUTEX` in `pdf_editor.py` – sonst funktionieren Updates nicht mehr.
+
+### 4.6 CVE-Prüfung (`cve_check.py`)
+Läuft bei jedem Build vor dem Bauen und lässt sich auch einzeln starten: `.venv\Scripts\python.exe cve_check.py [--release] [--offline]`.
+
+| Quelle | Was |
+|---|---|
+| `cve_review.json` | Geprüfte Liste bekannter Lücken der C-Bibliotheken im Programm (MuPDF in PyMuPDF, Qt in PySide6) mit Versionsbereich, Schweregrad, Erreichbarkeit, Quellen und begründeten Ausnahmen (Grund, Prüfer, Datum, Ablaufdatum – höchstens ein Jahr) |
+| pypi.org (nur beim Bauen, dieselbe Quelle wie pip) | Für jedes installierte Paket der Build-Umgebung (auch pip, setuptools, PyInstaller) die bekannten Lücken laut PyPI/OSV |
+
+| Fund | Normaler Build | Release-Build (`--release` bzw. `PDFEDITOR_RELEASE=1`) |
+|---|---|---|
+| kritisch / hoch / Schweregrad unbekannt, ohne gültige Ausnahme | Warnung | **Abbruch** |
+| mit gültiger, begründeter Ausnahme | im Bericht | im Bericht |
+| mittel / niedrig | im Bericht | im Bericht |
+| Abfrage bei pypi.org fehlgeschlagen oder `--cve-offline` | Warnung | **Abbruch** (fail-closed) |
+
+PyPI liefert keinen Schweregrad; solche Funde gelten als «unbekannt» und blockieren den Release, bis sie behoben oder begründet sind. Ergebnis: `output\cve-report.json` und Abschnitt «vulnerabilities» der SBOM.
+
+**Grenzen:** Die Liste der C-Bibliotheken (`cve_review.json`) wird von Hand gepflegt – Stand siehe Feld `reviewed`. Die in MuPDF enthaltenen Fremdbibliotheken (z. B. FreeType, HarfBuzz, OpenJPEG, Brotli), die Python-Laufzeit selbst und Inno Setup werden nicht automatisch geprüft. Bei jedem Abhängigkeits-Update und mindestens monatlich mit NVD, OSV und den Herstellerhinweisen abgleichen.

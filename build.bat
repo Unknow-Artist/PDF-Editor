@@ -25,6 +25,7 @@ if not exist "pdf_editor.py" goto :nozip
 if not exist "build.py" goto :nozip
 if not exist "requirements.txt" goto :nozip
 if not exist "requirements-build.txt" goto :nozip
+if not exist "requirements-pip.txt" goto :nozip
 if not exist "installer\setup.iss" goto :nozip
 
 rem --- Python suchen ---
@@ -39,7 +40,7 @@ if defined PY goto :pyfound
 echo   - "python" liefert kein Python
 goto :nopython
 :pyfound
-%PY% -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 15) else 1)" >nul 2>&1 || goto :badpython
+%PY% -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] <= (3, 15) else 1)" >nul 2>&1 || goto :badpython
 echo Python gefunden:
 %PY% --version
 echo.
@@ -58,6 +59,8 @@ set "VPY=.venv\Scripts\python.exe"
 echo.
 echo [2/3] Pakete werden installiert und geprueft (beim ersten Mal einige Minuten)...
 echo       Quelle: pypi.org - nur exakt festgelegte Versionen mit SHA-256-Pruefung
+echo       Zuerst pip selbst auf die festgelegte, gepruefte Version (requirements-pip.txt)
+"%VPY%" -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary=:all: --no-deps -r requirements-pip.txt || goto :error
 "%VPY%" -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary=:all: --no-deps -r requirements.txt -r requirements-build.txt || goto :error
 
 echo.
@@ -85,7 +88,7 @@ goto :eof
 :nopython
 echo [FEHLER] Python wurde nicht gefunden.
 echo.
-echo   1. Python 3.10 oder neuer installieren: https://www.python.org/downloads/
+echo   1. Python 3.11 oder neuer installieren: https://www.python.org/downloads/
 echo   2. Im Installer unten "Add python.exe to PATH" anhaken
 echo   3. build.bat erneut doppelklicken
 echo.
@@ -101,7 +104,7 @@ goto :eof
 :badpython
 echo [FEHLER] Diese Python-Version wird nicht unterstuetzt:
 %PY% --version
-echo Benoetigt wird Python 3.10 bis 3.15 (PyInstaller unterstuetzt noch keine neuere Version).
+echo Benoetigt wird Python 3.11 bis 3.15 (PyInstaller unterstuetzt noch keine neuere Version).
 echo Installation z. B.:  winget install -e --id Python.Python.3.15
 goto :eof
 

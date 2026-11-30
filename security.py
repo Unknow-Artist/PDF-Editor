@@ -63,6 +63,46 @@ def fmt_mb(n):
 
 
 # --------------------------------------------------------------------------
+# Digitale Signaturen der PDF-Engine sperren (CVE-2026-112036)
+# --------------------------------------------------------------------------
+# CVE-2026-112036 (Double Free in MuPDF 1.28.0–1.28.5, «Signature Locking») ist nur über die Signier-
+# Funktionen der PDF-Engine erreichbar (pdf_sign_signature… / pdf_signature_set_value -> enact_sig_locking).
+# Der PDF Editor signiert nicht digital (die «Unterschrift» ist ein Bild). Damit diese Funktionen auch
+# nicht versehentlich (z. B. durch künftigen Code) aufgerufen werden, werden sie beim Laden ersetzt.
+# Eine verfügbare PyMuPDF-Version mit der Korrektur gibt es derzeit nicht (siehe cve_review.json).
+_SIGNING_NAMES = ("pdf_sign_signature", "pdf_signature_set_value", "pdf_create_signature_widget",
+                  "pdf_clear_signature")
+SIGNING_BLOCK_MSG = "Digitale Signaturfunktionen der PDF-Engine sind im PDF Editor gesperrt (CVE-2026-112036)."
+
+
+def _signing_blocked(*_a, **_k):
+    raise SecurityError(SIGNING_BLOCK_MSG)
+
+
+def disable_signing_api():
+    """Ersetzt die Signier-Funktionen der PDF-Engine (auch als Methoden) durch eine Sperre.
+    Rückgabe: Anzahl gesperrter Funktionen."""
+    n = 0
+    mod = getattr(fz, "mupdf", None)
+    if mod is None:
+        return 0
+    targets = [mod] + [getattr(mod, k) for k in dir(mod) if k[:1].isupper() and isinstance(getattr(mod, k, None), type)]
+    for obj in targets:
+        for name in list(vars(obj)):
+            base = name[3:] if name.startswith("ll_") else name
+            if any(base.startswith(x) for x in _SIGNING_NAMES):
+                try:
+                    setattr(obj, name, _signing_blocked)
+                    n += 1
+                except (AttributeError, TypeError):
+                    pass
+    return n
+
+
+SIGNING_FUNCTIONS_BLOCKED = disable_signing_api()
+
+
+# --------------------------------------------------------------------------
 # Öffnen
 # --------------------------------------------------------------------------
 def read_pdf_bytes(path, max_bytes=None):
@@ -663,18 +703,46 @@ def redact_rects(page, rects, fill=(0, 0, 0)):
     return out
 
 
-# «Text schwärzen»: Flächen genau um ausgewählte Wörter. Die Wortrechtecke der PDF-Engine sind oft höher
-# als der Zeilenabstand; eine Fläche in dieser Höhe würde auch Zeichen der Nachbarzeilen entfernen.
-# Darum: kompakte Glyph-Höhen und je Variante ein Probedurchlauf an einer Kopie der Seite.
-_TEXT_REDACT_VARIANTS = ((0.0, 0.0), (0.15, 0.0), (0.3, 0.3), (0.42, 0.5))   # (Einzug oben/unten in %, links/rechts pt)
+# «Text schwärzen» (ab 1.9.3 auf Buchstabenebene): Flächen genau um die ausgewählten ZEICHEN – auch Teile
+# eines Wortes. Die Zeichenrechtecke der PDF-Engine sind oft höher als der Zeilenabstand; eine Fläche in
+# dieser Höhe würde auch Zeichen der Nachbarzeilen entfernen. Darum: kompakte Glyph-Höhen und je Variante
+# ein Probedurchlauf an einer Kopie der Seite. Erst wenn GENAU die ausgewählten Zeichen verschwinden, wird
+# die Fläche übernommen.
+_TEXT_REDACT_SHRINK_Y = (0.0, 0.15, 0.3, 0.42)      # Einzug oben/unten (Anteil der Zeichenhöhe)
+_TEXT_REDACT_SHRINK_X = (0.0, 0.2, 0.35)            # Einzug links/rechts (Anteil der Breite des Randzeichens)
+_CHAR_FLAGS = fz.TEXT_PRESERVE_WHITESPACE | fz.TEXT_MEDIABOX_CLIP
 
 
-def _word_key(w):
-    return (w[4], round(w[0], 1), round(w[1], 1))
+def page_chars(page, small=False):
+    """
+    Alle Zeichen einer Seite in Lesereihenfolge: [(schlüssel, zeichen, rect, ursprung)].
+    schlüssel = (block, zeile, span, zeichen) – gleich für normale und kompakte Glyph-Höhen.
+    small=True: kompakte Glyph-Höhen (für die Schwärzungsflächen).
+    """
+    if small:
+        fz.TOOLS.set_small_glyph_heights(True)
+    try:
+        d = page.get_text("rawdict", flags=_CHAR_FLAGS)
+    finally:
+        if small:
+            fz.TOOLS.set_small_glyph_heights(False)
+    out = []
+    for bi, b in enumerate(d.get("blocks", [])):
+        for li, ln in enumerate(b.get("lines", [])):
+            for si, sp in enumerate(ln.get("spans", [])):
+                for ci, ch in enumerate(sp.get("chars", [])):
+                    out.append(((bi, li, si, ci), ch["c"], fz.Rect(ch["bbox"]), fz.Point(ch["origin"])))
+    return out
+
+
+def _char_key(c):
+    """Zeichen + Position der Grundlinie (unabhängig von der Glyph-Höhe)."""
+    return (c[1], round(c[3].x, 1), round(c[3].y, 1))
 
 
 def _dry_run_removed(page, rects):
-    """Schwärzt eine Kopie der Seite (nur Text) und gibt die entfernten Wörter zurück (Counter)."""
+    """Schwärzt eine Kopie der Seite (nur Text) und gibt die entfernten Zeichen zurück (Counter von
+    (zeichen, x, y)). Leerzeichen zählen nicht."""
     from collections import Counter
     doc = page.parent
     tmp = fz.open()
@@ -684,12 +752,12 @@ def _dry_run_removed(page, rects):
         for a in list(tp.annots(types=[fz.PDF_ANNOT_REDACT])):    # vorhandene Markierungen nicht mit anwenden
             tp.delete_annot(a)
         tp = tmp[0]
-        before = Counter(_word_key(w) for w in tp.get_text("words"))
+        before = Counter(_char_key(c) for c in page_chars(tp) if c[1].strip())
         for r in rects:
             tp.add_redact_annot(r)
         tp.apply_redactions(images=fz.PDF_REDACT_IMAGE_NONE, graphics=fz.PDF_REDACT_LINE_ART_NONE,
                             text=fz.PDF_REDACT_TEXT_REMOVE)
-        after = Counter(_word_key(w) for w in tmp[0].get_text("words"))
+        after = Counter(_char_key(c) for c in page_chars(tmp[0]) if c[1].strip())
         return before - after
     finally:
         tmp.close()
@@ -697,45 +765,53 @@ def _dry_run_removed(page, rects):
 
 def text_redaction_rects(page, keys):
     """
-    Flächen für «Text schwärzen»: je Textzeile ein Rechteck um genau die ausgewählten Wörter
-    (keys = {(block, zeile, wort)} aus page.get_text("words")). Vor der Rückgabe wird an einer Kopie der
-    Seite geprüft, dass das Schwärzen GENAU diese Wörter entfernt – nicht mehr und nicht weniger.
-    Gelingt das mit keiner Variante (z. B. sehr enger Zeilenabstand), SecurityError.
+    Flächen für «Text schwärzen»: je Textzeile ein Rechteck um genau die ausgewählten Zeichen
+    (keys = {(block, zeile, span, zeichen)} aus page_chars). Leerzeichen werden nicht geschwärzt.
+    Vor der Rückgabe wird an einer Kopie der Seite geprüft, dass das Schwärzen GENAU diese Zeichen
+    entfernt – nicht mehr und nicht weniger. Gelingt das mit keiner Variante (z. B. sehr enger
+    Zeilenabstand, überlappende Zeichen), SecurityError.
     """
     from collections import Counter
     keys = set(keys)
     if not keys:
         return []
-    big = page.get_text("words")
-    fz.TOOLS.set_small_glyph_heights(True)
-    try:
-        small = page.get_text("words")
-    finally:
-        fz.TOOLS.set_small_glyph_heights(False)
-    sel_big = [w for w in big if (w[5], w[6], w[7]) in keys]
-    sel_small = [w for w in small if (w[5], w[6], w[7]) in keys]
-    if not sel_big or len(sel_small) != len(sel_big) or \
-            [w[4] for w in sel_small] != [w[4] for w in sel_big]:
+    big = page_chars(page)
+    small = page_chars(page, small=True)
+    if [(c[0], c[1]) for c in big] != [(c[0], c[1]) for c in small]:
         raise SecurityError("Die Textauswahl konnte nicht eindeutig bestimmt werden.")
-    expected = Counter(_word_key(w) for w in sel_big)
-    lines = {}
-    for w in sel_small:
-        k = (w[5], w[6])
-        r = fz.Rect(w[:4])
-        lines[k] = lines[k] | r if k in lines else r
+    sel = [c for c in small if c[0] in keys and c[1].strip()]
+    if not sel:
+        return []
+    expected = Counter(_char_key(c) for c in sel)
+    # zusammenhängende Teile je Zeile (eine Zeile kann bei Lücken mehrere Flächen ergeben)
+    order = {c[0]: i for i, c in enumerate(small)}
+    groups, cur = [], []
+    for c in sel:
+        if cur and (c[0][:2] != cur[-1][0][:2] or any(
+                small[k][1].strip() and small[k][0] not in keys for k in range(order[cur[-1][0]] + 1, order[c[0]]))):
+            groups.append(cur)
+            cur = []
+        cur.append(c)
+    groups.append(cur)
     page_rect = page.rect * page.derotation_matrix if page.rotation else page.rect
     page_rect = fz.Rect(page_rect).normalize()
-    for fy, dx in _TEXT_REDACT_VARIANTS:
-        rects = []
-        for r in lines.values():
-            h = r.height * fy
-            n = fz.Rect(r.x0 + dx, r.y0 + h, r.x1 - dx, r.y1 - h) & page_rect
-            if n.width >= 1 and n.height >= 1:
-                rects.append(n)
-        if len(rects) != len(lines):
-            continue
-        if _dry_run_removed(page, rects) == expected:
-            return rects
+    for fy in _TEXT_REDACT_SHRINK_Y:
+        for fx in _TEXT_REDACT_SHRINK_X:
+            rects = []
+            for g in groups:
+                r = fz.Rect(g[0][2])
+                for c in g[1:]:
+                    r |= c[2]
+                h = r.height * fy
+                left = abs(g[0][2].width) * fx
+                right = abs(g[-1][2].width) * fx
+                n = fz.Rect(r.x0 + left, r.y0 + h, r.x1 - right, r.y1 - h) & page_rect
+                if n.width >= 0.5 and n.height >= 1:
+                    rects.append(n)
+            if len(rects) != len(groups):
+                continue
+            if _dry_run_removed(page, rects) == expected:
+                return rects
     raise SecurityError("Diese Textstelle lässt sich nicht genau schwärzen, ohne benachbarten Text mit zu "
                         "entfernen (z. B. sehr enger Zeilenabstand oder überlappende Zeichen). Bitte «Bereich "
                         "schwärzen» verwenden.")
@@ -2000,6 +2076,11 @@ def probe_main():
         if len(data) > MAX_FILE_BYTES:
             raise SecurityError("Die Datei ist zu gross.")
         mode = head.get("mode", "open")
+        if mode == "optimize":
+            res, out = _probe_optimize(data, head)
+            res["limited"], res["limits"] = True, limits
+            _probe_write({"ok": True, "info": res}, out)
+            return 0
         if mode == "attachments":
             res = _probe_attachments(data)
             res["limited"], res["limits"] = True, limits
@@ -2021,6 +2102,39 @@ def probe_main():
                       "error": "Die PDF ist beschädigt und kann nicht sicher angezeigt werden (%s)."
                                % type(ex).__name__})
         return 2
+
+
+_OPT_IMAGE_KEYS = ("dpi_threshold", "dpi_target", "quality")
+
+
+def _probe_optimize(data, head):
+    """
+    Läuft im Prüfprozess (ab 1.9.3): Schriften reduzieren (subset_fonts) und optional Bilder neu komprimieren
+    (rewrite_images). Beides verarbeitet eingebettete Schriften und Bilder aus fremden PDFs mit der PDF-Engine
+    (u. a. MuPDFs CFF-Subsetter, betroffen von CVE-2026-7233) – darum nur hier, unter Speicher-/Zeitgrenze
+    und ohne Netzwerk. Rückgabe (info, pdf_bytes). Fehler einzelner Schritte werden gemeldet, nicht verschluckt.
+    """
+    fz.TOOLS.mupdf_display_errors(False)
+    fz.TOOLS.mupdf_display_warnings(False)
+    doc = open_pdf_bytes(data)
+    if doc.needs_pass:
+        raise SecurityError("Die Daten sind verschlüsselt (interner Fehler).")
+    check_limits(doc)
+    notes = []
+    img = head.get("images")
+    if isinstance(img, dict):
+        kw = {k: int(img[k]) for k in _OPT_IMAGE_KEYS if isinstance(img.get(k), (int, float))}
+        try:
+            doc.rewrite_images(**kw)
+        except Exception as ex:
+            notes.append("images:%s" % type(ex).__name__)
+    if head.get("subset"):
+        try:
+            doc.subset_fonts()
+        except Exception as ex:
+            notes.append("fonts:%s" % type(ex).__name__)
+    out = doc.tobytes()
+    return {"pages": doc.page_count, "notes": notes}, out
 
 
 def probe_command():
@@ -2076,6 +2190,20 @@ def probe_pdf(data, timeout=PROBE_TIMEOUT_S):
     """Prüft PDF-Daten im Prüfprozess (ohne Neuschreiben). Gibt die Prüfinfos zurück oder wirft SecurityError."""
     info, _payload = _run_probe(data, {"mode": "open", "rewrite": False}, timeout)
     return info
+
+
+def probe_optimize(data, subset=True, images=None, timeout=PROBE_TIMEOUT_S):
+    """
+    Schriften reduzieren / Bilder komprimieren im Prüfprozess (ab 1.9.3). Rückgabe (pdf_bytes, notes).
+    Seitenzahl wird kontrolliert; jeder Fehler -> SecurityError (der Aufrufer behält dann das Original).
+    """
+    head = {"mode": "optimize", "subset": bool(subset)}
+    if images:
+        head["images"] = {k: images[k] for k in _OPT_IMAGE_KEYS if k in images}
+    info, payload = _run_probe(data, head, timeout)
+    if not payload or b"%PDF-" not in payload[:1024]:
+        raise SecurityError("Der Prüfprozess hat kein gültiges Ergebnis geliefert.")
+    return payload, list(info.get("notes") or [])
 
 
 def probe_attachments(data, timeout=PROBE_TIMEOUT_S):

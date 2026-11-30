@@ -14,6 +14,9 @@ Sicherheit:
   Rückfrage – Inno Setup über winget (winget prüft den SHA-256 des Installers).
 - Qt-Netzwerkmodul und TLS-Plugins werden nicht ins Programm aufgenommen.
 - Zu jedem Setup entsteht eine Prüfsumme (.sha256).
+- Vor dem Bauen: CVE-Prüfung (cve_check.py, cve_review.json + pypi.org/OSV). Release: kritische/hohe/unbekannte
+  Lücken ohne begründete, gültige Ausnahme oder fehlgeschlagene Online-Prüfung brechen ab
+  (--cve-offline: ohne Abfrage; im Release nicht erlaubt). Bericht: output\\cve-report.json, auch in der SBOM.
 - Nach dem Bauen wird geprüft: keine Qt-Netzwerk-/TLS-Bestandteile, keine privaten Schlüssel/Zertifikate
   im Programm, Prüfprozess (--pdf-probe) des fertigen Programms funktioniert (sonst Abbruch).
 - Netzwerk beim Bauen: nur pip (pypi.org), optional winget (Inno Setup) und optional der Zeitstempeldienst
@@ -103,12 +106,17 @@ def build_app(version):
         sign_file(exe)
         if sign_cmd():
             verify_signature(exe)
-    write_sbom(DIST / NAME, version)
+    inventory = binary_inventory(DIST / NAME)
+    write_sbom(DIST / NAME, version, inventory=inventory, cve_report=CVE_REPORT)
     print("OK:", exe)
 
 
 FORBIDDEN_BUNDLE = ("qt6network", "qtnetwork.", "qopensslbackend", "qschannelbackend", "qcertonlybackend",
-                    "qtwebengine", "qt6webengine")
+                    "qtwebengine", "qt6webengine",
+                    # Qt-Module mit bekannten offenen Lücken in Qt 6.12.0, die das Programm nicht braucht (cve_review.json)
+                    "qt6httpserver", "qt6websockets", "qt63d", "qt6core5compat", "qt6coap", "qt6qml", "qt6quick",
+                    # OpenSSL darf nicht im Programm sein (kein Netzwerk/TLS)
+                    "libssl", "libcrypto")
 SECRET_SUFFIXES = (".pfx", ".p12", ".pem", ".key", ".snk", ".jks")
 
 
@@ -161,6 +169,9 @@ def verify_bundle(appdir):
     if st.get("network_failures") or st.get("forbidden_loaded"):
         sys.exit("[FEHLER] Sicherheits-Selbsttest fehlgeschlagen: Netzwerksperre %s, geladene Module %s"
                  % (st.get("network_failures") or "ok", st.get("forbidden_loaded") or "keine"))
+    if st.get("signing_blocked") is not True:
+        sys.exit("[FEHLER] Signier-Funktionen der PDF-Engine im fertigen Programm nicht gesperrt (CVE-2026-112036).")
+    print("Signier-Funktionen gesperrt (CVE-2026-112036); MuPDF %s, Qt %s im Programm." % (st.get("mupdf"), st.get("qt")))
     hard = [m for m in st.get("importable") or [] if m in ("PySide6.QtNetwork", "http.client", "urllib.request",
                                                           "ftplib", "smtplib")]
     if hard:
@@ -226,7 +237,91 @@ def verify_signature(path):
     print("Signatur geprüft:", path)
 
 
-def write_sbom(appdir, version):
+QT_LIB = re.compile(r"^(lib)?qt6core(\.so\.6|\.dll)$", re.I)
+PY_LIB = re.compile(r"^(lib)?python3\.?\d+(\.dll|\.so(\.[\d.]+)?)$", re.I)
+
+
+def _pe_version(path):
+    """Dateiversion einer Windows-DLL/EXE (über pefile, nur Windows-Build)."""
+    try:
+        import pefile
+        pe = pefile.PE(str(path), fast_load=True)
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+        fi = pe.VS_FIXEDFILEINFO[0] if getattr(pe, "VS_FIXEDFILEINFO", None) else None
+        pe.close()
+        if fi is None:
+            return None
+        return "%d.%d.%d.%d" % (fi.FileVersionMS >> 16, fi.FileVersionMS & 0xFFFF,
+                                fi.FileVersionLS >> 16, fi.FileVersionLS & 0xFFFF)
+    except Exception:
+        return None
+
+
+def binary_inventory(appdir):
+    """
+    Alle Bibliotheken (DLL/so/pyd) im Programm mit SHA-256 und – unter Windows – Dateiversion.
+    Prüft, dass die Qt- und Python-Bibliotheken genau die Versionen der Build-Umgebung haben (keine
+    veralteten Kopien aus anderen Quellen). Abbruch bei Abweichung.
+    """
+    import platform
+    step("Bibliotheken im Programm prüfen (Versionen)")
+    try:
+        from PySide6 import QtCore
+        qt = QtCore.qVersion()
+    except Exception:
+        qt = None
+    py = platform.python_version()
+    inv, bad = [], []
+    for f in sorted(appdir.rglob("*")):
+        n = f.name.lower()
+        if not f.is_file() or not (n.endswith((".dll", ".pyd", ".exe")) or ".so" in n):
+            continue
+        item = {"file": str(f.relative_to(appdir)).replace("\\", "/"),
+                "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+        if sys.platform == "win32":
+            item["file_version"] = _pe_version(f)
+        inv.append(item)
+        ver = item.get("file_version")
+        if QT_LIB.match(n) and qt and ver and not ver.startswith(qt + "."):
+            bad.append("%s hat Version %s statt Qt %s" % (item["file"], ver, qt))
+        if PY_LIB.match(n) and ver and not ver.startswith(py + ".") and not ver.startswith(py.rsplit(".", 1)[0]):
+            bad.append("%s hat Version %s statt Python %s" % (item["file"], ver, py))
+    if bad:
+        sys.exit("[FEHLER] Unerwartete Bibliotheksversionen im Programm:\n  " + "\n  ".join(bad))
+    print("%d Bibliotheken erfasst (Qt %s, Python %s)." % (len(inv), qt, py))
+    return inv
+
+
+def run_cve_check():
+    """CVE-Prüfung vor dem Bauen (cve_check.py). Release: blockiert bei kritischen/hohen/unbekannten Lücken
+    ohne gültige Ausnahme und ohne erfolgreiche Online-Prüfung."""
+    import json
+    import cve_check
+    step("CVE-Prüfung der Abhängigkeiten")
+    offline = "--cve-offline" in sys.argv
+    if offline:
+        print("Hinweis: --cve-offline – keine Abfrage bei pypi.org.")
+    try:
+        rep = cve_check.run(release=RELEASE, online=not offline)
+    except cve_check.CveCheckError as ex:
+        sys.exit("[FEHLER] CVE-Prüfung nicht möglich: %s" % ex)
+    print(cve_check.format_report(rep))
+    OUTPUT.mkdir(exist_ok=True)
+    (OUTPUT / "cve-report.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False, default=str),
+                                           encoding="utf-8")
+    if rep["blocked"]:
+        sys.exit("[ABBRUCH] Release blockiert: offene kritische/hohe/unbekannte Sicherheitslücken ohne gültige "
+                 "Ausnahme oder Online-Prüfung fehlgeschlagen (Details oben, output\\cve-report.json, "
+                 "Ausnahmen in cve_review.json).")
+    if any(f["blocking"] for f in rep["findings"]) or rep["problems"]:
+        print("WARNUNG: Für einen Release-Build müssten diese Punkte erst behoben oder begründet werden.")
+    return rep
+
+
+CVE_REPORT = None
+
+
+def write_sbom(appdir, version, inventory=None, cve_report=None):
     """
     Stückliste (SBOM, CycloneDX-JSON) des fertigen Programms: Python-Pakete (Version, Lizenz, Hash aus
     requirements*.txt), PDF-Engine und Qt-Version sowie JEDE Programmdatei im Bundle mit SHA-256.
@@ -238,7 +333,7 @@ def write_sbom(appdir, version):
     import uuid
     from importlib import metadata
     hashes = {}
-    for req in ("requirements.txt", "requirements-build.txt"):
+    for req in ("requirements.txt", "requirements-build.txt", "requirements-pip.txt"):
         cur = None
         for line in (ROOT / req).read_text(encoding="utf-8").splitlines():
             m = re.match(r"^([A-Za-z0-9_.\-]+)==([^\s\\]+)", line.strip())
@@ -298,9 +393,27 @@ def write_sbom(appdir, version):
         if f.is_file():
             comps.append({"type": "file", "name": str(f.relative_to(appdir)).replace("\\", "/"),
                           "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(f.read_bytes()).hexdigest()}]})
+    if inventory:
+        versions = {i["file"]: i.get("file_version") for i in inventory}
+        for c in comps:
+            if c.get("type") == "file" and versions.get(c["name"]):
+                c["version"] = versions[c["name"]]
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "serialNumber": "urn:uuid:%s" % uuid.uuid4(),
            "version": 1, "metadata": {"component": {"type": "application", "name": "PDF Editor", "version": version}},
            "components": comps}
+    if cve_report:
+        bom["vulnerabilities"] = [
+            {"id": f["id"], "source": {"name": "cve_review.json / pypi.org (OSV)"},
+             "ratings": [{"severity": f["severity"] if f["severity"] != "unknown" else "unknown"}],
+             "affects": [{"ref": "%s@%s" % (f["component"], f["version"])}],
+             "analysis": {"state": "exploitable" if f["status"] == "offen" and f.get("reachable") is not False
+                          else "not_affected" if f.get("reachable") is False else "in_triage",
+                          "detail": f.get("note", "")[:500],
+                          **({"justification": "code_not_reachable"} if f.get("reachable") is False else {})}}
+            for f in cve_report["findings"]]
+        bom["metadata"]["properties"] = [{"name": "cve-check:date", "value": cve_report["date"]},
+                                         {"name": "cve-check:online", "value": str(cve_report["online"])},
+                                         {"name": "cve-check:db-reviewed", "value": str(cve_report.get("db_reviewed"))}]
     OUTPUT.mkdir(exist_ok=True)
     out = OUTPUT / ("PDF-Editor-%s-sbom.cdx.json" % version)
     out.write_text(json.dumps(bom, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -405,8 +518,10 @@ def update_docs():
 
 
 def main():
+    global CVE_REPORT
     version = read_version()
     update_docs()
+    CVE_REPORT = run_cve_check()
     build_app(version)
     if "--no-installer" not in sys.argv:
         setup = build_installer(version)
