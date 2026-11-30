@@ -1,6 +1,6 @@
 # PDF Editor – Dokumentation
 
-> **Version 1.9.1** · Stand 30.11.2026
+> **Version 1.9.2** · Stand 30.11.2026
 > Bedienung und Installation: siehe [README.md](README.md). Diese Dokumentation beschreibt die technischen Details der aktuellen Version: wo das Programm Daten ablegt, wie es Sicherheit und Datenschutz umsetzt und wie man es selbst baut.
 
 ## Inhalt
@@ -38,7 +38,7 @@
 | `requirements.txt`, `requirements-build.txt` | Python-Pakete mit festen Versionen und SHA-256-Hashes |
 | `tests/` | Automatische Tests (`run_all.py` startet alle) |
 | `docs/screenshots/` | Bilder für das README |
-| `docs/AENDERUNGEN_1.9.1.md` | Was sich in dieser Version geändert hat (inkl. Prüfbericht und Testergebnissen) |
+| `docs/AENDERUNGEN_1.9.2.md` | Was sich in dieser Version geändert hat (inkl. Prüfbericht und Testergebnissen) |
 
 ---
 
@@ -203,9 +203,24 @@ Der PDF Editor schwärzt **nicht** durch Überdecken. Der Inhalt wird aus der Da
 
 | Schritt | Was passiert | Inhalt im Dokument |
 |---|---|---|
-| 1. **Markieren** (Werkzeug `Q`, oder *Alle Suchtreffer schwärzen*) | Die Fläche wird als Schwärzungs-Markierung (PDF-Anmerkung «Redact») angelegt und dunkel schraffiert mit rotem Rahmen angezeigt. Über der Seite erscheint eine rote Hinweisleiste «noch NICHT geschwärzt». Strg+Z, Radierer oder Rechtsklick entfernen eine Markierung. | **unverändert vorhanden** |
+| 1. **Markieren** (Werkzeug **Text schwärzen** `J` oder **Bereich schwärzen** `Q`, oder *Alle Suchtreffer schwärzen*) | Die Fläche wird als Schwärzungs-Markierung (PDF-Anmerkung «Redact») angelegt und dunkel schraffiert mit rotem Rahmen angezeigt. Über der Seite erscheint eine rote Hinweisleiste «noch NICHT geschwärzt». Strg+Z, Radierer oder Rechtsklick entfernen eine Markierung. | **unverändert vorhanden** |
 | 2. **Anwenden** («Jetzt endgültig schwärzen…», `Strg+Shift+Q`, Rechtsklick) | Nach einer ausdrücklichen Bestätigung wird pro Seite geschwärzt und geprüft. Am Ende kommt eine Sicherheitsmeldung, was entfernt wurde. | **entfernt** (bis zum Speichern mit Strg+Z umkehrbar) |
 | 3. **Speichern** | Vorschlag: als **neue Datei** `…_geschwaerzt.pdf`; das Original wird nur nach ausdrücklicher Wahl überschrieben. Die Datei wird vollständig neu geschrieben und vor dem Ersetzen geprüft. | **endgültig** |
+
+**Zwei Werkzeuge zum Markieren (ab 1.9.2):**
+
+| Werkzeug | Bedienung | Geeignet für |
+|---|---|---|
+| **Text schwärzen** (`J`, Standard im Knopf ⬛) | Wie beim Markieren über den Text ziehen (auch mehrzeilig). Je ausgewählter Zeile entsteht eine Fläche genau um die ausgewählten Wörter. | Wörter, Namen, Nummern, Textstellen |
+| **Bereich schwärzen** (`Q`, im Dropdown des Knopfs) | Rechteck aufziehen. | Bilder, Unterschriften, Grafiken, Scans, ganze Abschnitte |
+
+**So bestimmt «Text schwärzen» die Flächen** (`security.text_redaction_rects`):
+- Die Wortrechtecke der PDF-Engine sind oft höher als der Zeilenabstand. Darum werden kompakte Glyph-Höhen verwendet.
+- Vor dem Markieren wird an einer **Kopie der Seite** probeweise geschwärzt. Die Fläche wird nur übernommen, wenn dabei **genau** die ausgewählten Wörter entfernt werden: keine Nachbarwörter, nichts aus der Zeile darüber oder darunter. Dafür werden bis zu vier Varianten der Flächengrösse probiert.
+- Gelingt keine Variante (z. B. sehr enger Zeilenabstand, überlappende Zeichen), wird **nichts** markiert, und ein Hinweis empfiehlt «Bereich schwärzen».
+- Ziehen im leeren Bereich markiert nichts (anders als beim Markieren werden keine nahegelegenen Wörter gewählt).
+- Danach gilt derselbe Ablauf wie beim Bereich: Vorschau, ausdrücklich anwenden, Prüfung, Speichern mit Prüfung der Datei.
+- Text in Bildern und Scans erkennt «Text schwärzen» nicht – dafür «Bereich schwärzen» verwenden.
 
 Andere Aktionen (Text bearbeiten, Bereinigen) wenden Markierungen nie still mit an. Speichern mit offenen Markierungen fragt nach: «jetzt schwärzen», «nur Markierungen speichern (Inhalt lesbar)» oder «Abbrechen» (Vorgabe).
 
@@ -363,7 +378,7 @@ Programm, Setup und Deinstallationsprogramm werden signiert; Programm und Setup 
 ```powershell
 .venv\Scripts\python.exe tests\run_all.py
 ```
-Erwartet: **«ERGEBNIS: alle Tests bestanden»** (340 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
+Erwartet: **«ERGEBNIS: alle Tests bestanden»** (374 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
 
 | Datei | Prüfungen | Inhalt |
 |---|--:|---|
@@ -375,6 +390,7 @@ Erwartet: **«ERGEBNIS: alle Tests bestanden»** (340 Prüfungen). Die Tests lau
 | `objects_test.py` | 55 | Auswählen/Verschieben, Zwischenablage, Leuchtstift, Anordnen, Fenster-Fragen |
 | `redaction_test.py` | 65 | Schwärzung mit gezielten Test-PDFs: normaler Text, Text in Bildern, OCR-Schicht, unsichtbarer/weisser Text, Vektorgrafiken, Kommentare, Formularfelder, Links, Metadaten, überlagerte und ausgeblendete Ebenen, Alternativtexte, Strukturbaum, private Daten, Vorschaubild, Transparenzmaske, geteiltes Bild, frühere Revision. Prüft wie ein Angreifer (Kopieren, Suchen, pdftotext, Objekte/Datenströme, Bilder extrahieren, Revisionen, nicht referenzierte Objekte) und weist nach, dass ohne die schwarzen Flächen nichts mehr lesbar ist |
 | `review_test.py` | 36 | Regressionstests zur Sicherheitsüberprüfung von 1.9.0, je Befund: jede Fläche trotz eigener Textfelder (auch Seiten-Export), nicht prüfbare Inhalte fail-closed und getrennt im Bericht, eingebettete PDFs (Text, Metadaten, Kommentar, Lesezeichen, Passwort, beschädigt, zu gross, Entpack-Bombe), Reste in weiteren Objekten/Datenströmen und Entfernen, nur neu geschriebene Fassung im Hauptprozess, fail-closed Ressourcengrenzen, Schwärzung ohne Textverschiebung, Änderungserkennung |
+| `textredact_test.py` | 34 | «Text schwärzen»: Werkzeug und Taste J, ein Wort / mehrere Zeilen / gedrehte Seite genau markiert, leerer Bereich markiert nichts, enger Zeilenabstand (14/11/9 pt, drei Schriften) ohne Nachbartext, überlappende Zeichen abgelehnt, «Bereich schwärzen» unverändert, Anwenden und Speichern: Wörter entfernt, Nachbartext an gleicher Position, nichts in Objekten/Datenströmen/Rohdaten |
 
 ### 4.5 Neue Version
 1. In `pdf_editor.py` die Version erhöhen (`APP_VERSION = "X.Y.Z"`).

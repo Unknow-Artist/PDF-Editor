@@ -663,6 +663,84 @@ def redact_rects(page, rects, fill=(0, 0, 0)):
     return out
 
 
+# «Text schwärzen»: Flächen genau um ausgewählte Wörter. Die Wortrechtecke der PDF-Engine sind oft höher
+# als der Zeilenabstand; eine Fläche in dieser Höhe würde auch Zeichen der Nachbarzeilen entfernen.
+# Darum: kompakte Glyph-Höhen und je Variante ein Probedurchlauf an einer Kopie der Seite.
+_TEXT_REDACT_VARIANTS = ((0.0, 0.0), (0.15, 0.0), (0.3, 0.3), (0.42, 0.5))   # (Einzug oben/unten in %, links/rechts pt)
+
+
+def _word_key(w):
+    return (w[4], round(w[0], 1), round(w[1], 1))
+
+
+def _dry_run_removed(page, rects):
+    """Schwärzt eine Kopie der Seite (nur Text) und gibt die entfernten Wörter zurück (Counter)."""
+    from collections import Counter
+    doc = page.parent
+    tmp = fz.open()
+    try:
+        tmp.insert_pdf(doc, from_page=page.number, to_page=page.number)
+        tp = tmp[0]
+        for a in list(tp.annots(types=[fz.PDF_ANNOT_REDACT])):    # vorhandene Markierungen nicht mit anwenden
+            tp.delete_annot(a)
+        tp = tmp[0]
+        before = Counter(_word_key(w) for w in tp.get_text("words"))
+        for r in rects:
+            tp.add_redact_annot(r)
+        tp.apply_redactions(images=fz.PDF_REDACT_IMAGE_NONE, graphics=fz.PDF_REDACT_LINE_ART_NONE,
+                            text=fz.PDF_REDACT_TEXT_REMOVE)
+        after = Counter(_word_key(w) for w in tmp[0].get_text("words"))
+        return before - after
+    finally:
+        tmp.close()
+
+
+def text_redaction_rects(page, keys):
+    """
+    Flächen für «Text schwärzen»: je Textzeile ein Rechteck um genau die ausgewählten Wörter
+    (keys = {(block, zeile, wort)} aus page.get_text("words")). Vor der Rückgabe wird an einer Kopie der
+    Seite geprüft, dass das Schwärzen GENAU diese Wörter entfernt – nicht mehr und nicht weniger.
+    Gelingt das mit keiner Variante (z. B. sehr enger Zeilenabstand), SecurityError.
+    """
+    from collections import Counter
+    keys = set(keys)
+    if not keys:
+        return []
+    big = page.get_text("words")
+    fz.TOOLS.set_small_glyph_heights(True)
+    try:
+        small = page.get_text("words")
+    finally:
+        fz.TOOLS.set_small_glyph_heights(False)
+    sel_big = [w for w in big if (w[5], w[6], w[7]) in keys]
+    sel_small = [w for w in small if (w[5], w[6], w[7]) in keys]
+    if not sel_big or len(sel_small) != len(sel_big) or \
+            [w[4] for w in sel_small] != [w[4] for w in sel_big]:
+        raise SecurityError("Die Textauswahl konnte nicht eindeutig bestimmt werden.")
+    expected = Counter(_word_key(w) for w in sel_big)
+    lines = {}
+    for w in sel_small:
+        k = (w[5], w[6])
+        r = fz.Rect(w[:4])
+        lines[k] = lines[k] | r if k in lines else r
+    page_rect = page.rect * page.derotation_matrix if page.rotation else page.rect
+    page_rect = fz.Rect(page_rect).normalize()
+    for fy, dx in _TEXT_REDACT_VARIANTS:
+        rects = []
+        for r in lines.values():
+            h = r.height * fy
+            n = fz.Rect(r.x0 + dx, r.y0 + h, r.x1 - dx, r.y1 - h) & page_rect
+            if n.width >= 1 and n.height >= 1:
+                rects.append(n)
+        if len(rects) != len(lines):
+            continue
+        if _dry_run_removed(page, rects) == expected:
+            return rects
+    raise SecurityError("Diese Textstelle lässt sich nicht genau schwärzen, ohne benachbarten Text mit zu "
+                        "entfernen (z. B. sehr enger Zeilenabstand oder überlappende Zeichen). Bitte «Bereich "
+                        "schwärzen» verwenden.")
+
+
 def _words_inside(page, rect):
     """Wörter, deren Mittelpunkt in rect liegt."""
     rect = fz.Rect(rect)
