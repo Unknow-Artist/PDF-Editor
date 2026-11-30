@@ -6,7 +6,7 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 
 | | |
 |---|---|
-| **Version** | 1.9.1 |
+| **Version** | 1.9.2 |
 | **Plattform** | Windows 10 / 11, 64 Bit |
 | **Oberfläche** | Deutsch, helles und dunkles Design |
 
@@ -35,8 +35,8 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 **Echtheit des Setups prüfen** (empfohlen, PowerShell im Download-Ordner):
 
 ```powershell
-(Get-FileHash .\PDF-Editor-Setup-1.9.1.exe -Algorithm SHA256).Hash
-Get-Content .\PDF-Editor-Setup-1.9.1.exe.sha256
+(Get-FileHash .\PDF-Editor-Setup-1.9.2.exe -Algorithm SHA256).Hash
+Get-Content .\PDF-Editor-Setup-1.9.2.exe.sha256
 ```
 
 Beide Werte müssen übereinstimmen. Ist das Setup signiert, zusätzlich: Rechtsklick → *Eigenschaften → Digitale Signaturen*.
@@ -48,7 +48,7 @@ Ist noch kein Setup vorhanden, lässt es sich aus diesem Ordner erstellen:
 1. **Python 3.10 – 3.15** installieren: `winget install -e --id Python.Python.3.15` (nicht die Microsoft-Store-Version).
 2. Den Ordner herunterladen (auf GitHub: **Code → Download ZIP**) und entpacken (Rechtsklick → *Alle extrahieren…*).
 3. Im entpackten Ordner **`build.bat` doppelklicken**. Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
-4. Nach 2–4 Minuten öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-1.9.1.exe`, der Prüfsumme `.sha256` und der Stückliste `-sbom.cdx.json`. Dieses Setup wie oben ausführen.
+4. Nach 2–4 Minuten öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-1.9.2.exe`, der Prüfsumme `.sha256` und der Stückliste `-sbom.cdx.json`. Dieses Setup wie oben ausführen.
 
 ---
 
@@ -87,7 +87,8 @@ Auswählbar in der Werkzeugleiste, im Menü *Werkzeuge* oder mit einer **einzeln
 | `B` | 🖼 Bild | Bild wählen, dann klicken oder Rechteck aufziehen (oder `Strg+V` aus der Zwischenablage) |
 | `S` | ✍ Unterschrift | Mit Maus/Stift/Touch unterschreiben oder Bild laden; auf Wunsch verschlüsselt gespeichert |
 | `G` | 🔖 Stempel | GENEHMIGT, GEPRÜFT, ERLEDIGT, BEZAHLT, ABGELEHNT, VERTRAULICH, ENTWURF, KOPIE … oder eigener Text |
-| `Q` | ⬛ Schwärzen | Bereich aufziehen → zur Schwärzung **markieren**; mit «Jetzt endgültig schwärzen…» (`Strg+Shift+Q`) wird der Inhalt **dauerhaft entfernt** (siehe 2.6) |
+| `J` | ⬛ Text schwärzen | Wie beim Markieren über den Text ziehen → **genau dieser Text** wird zur Schwärzung markiert (siehe 2.6) |
+| `Q` | ⬛ Bereich schwärzen | Bereich aufziehen → zur Schwärzung **markieren** (auch Bilder, Grafiken, Scans); mit «Jetzt endgültig schwärzen…» (`Strg+Shift+Q`) wird der Inhalt **dauerhaft entfernt** (siehe 2.6) |
 | `F` | ☐ Formularfeld | Textfeld, mehrzeiliges Textfeld, Kontrollkästchen oder Dropdown erstellen |
 | `E` | ⌫ Radierer | Markierung, Notiz, Zeichnung, Stempel, Bild oder Formularfeld anklicken → entfernt |
 
@@ -151,7 +152,16 @@ Beispiel: `\mathrm{WCSS}=\sum_{i=1}^{k}\sum_{x\in C_i}\left(x-\mu_i\right)^2`
 
 Schwärzen **entfernt** den Inhalt aus der PDF – es wird nicht nur schwarz übermalt. Es geht in drei Schritten:
 
-**1. Markieren (Vorschau).** Werkzeug **Schwärzen** (`Q`) wählen und die Bereiche aufziehen – oder suchen (`Strg+F`) und *Bearbeiten → Alle Suchtreffer schwärzen…*. Markierte Bereiche erscheinen dunkel schraffiert mit rotem Rahmen, und oben erscheint eine rote Leiste: **«noch NICHT geschwärzt»**. Der Inhalt ist in diesem Moment noch vollständig vorhanden. Eine Markierung entfernst du mit `Strg+Z`, dem Radierer oder per Rechtsklick.
+**1. Markieren (Vorschau).** Es gibt zwei Werkzeuge (Knopf ⬛ in der Werkzeugleiste, Pfeil daneben zum Umschalten):
+
+| Werkzeug | Bedienung | Geeignet für |
+|---|---|---|
+| **Text schwärzen** (`J`) | Wie beim Markieren mit gedrückter Maustaste über den Text ziehen – auch über mehrere Zeilen. Markiert wird genau der ausgewählte Text, je Zeile eine Fläche. | einzelne Wörter, Namen, Nummern, Textstellen |
+| **Bereich schwärzen** (`Q`) | Rechteck aufziehen. Alles im Rechteck wird markiert. | Bilder, Unterschriften, Grafiken, Scans, ganze Abschnitte |
+
+Oder suchen (`Strg+F`) und *Bearbeiten → Alle Suchtreffer schwärzen…*. Markierte Bereiche erscheinen dunkel schraffiert mit rotem Rahmen, und oben erscheint eine rote Leiste: **«noch NICHT geschwärzt»**. Der Inhalt ist in diesem Moment noch vollständig vorhanden. Eine Markierung entfernst du mit `Strg+Z`, dem Radierer oder per Rechtsklick.
+
+> «Text schwärzen» prüft vor dem Markieren, dass genau der ausgewählte Text entfernt würde – keine Nachbarwörter und nichts aus der Zeile darüber oder darunter. Geht das nicht (z. B. sehr enger Zeilenabstand oder überlappende Zeichen), wird nichts markiert und ein Hinweis empfiehlt «Bereich schwärzen». Text in Bildern und Scans erkennt «Text schwärzen» nicht – dafür «Bereich schwärzen» verwenden.
 
 ![Markierte Bereiche vor dem Anwenden](docs/screenshots/schwaerzen.png)
 
@@ -203,7 +213,7 @@ Die vollständige, durchsuchbare Liste öffnet sich im Programm unter **Hilfe �
 | `Strg+Z` / `Strg+Y` | Rückgängig / Wiederholen |
 | `Strg+C` / `Strg+V` | Text kopieren / Bild einfügen |
 | `Strg+F`, `F3` | Suchen, nächster Treffer |
-| `Q`, dann `Strg+Shift+Q` | Bereiche zur Schwärzung markieren, dann endgültig schwärzen |
+| `J` bzw. `Q`, dann `Strg+Shift+Q` | Text bzw. Bereich zur Schwärzung markieren, dann endgültig schwärzen |
 | `Strg+P` | Drucken |
 | `Strg+Mausrad`, `Strg++` / `Strg+−` | Zoomen |
 | `Strg+0` / `Strg+9` | an Breite anpassen / ganze Seite |

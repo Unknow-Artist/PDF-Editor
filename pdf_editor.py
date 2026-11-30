@@ -66,7 +66,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import apply_theme
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "1.9.1"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "1.9.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -356,9 +356,11 @@ def app_icon():
  T_ERASE) = range(20)
 T_FORMULA = 20
 T_HLPEN = 21          # Freihand-Leuchtstift
+T_REDACT_TEXT = 22    # Text schwärzen (Text wie beim Markieren auswählen)
 
 MARK_TOOLS = (T_HIGHLIGHT, T_UNDERLINE, T_STRIKE)
-TEXTSEL_TOOLS = MARK_TOOLS + (T_SELECT,)
+REDACT_TOOLS = (T_REDACT_TEXT, T_REDACT)        # Text schwärzen / Bereich schwärzen
+TEXTSEL_TOOLS = MARK_TOOLS + (T_SELECT, T_REDACT_TEXT)
 RECT_TOOLS = (T_TEXTBOX, T_RECT, T_ELLIPSE, T_IMAGE, T_SIGN, T_STAMP, T_REDACT, T_FORM)
 LINE_TOOLS = (T_LINE, T_ARROW)
 BOX_TOOLS = (T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA)
@@ -402,8 +404,11 @@ TOOLS = [
     (T_SIGN, "Unterschrift", "✍ Unterschrift", "S",
      "Unterschrift: Klicken oder Rechteck aufziehen, um die Unterschrift zu platzieren."),
     (T_STAMP, "Stempel", "🔖 Stempel", "G", "Stempel: An die gewünschte Stelle klicken."),
-    (T_REDACT, "Schwärzen", "⬛ Schwärzen", "Q",
-     "Schwärzen: Bereich aufziehen = zur Schwärzung MARKIEREN (Vorschau, Inhalt noch unverändert). "
+    (T_REDACT_TEXT, "Text schwärzen", "⬛ Text schwärzen", "J",
+     "Text schwärzen: Wie beim Markieren über den Text ziehen = genau diesen Text zur Schwärzung MARKIEREN "
+     "(Vorschau, Inhalt noch unverändert). Endgültig entfernen: «⬛ Anwenden» bzw. Strg+Shift+Q."),
+    (T_REDACT, "Bereich schwärzen", "⬛ Bereich schwärzen", "Q",
+     "Bereich schwärzen: Bereich aufziehen = zur Schwärzung MARKIEREN (Vorschau, Inhalt noch unverändert). "
      "Endgültig entfernen: «⬛ Anwenden» bzw. Strg+Shift+Q."),
     (T_FORM, "Formularfeld erstellen", "☐ Formularfeld", "F", "Formularfeld: Rechteck für das Feld aufziehen."),
     (T_ERASE, "Radierer (Anmerkung entfernen)", "⌫ Radierer", "E",
@@ -881,7 +886,11 @@ class PdfView(QGraphicsView):
             pno, start, ssp = self.drag_start
             end = self.to_pdf(pno, sp)
             self.clear_overlay()
-            if t in TEXTSEL_TOOLS:
+            if t == T_REDACT_TEXT:          # Vorschau wie beim Bereich schwärzen (dunkel, roter Rahmen)
+                for r in self.win.select_lines(pno, start, end):
+                    self.add_overlay_rect(self.to_scene(pno, r), QPen(QColor("#d32f2f"), 1.5, Qt.DashLine),
+                                          QColor(0, 0, 0, 120))
+            elif t in TEXTSEL_TOOLS:
                 c = QColor(self.win.mark_color if t != T_SELECT else "#4a90e2")
                 c.setAlpha(110 if t != T_SELECT else 80)
                 for r in self.win.select_lines(pno, start, end):
@@ -971,6 +980,8 @@ class PdfView(QGraphicsView):
             self.win.select_text(pno, start, end)
         elif t in MARK_TOOLS:
             self.win.add_mark(pno, start, end, t)
+        elif t == T_REDACT_TEXT:
+            self.win.mark_text_redaction(pno, start, end)
         elif t in FREEHAND_TOOLS:
             pts, self.ink_points = self.ink_points + [end], []
             self.win.add_ink(pno, pts, highlighter=(t == T_HLPEN))
@@ -1484,7 +1495,15 @@ class MainWindow(QMainWindow):
         self._fill_insert_menu(self.insert_menu)
         self.insert_btn.setMenu(self.insert_menu)
         tt.addWidget(self.insert_btn)
-        tt.addAction(ta[T_REDACT])
+        # Schwärzen: Text / Bereich (Dropdown)
+        self.redact_btn = QToolButton()
+        self.redact_btn.setPopupMode(QToolButton.MenuButtonPopup)
+        m = QMenu(self)
+        for t in REDACT_TOOLS:
+            m.addAction(ta[t])
+        self.redact_btn.setMenu(m)
+        self.redact_btn.setDefaultAction(ta[T_REDACT_TEXT])
+        tt.addWidget(self.redact_btn)
         tt.addSeparator()
         tt.addAction(ta[T_ERASE])
 
@@ -1584,7 +1603,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Werkzeuge")
         for t in (T_VIEW, T_SELECT, None, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, None, T_HIGHLIGHT, T_UNDERLINE,
                   T_STRIKE, T_HLPEN, T_NOTE, None, T_INK, T_RECT, T_ELLIPSE, T_LINE, T_ARROW, None, T_IMAGE,
-                  T_SIGN, T_STAMP, None, T_REDACT, T_FORM, None, T_ERASE):
+                  T_SIGN, T_STAMP, None, T_REDACT_TEXT, T_REDACT, T_FORM, None, T_ERASE):
             m.addSeparator() if t is None else m.addAction(self.tool_actions[t])
 
         m = mb.addMenu("&Ansicht")
@@ -1646,7 +1665,7 @@ class MainWindow(QMainWindow):
             a.setEnabled(has)
         self.a_unprotect.setEnabled(has and bool(self.open_password))
         for w in (self.search_edit, self.page_spin, self.color_btn, self.width_spin, self.insert_btn,
-                  self.shape_btn, self.mark_btn):
+                  self.shape_btn, self.mark_btn, self.redact_btn):
             w.setEnabled(has)
         self.a_undo.setEnabled(bool(self.undo_stack))
         self.a_redo.setEnabled(bool(self.redo_stack))
@@ -1695,6 +1714,8 @@ class MainWindow(QMainWindow):
             self.shape_btn.setDefaultAction(self.tool_actions[tool])
         if tool in MARK_TOOLS or tool == T_HLPEN:
             self.mark_btn.setDefaultAction(self.tool_actions[tool])
+        if tool in REDACT_TOOLS:
+            self.redact_btn.setDefaultAction(self.tool_actions[tool])
         self.view.set_tool(tool)
         self.width_spin.blockSignals(True)
         self.width_spin.setValue(int(round(self.hl_width if tool == T_HLPEN else self.pen_width)))
@@ -3936,26 +3957,64 @@ class MainWindow(QMainWindow):
         self.mark_count()
         return {p: list(r) for p, r in self.marks_cache.items() if r}
 
-    def mark_redaction(self, pno, rect):
-        """Bereich zur Schwärzung markieren (Vorschau). Der Inhalt bleibt, bis ausdrücklich angewendet wird."""
-        if rect is None or rect.width < 2 or rect.height < 2:
-            return
+    def _redaction_hint(self):
         if not self.redact_hint_shown:
             self.redact_hint_shown = True
             QMessageBox.information(
                 self, "Schwärzen",
                 "Schwärzen geht in zwei Schritten:\n\n"
-                "1. Bereiche aufziehen = MARKIEREN. Sie erscheinen dunkel schraffiert mit rotem Rahmen – "
-                "das ist nur eine Vorschau, der Inhalt ist noch vollständig vorhanden.\n\n"
+                "1. MARKIEREN – entweder «Text schwärzen» (über den Text ziehen wie beim Markieren) oder "
+                "«Bereich schwärzen» (Rechteck aufziehen). Markiertes erscheint dunkel schraffiert mit rotem "
+                "Rahmen – das ist nur eine Vorschau, der Inhalt ist noch vollständig vorhanden.\n\n"
                 "2. «⬛ Anwenden» (Strg+Shift+Q) = endgültig schwärzen. Erst nach deiner Bestätigung wird der "
                 "Inhalt tatsächlich entfernt – nicht nur überdeckt: Text (auch unsichtbarer), Bildpixel, "
                 "Grafiken, Anmerkungen, Formularfelder und Links im Bereich.\n\n"
                 "Markierungen entfernen: Radierer oder Rechtsklick.")
+
+    def _marked_status(self):
+        n = self.mark_count()
+        self._update_enabled()
+        self.statusBar().showMessage("Zur Schwärzung markiert – noch NICHT geschwärzt (%d Markierung(en)). "
+                                     "Endgültig: «⬛ Anwenden» / Strg+Shift+Q." % n, 8000)
+
+    def mark_redaction(self, pno, rect):
+        """Bereich zur Schwärzung markieren (Vorschau). Der Inhalt bleibt, bis ausdrücklich angewendet wird."""
+        if rect is None or rect.width < 2 or rect.height < 2:
+            return
+        self._redaction_hint()
         if self._modify(pno, lambda page: sec.add_mark(page, rect)):
-            n = self.mark_count()
-            self._update_enabled()
-            self.statusBar().showMessage("Zur Schwärzung markiert – noch NICHT geschwärzt (%d Markierung(en)). "
-                                         "Endgültig: «⬛ Anwenden» / Strg+Shift+Q." % n, 8000)
+            self._marked_status()
+
+    def text_redaction_rects(self, pno, start, end):
+        """Flächen für «Text schwärzen»: je ausgewählter Textzeile ein Rechteck um genau diese Wörter
+        (vorher an einer Kopie der Seite geprüft, siehe security.text_redaction_rects)."""
+        sel = self.select_words(pno, start, end)
+        # Anders als beim Markieren: Ziehen im leeren Bereich wählt NICHT die nächstgelegenen Wörter aus –
+        # Start- oder Endpunkt muss auf (oder unmittelbar an) einem ausgewählten Wort liegen.
+        near = [fz.Rect(w[:4]) + (-3, -3, 3, 3) for w in sel]
+        if not any(r.contains(start) or r.contains(end) for r in near):
+            return []
+        keys = {(w[5], w[6], w[7]) for w in sel}
+        return sec.text_redaction_rects(self.doc[pno], keys)
+
+    def mark_text_redaction(self, pno, start, end):
+        """Ausgewählten Text (wie beim Markieren) zur Schwärzung markieren – nur Vorschau."""
+        try:
+            rects = self.text_redaction_rects(pno, start, end)
+        except sec.SecurityError as ex:
+            QMessageBox.warning(self, "Text schwärzen", "Nicht markiert.\n\n%s" % ex)
+            return
+        if not rects:
+            self.statusBar().showMessage("Kein Text ausgewählt – über den Text ziehen. Für Bilder, Grafiken oder "
+                                         "Scans «Bereich schwärzen» (Q) verwenden.", 6000)
+            return
+        self._redaction_hint()
+
+        def apply(page):
+            for r in rects:
+                sec.add_mark(page, r)
+        if self._modify(pno, apply):
+            self._marked_status()
 
     def remove_mark_at(self, pno, pt):
         def apply(page):
@@ -3992,7 +4051,7 @@ class MainWindow(QMainWindow):
         marks = self.all_marks()
         if not marks:
             self.statusBar().showMessage("Keine Schwärzungs-Markierungen vorhanden. Zuerst mit dem Werkzeug "
-                                         "«Schwärzen» Bereiche markieren.", 5000)
+                                         "«Text schwärzen» oder «Bereich schwärzen» markieren.", 5000)
             return False
         n = sum(map(len, marks.values()))
         if confirm and QMessageBox.question(
@@ -4439,7 +4498,8 @@ class MainWindow(QMainWindow):
                  ("Text-Dialog", "Strg+Shift+↑ / ↓", "Hoch- / Tiefstellen"),
                  ("Text-Dialog", "x^y  a_n  x^{…}  a_{…}", "Hoch-/Tiefstellen beim Tippen"),
                  ("Seiten", "Strg+L / Strg+R", "Seite drehen"),
-                 ("Schwärzen", "Q, Bereich aufziehen", "Zur Schwärzung markieren (Vorschau)"),
+                 ("Schwärzen", "J, über Text ziehen", "Text zur Schwärzung markieren (Vorschau)"),
+                 ("Schwärzen", "Q, Bereich aufziehen", "Bereich zur Schwärzung markieren (Vorschau)"),
                  ("Schwärzen", "Strg+Shift+Q", "Markierte Bereiche endgültig schwärzen"),
                  ("Seiten", "Strg+Shift+N", "Leere Seite einfügen"), ("Seiten", "Strg+Shift+A", "PDF anhängen"),
                  ("Seiten", "Strg+Shift+↑ / ↓", "Seite nach oben / unten"),
