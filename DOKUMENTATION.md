@@ -1,6 +1,6 @@
 # PDF Editor – Dokumentation
 
-> **Version 1.9.3** · Stand 30.11.2026
+> **Version 1.9.4** · Stand 30.11.2026
 > Bedienung und Installation: siehe [README.md](README.md). Diese Dokumentation beschreibt die technischen Details der aktuellen Version: wo das Programm Daten ablegt, wie es Sicherheit und Datenschutz umsetzt und wie man es selbst baut.
 
 ## Inhalt
@@ -17,8 +17,8 @@
 | | |
 |---|---|
 | Plattform | Windows 10 / 11, 64 Bit |
-| Programmiersprache | Python 3.11 – 3.15 |
-| Bibliotheken | PyMuPDF 1.28.2 (PDF-Engine MuPDF), PySide6 6.12.0 (Qt-Oberfläche), fontTools 4.68.0 |
+| Programmiersprache | Python 3.11 – 3.14 |
+| Bibliotheken | PyMuPDF 1.28.2 (PDF-Engine MuPDF), PySide6 6.11.3 (Qt-Oberfläche, Qt 6.11.3), fontTools 4.68.0 |
 | Installer | Inno Setup 6 |
 | Netzwerk | keines – das Programm arbeitet vollständig offline |
 
@@ -162,7 +162,7 @@ if (Test-Path 'HKCU:\Software\Timo') {
 | Formularfelder / Wertlänge | 50'000 / 1 Mio. Zeichen | darüber: Ablehnung |
 | Lesezeichen | 100'000 | darüber: Ablehnung |
 | Pixel pro gerenderter Seite | 40 Mio. | riesige Seiten werden mit reduzierter Auflösung angezeigt/exportiert/gedruckt |
-| Bilddatei zum Einfügen | 100 MB / 100 Megapixel | Bild-«Bomben» werden vor dem Laden erkannt |
+| Bilddatei zum Einfügen | 100 MB / 100 Megapixel; nur PNG, JPEG, BMP, GIF, TIFF (am **Inhalt** erkannt, nicht an der Endung) | Bild-«Bomben» und andere Bildformate (SVG, TGA, WebP, ICO, XPM …) werden vor dem Laden abgewiesen |
 | Rückgängig-Speicher | 768 MB | bei sehr grossen PDFs automatisch weniger Rückgängig-Schritte |
 | Textfeld-Daten | 200 KB, 50'000 Zeichen, 5'000 Teile | ungültige Daten werden ignoriert |
 | Formeln | 2'000 Zeichen, 24 Ebenen | Fehlermeldung |
@@ -305,10 +305,8 @@ Danach wird **geprüft**, ob wirklich nichts mehr vorhanden ist; was nicht best�
 
 | Paket | Version | Bewertung |
 |---|---|---|
-| Paket | Version | Bewertung |
-|---|---|---|
 | PyMuPDF / MuPDF | 1.28.2 | Nicht betroffen von CVE-2026-3308, -25556, -7233 (behoben bis 1.28.0). **Offen: CVE-2026-112036** (Double Free in der Signatur-Sperre, MuPDF 1.28.0–1.28.5, mittel, CVSS 4.3–5.3). Nur über die Signier-Funktionen erreichbar, die das Programm nicht nutzt; diese sind beim Laden gesperrt (`security.disable_signing_api`, geprüft im Build-Selbsttest). Keine PyMuPDF-Version mit Korrektur: PyMuPDF 2.2 enthält MuPDF 1.28.6 (laut Versionshinweis nur ein Brotli-Update) und schwärzt fehlerhaft (nachfolgender Text verschiebt sich, die Schwärzungsprüfung schlägt fehl) – deshalb **nicht** übernommen. |
-| PySide6-Essentials / shiboken6 | 6.12.0 | Qt 6.12.0 hat offene Lücken (CVE-2026-116337, -110944, -114366, -111487, -100140) nur in Modulen, die **nicht** im Programm sind (der Build bricht ab, falls doch), und CVE-2026-105924 in QCborValue (Qt Core) – vom Programm nicht verwendet. Behoben in Qt 6.12.1; PySide6 6.12.1 ist auf PyPI noch nicht verfügbar. Begründete Ausnahmen bis 28.02.2027 in `cve_review.json`. |
+| PySide6-Essentials / shiboken6 (Qt) | **6.11.3** | Gewählt statt 6.12.0 (Begründung und Prüfbericht: `docs/AENDERUNGEN_1.9.4.md`). Qt 6.11.3 erschien **nach** 6.12.0 und enthält die Korrektur für **CVE-2026-105924** (Qt Core; im Qt-Quelltext und mit präparierten Daten geprüft – Qt 6.12.0 stürzt ab, 6.11.3 nicht) sowie neuere Fremdbibliotheken (libpng 1.6.59, FreeType 2.15.0, HarfBuzz 14.6.0, PCRE2 10.49). **Offen in 6.11.3:** CVE-2026-15037 (Qt XML, niedrig) und CVE-2026-116337 (Qt Network, niedrig) – beide Module sind **nicht** im Programm (Build bricht sonst ab). Nur in 6.12.0, nicht in 6.11.3: TGA-Härtung (TGA-Leser entfernt) und kleinere Korrekturen ohne erreichbaren Pfad. PySide6 6.12.1 (behebt alles) ist auf PyPI noch nicht verfügbar. |
 | fonttools | 4.68.0 | Keine bekannte Lücke (pypi.org/OSV). Verlangt Python ≥ 3.11. |
 | pip (nur Build) | 26.3 | Neu festgelegt: Die mit Python gelieferte pip-Version kann bekannte Lücken haben (CVE-2025-8869, CVE-2026-1703, -3219, -6357, -8643, -13346). |
 | PyInstaller, hooks-contrib, altgraph, packaging, pefile, pywin32-ctypes, setuptools (nur Build) | 6.22.3, 2026.10, 0.17.5, 26.4, 2024.8.26, 0.2.3, 84.2.1 | Keine bekannte Lücke (pypi.org/OSV). |
@@ -334,10 +332,13 @@ Alle Pakete mit fester Version und SHA-256-Hash (gegen pypi.org abgeglichen); zu
 | Atomares Speichern | ✅ | ✅ | – |
 | Keine Autostart-Einträge, Dienste, Aufgaben | ✅ | ✅ | Nachkontrolle mit Autoruns (Sysinternals) |
 | Unterschrift DPAPI-verschlüsselt | ✅ | teilweise (ohne DPAPI wird nachweislich nichts gespeichert) | Windows-Testlauf empfohlen |
+| Minimales Qt im Programm: nur Qt Core/Gui/Widgets/PrintSupport/Svg, Plugins nur qwindows, qjpeg, qgif, qtiff, qsvg (Positivliste); keine Versionsmischung (Dateiversion **und** SHA-256 jeder Qt-Datei, fehlende Abhängigkeiten per pefile) | ✅ | ✅ (Linux-Build, Windows-DLLs aus dem Wheel mit pefile) | Windows-Build prüfen |
+| Fremde Bilder nur als PNG/JPEG/BMP/GIF/TIFF, am Inhalt erkannt | ✅ | ✅ (`qt_test.py`) | – |
 | Feste Abhängigkeiten mit Hash, automatische CVE-Prüfung beim Bauen (Release blockiert bei hohen/kritischen Lücken ohne begründete Ausnahme) | ✅ | ✅ (`deps_test.py`, Online-Prüfung gegen pypi.org ausgeführt) | `cve_review.json` regelmässig pflegen; **CVE-2026-112036 offen** (eingedämmt) |
 | Signierte Setups und EXE, Signatur geprüft | ✅ (Pflicht im Release-Modus) | – (nicht getestet) | Code-Signing-Zertifikat |
 
 ### 3.11 Bekannte Grenzen
+- **Qt im Hauptprogramm** verarbeitet weiterhin fremde Daten, unabhängig vom Prüfprozess: eingefügte Bilder (PNG/JPEG/BMP/GIF/TIFF-Leser von Qt), die Zwischenablage, Schriften der Oberfläche und Dateinamen/Pfade. «Bilder als Seiten einfügen» übergibt die Bilddatei der PDF-Engine im Hauptprogramm.
 - Der Prüfprozess läuft mit den Rechten des angemeldeten Benutzers (keine Sandbox). Er stellt jede Seite verkleinert dar, liest den Text aber nur auf den ersten 20 Seiten vollständig; das Hauptprogramm verarbeitet danach die neu geschriebene Fassung selbst.
 - Auf Systemen, auf denen die Ressourcengrenzen nicht aktiviert und bestätigt werden können, öffnet das Programm keine PDFs (gewollt).
 - Es gibt keine vollständige Sicherheit und keine absolute Schwärzungsgarantie.
@@ -350,11 +351,11 @@ Alle Pakete mit fester Version und SHA-256-Hash (gegen pypi.org abgeglichen); zu
 ## 4. Bauen, Signieren, Testen
 
 ### 4.1 Setup bauen
-Voraussetzung: Python 3.11 – 3.15 (`winget install -e --id Python.Python.3.15`). Im Projektordner **`build.bat` doppelklicken**:
+Voraussetzung: Python 3.11 – 3.14 (`winget install -e --id Python.Python.3.14`; PySide6 6.11.3 unterstützt 3.15 nicht). Im Projektordner **`build.bat` doppelklicken**:
 1. Virtuelle Umgebung `.venv\` anlegen (einmalig).
 2. Zuerst pip selbst aus `requirements-pip.txt`, dann die Pakete aus `requirements.txt` und `requirements-build.txt` installieren – nur exakt diese Versionen, jede Datei per SHA-256 geprüft (`--require-hashes --only-binary=:all: --no-deps`).
 3. **CVE-Prüfung** (4.6). Im Release-Modus bricht der Build bei offenen hohen/kritischen/unbekannten Lücken ohne gültige Ausnahme ab.
-4. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind, der Prüfprozess des fertigen Programms nicht funktioniert oder seine Ressourcengrenzen nicht bestätigt, der Selbsttest (`--selftest-security`) einen Netzwerkversuch zulässt oder Netzwerkmodule lädt, oder `QtNetwork`, `http.client`, `urllib.request`, `ftplib`, `smtplib` im Programm importierbar sind. Ausserdem: Qt-Module mit bekannten Lücken (HTTP Server, WebSockets, Qt3D, Qt5Compat, CoAP, QML/Quick) und OpenSSL dürfen nicht enthalten sein; die Signier-Funktionen der PDF-Engine müssen gesperrt sein; Qt- und Python-Bibliotheken im Programm müssen genau die Versionen der Build-Umgebung haben (Windows: Dateiversion der DLLs).
+4. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind, der Prüfprozess des fertigen Programms nicht funktioniert oder seine Ressourcengrenzen nicht bestätigt, der Selbsttest (`--selftest-security`) einen Netzwerkversuch zulässt oder Netzwerkmodule lädt, oder `QtNetwork`, `http.client`, `urllib.request`, `ftplib`, `smtplib` im Programm importierbar sind. Ausserdem: Qt-Module mit bekannten Lücken (Qt XML, HTTP Server, WebSockets, Qt3D, Qt5Compat, CoAP, QML/Quick) sowie Qt PDF, Qt SQL, Designer, VirtualKeyboard, Lottie, `opengl32sw.dll` und OpenSSL werden entfernt bzw. dürfen nicht enthalten sein; Qt-Plugins nur laut Positivliste (`build.PLUGIN_ALLOW`: qwindows, qjpeg, qgif, qtiff, qsvg); der Selbsttest meldet die Bildleser und Qt-Module des fertigen Programms (Abbruch bei Abweichung); die Signier-Funktionen der PDF-Engine müssen gesperrt sein; **alle** Qt-DLLs und -Plugins müssen die Qt-Version der Build-Umgebung haben (Windows: Dateiversion), jede Datei aus PySide6/shiboken6 byte-gleich mit der installierten (SHA-256), und keine importierte Qt-Bibliothek darf fehlen (Windows: pefile).
 5. Setup mit Inno Setup erstellen (fehlt es, wird die Installation über winget angeboten – nur mit Zustimmung).
 
 Ergebnis: `output\PDF-Editor-Setup-X.Y.Z.exe`, `output\PDF-Editor-Setup-X.Y.Z.exe.sha256` und die Stückliste `output\PDF-Editor-X.Y.Z-sbom.cdx.json` (CycloneDX: Pakete mit Version/Lizenz/Hash und ob sie im Programm stecken, MuPDF-/Qt-Version, jede Programmdatei mit SHA-256 und – unter Windows – Dateiversion, dazu die Ergebnisse der CVE-Prüfung als «vulnerabilities») sowie `output\cve-report.json`. Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
@@ -384,7 +385,7 @@ Programm, Setup und Deinstallationsprogramm werden signiert; Programm und Setup 
 ```powershell
 .venv\Scripts\python.exe tests\run_all.py
 ```
-Erwartet: **«ERGEBNIS: alle Tests bestanden»** (421 Prüfungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
+Erwartet: **«ERGEBNIS: alle Tests bestanden»** (466 Prüfungen; in `qt_test.py` werden 2 optionale Prüfungen ohne Zusatzangaben übersprungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
 
 | Datei | Prüfungen | Inhalt |
 |---|--:|---|
@@ -397,7 +398,8 @@ Erwartet: **«ERGEBNIS: alle Tests bestanden»** (421 Prüfungen). Die Tests lau
 | `redaction_test.py` | 65 | Schwärzung mit gezielten Test-PDFs: normaler Text, Text in Bildern, OCR-Schicht, unsichtbarer/weisser Text, Vektorgrafiken, Kommentare, Formularfelder, Links, Metadaten, überlagerte und ausgeblendete Ebenen, Alternativtexte, Strukturbaum, private Daten, Vorschaubild, Transparenzmaske, geteiltes Bild, frühere Revision. Prüft wie ein Angreifer (Kopieren, Suchen, pdftotext, Objekte/Datenströme, Bilder extrahieren, Revisionen, nicht referenzierte Objekte) und weist nach, dass ohne die schwarzen Flächen nichts mehr lesbar ist |
 | `review_test.py` | 36 | Regressionstests zur Sicherheitsüberprüfung von 1.9.0, je Befund: jede Fläche trotz eigener Textfelder (auch Seiten-Export), nicht prüfbare Inhalte fail-closed und getrennt im Bericht, eingebettete PDFs (Text, Metadaten, Kommentar, Lesezeichen, Passwort, beschädigt, zu gross, Entpack-Bombe), Reste in weiteren Objekten/Datenströmen und Entfernen, nur neu geschriebene Fassung im Hauptprozess, fail-closed Ressourcengrenzen, Schwärzung ohne Textverschiebung, Änderungserkennung |
 | `textredact_test.py` | 42 | «Text schwärzen» (zeichengenau): Werkzeug und Taste J, ein Wort / Teil eines Wortes / einzelner Buchstabe / Ziffern über Leerzeichen / mehrzeilig mit Start und Ende mitten im Wort / gedrehte Seite genau markiert, Vorschau zeichengenau, leerer Bereich markiert nichts, enger Zeilenabstand (14/11/9 pt, drei Schriften) ohne Nachbartext, überlappende Zeichen abgelehnt, «Bereich schwärzen» unverändert, Anwenden und Speichern: Wörter entfernt, Nachbartext an gleicher Position, nichts in Objekten/Datenströmen/Rohdaten |
-| `deps_test.py` | 39 | Abhängigkeitssicherheit: feste Versionen, Hashes, nur PyPI, Python-Mindestversion, getestete = festgelegte Versionen; CVE-Prüfung (Versionsbereiche, Schweregrade, Ausnahmen, Release-Blockade, fail-closed ohne Netz); CVE-2026-112036: Signier-Funktionen gesperrt, PDF mit Signaturfeld und Sperre sicher verarbeitet; Qt-Lücken nicht erreichbar; ungewöhnlich grosse PDFs (3000 Seiten, 14'400-pt-Seite, 20'000 Objekte, Objekt-Grenze) |
+| `deps_test.py` | 40 | Abhängigkeitssicherheit: feste Versionen, Hashes, nur PyPI, Python-Mindest- und -Höchstversion, getestete = festgelegte Versionen; CVE-Prüfung (Versionsbereiche, Schweregrade, Ausnahmen, Release-Blockade, fail-closed ohne Netz); CVE-2026-112036: Signier-Funktionen gesperrt, PDF mit Signaturfeld und Sperre sicher verarbeitet; Qt-Lücken nicht erreichbar; ungewöhnlich grosse PDFs (3000 Seiten, 14'400-pt-Seite, 20'000 Objekte, Objekt-Grenze) |
+| `qt_test.py` | 44 (+2 optional) | Qt/PySide6: Qt-Laufzeit = PySide6 = shiboken6 = festgelegt; CVE-2026-105924 mit präparierten Daten (eigener Aufruf und präparierte Plugin-Datei mit `QT_DEBUG_PLUGINS`, ohne eigenen Aufruf); CVE-Liste mit Versionsbereichen je Qt-Zweig; Plugin-Positivliste, verbotene Module, Versionsmischung, Byte-Vergleich; Bildformate am Inhalt erkannt; Oberfläche (Start, Menüs, Werkzeugleisten, 10 Dialoge, Dateiauswahl, gerenderte Seiten, Themes mit SVG); Prüfprozess lädt kein Qt, Absturz/Abbruch/unsinnige Antwort des Prüfprozesses; Qt-Umgebungsvariablen. Optional: `PDFEDITOR_QT_WHEEL_DIR` (echte Windows-DLLs) und `PDFEDITOR_QT_GEGENPROBE_PY` (Gegenprobe mit Qt 6.12.0) |
 
 ### 4.5 Neue Version
 1. In `pdf_editor.py` die Version erhöhen (`APP_VERSION = "X.Y.Z"`).
@@ -410,7 +412,7 @@ Läuft bei jedem Build vor dem Bauen und lässt sich auch einzeln starten: `.ven
 
 | Quelle | Was |
 |---|---|
-| `cve_review.json` | Geprüfte Liste bekannter Lücken der C-Bibliotheken im Programm (MuPDF in PyMuPDF, Qt in PySide6) mit Versionsbereich, Schweregrad, Erreichbarkeit, Quellen und begründeten Ausnahmen (Grund, Prüfer, Datum, Ablaufdatum – höchstens ein Jahr) |
+| `cve_review.json` | Geprüfte Liste bekannter Lücken der C-Bibliotheken im Programm (MuPDF in PyMuPDF, Qt in PySide6) mit Versionsbereich (für Qt mehrere Bereiche je Zweig 6.8/6.11/6.12 im Feld `affected` – eine höhere Versionsnummer ist nicht automatisch korrigiert), Schweregrad, Erreichbarkeit, Quellen und begründeten Ausnahmen (Grund, Prüfer, Datum, Ablaufdatum – höchstens ein Jahr) |
 | pypi.org (nur beim Bauen, dieselbe Quelle wie pip) | Für jedes installierte Paket der Build-Umgebung (auch pip, setuptools, PyInstaller) die bekannten Lücken laut PyPI/OSV |
 
 | Fund | Normaler Build | Release-Build (`--release` bzw. `PDFEDITOR_RELEASE=1`) |

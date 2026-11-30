@@ -765,11 +765,10 @@ class SignatureDialog(QDialog):
                                               "Bilder (*.png *.jpg *.jpeg *.bmp *.gif)")
         if path:
             try:
-                sec.check_image_file(path)
+                img = sec.read_image_file(path)
             except sec.SecurityError as ex:
                 QMessageBox.warning(self, "Unterschrift", str(ex))
                 return
-            img = QImage(path)
             if not img.isNull():
                 self.canvas.strokes = []
                 self.canvas.image = img

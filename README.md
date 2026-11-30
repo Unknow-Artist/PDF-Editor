@@ -45,7 +45,7 @@ Beide Werte müssen übereinstimmen. Ist das Setup signiert, zusätzlich: Rechts
 
 Ist noch kein Setup vorhanden, lässt es sich aus diesem Ordner erstellen:
 
-1. **Python 3.11 – 3.15** installieren: `winget install -e --id Python.Python.3.15` (nicht die Microsoft-Store-Version).
+1. **Python 3.11 – 3.14** installieren: `winget install -e --id Python.Python.3.14` (nicht die Microsoft-Store-Version).
 2. Den Ordner herunterladen (auf GitHub: **Code → Download ZIP**) und entpacken (Rechtsklick → *Alle extrahieren…*).
 3. Im entpackten Ordner **`build.bat` doppelklicken**. Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
 4. Nach 2–4 Minuten öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-1.9.3.exe`, der Prüfsumme `.sha256`, der Stückliste `-sbom.cdx.json` und dem Bericht der Sicherheitsprüfung der Bibliotheken `cve-report.json`. Dieses Setup wie oben ausführen.
@@ -273,8 +273,8 @@ Manuelles Aufräumen (mit PowerShell-Skript): [DOKUMENTATION.md](DOKUMENTATION.m
 | Problem | Lösung |
 |---|---|
 | `build.bat` meldet «Es fehlen Dateien» | ZIP zuerst entpacken – nicht aus der ZIP-Vorschau starten |
-| «Python nicht gefunden» oder Microsoft Store öffnet sich | Python über `winget install -e --id Python.Python.3.15` installieren, Fenster neu öffnen |
-| «Python-Version nicht unterstützt» | Python 3.11 – 3.15 verwenden (fontTools braucht mindestens 3.11, PyInstaller unterstützt noch keine neuere Version als 3.15) |
+| «Python nicht gefunden» oder Microsoft Store öffnet sich | Python über `winget install -e --id Python.Python.3.14` installieren, Fenster neu öffnen |
+| «Python-Version nicht unterstützt» | Python 3.11 – 3.14 verwenden (fontTools braucht mindestens 3.11, PySide6 6.11.3 unterstützt keine neuere Version als 3.14) |
 | Beim Erstellen: «hashes do not match» | Internetverbindung prüfen, den Unterordner `.venv` löschen und `build.bat` erneut starten |
 | Inno Setup fehlt | Frage beim Erstellen mit `j` bestätigen oder `winget install -e --id JRSoftware.InnoSetup` |
 | Windows SmartScreen warnt beim Setup | Das Setup ist nicht signiert → Prüfsumme kontrollieren (Abschnitt 1) |

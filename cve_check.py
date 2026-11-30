@@ -52,18 +52,31 @@ def _v(s):
         raise CveCheckError("Ungültige Versionsangabe: %r" % s)
 
 
+def _in_one_range(v, r):
+    if "introduced" in r and v < _v(r["introduced"]):
+        return False
+    if "last_affected" in r and v > _v(r["last_affected"]):
+        return False
+    if "fixed" in r and v >= _v(r["fixed"]):
+        return False
+    return True                                       # ohne Obergrenze: alle Versionen ab introduced
+
+
 def in_range(version, entry):
-    """Liegt version im betroffenen Bereich des Eintrags? (introduced <= v <= last_affected bzw. < fixed)"""
+    """
+    Liegt version im betroffenen Bereich des Eintrags?
+    - Einfacher Bereich: introduced <= v <= last_affected bzw. v < fixed (Felder direkt im Eintrag).
+    - Mehrere Bereiche (ab 1.9.4, nötig für Qt mit parallelen Zweigen 6.8 LTS / 6.11 / 6.12): Liste «affected»
+      mit solchen Bereichen. Betroffen, wenn die Version in IRGENDEINEM Bereich liegt. Beispiel CVE-2026-105924:
+      6.11.3 ist behoben, 6.12.0 (höhere Nummer, aber früher erschienen) ist betroffen.
+    """
     v = _v(version)
-    if "introduced" in entry and v < _v(entry["introduced"]):
-        return False
-    if "last_affected" in entry and v > _v(entry["last_affected"]):
-        return False
-    if "fixed" in entry and v >= _v(entry["fixed"]):
-        return False
-    if "last_affected" not in entry and "fixed" not in entry:
-        return True                                   # ohne Obergrenze: alle Versionen ab introduced
-    return True
+    ranges = entry.get("affected")
+    if ranges is not None:
+        if not isinstance(ranges, list) or not ranges:
+            raise CveCheckError("Eintrag %s: «affected» muss eine nicht leere Liste sein" % entry.get("id"))
+        return any(_in_one_range(v, r) for r in ranges)
+    return _in_one_range(v, entry)
 
 
 def severity_of(entry):

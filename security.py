@@ -231,8 +231,20 @@ def safe_scale(rect, scale, max_pixels=MAX_RENDER_PIXELS):
 # --------------------------------------------------------------------------
 # Bilder
 # --------------------------------------------------------------------------
-def check_image_file(path):
-    """Prüft Grösse und Auflösung eines Bildes, bevor es gelesen wird. Gibt (w, h) zurück."""
+# Erlaubte Bildformate (Qt-Namen), erkannt am INHALT der Datei, nicht an der Endung. Alle anderen Qt-Bildleser
+# (SVG, TGA, WebP, ICO, ICNS, WBMP, PDF …) dürfen fremde Bilder nicht verarbeiten – auch wenn eine Datei «bild.png»
+# heisst, aber z. B. SVG enthält. (1.9.4; im Programm sind diese Leser ausserdem nicht enthalten, build.py)
+ALLOWED_IMAGE_FORMATS = ("png", "jpeg", "bmp", "gif", "tiff")
+
+
+def image_format(path):
+    """Bildformat laut Dateiinhalt (Qt-Name, klein), '' wenn unbekannt."""
+    from PySide6.QtGui import QImageReader
+    return bytes(QImageReader.imageFormat(path)).decode("ascii", "replace").lower()
+
+
+def _image_reader(path):
+    """QImageReader mit fest vorgegebenem, erlaubtem Format (keine automatische Format-Erkennung danach)."""
     from PySide6.QtGui import QImageReader
     try:
         size = os.path.getsize(path)
@@ -240,13 +252,33 @@ def check_image_file(path):
         raise SecurityError("Das Bild ist nicht lesbar: %s" % ex.strerror)
     if size == 0 or size > MAX_IMAGE_BYTES:
         raise SecurityError("Das Bild ist leer oder zu gross (höchstens %s)." % fmt_mb(MAX_IMAGE_BYTES))
-    r = QImageReader(path)
+    fmt = image_format(path)
+    if fmt not in ALLOWED_IMAGE_FORMATS:
+        raise SecurityError("Das Bildformat wird nicht unterstützt%s. Erlaubt sind PNG, JPEG, BMP, GIF und TIFF."
+                            % (" (%s)" % fmt.upper() if fmt else ""))
+    r = QImageReader(path, fmt.encode("ascii"))
+    r.setAutoDetectImageFormat(False)
+    r.setDecideFormatFromContent(False)
+    return r
+
+
+def check_image_file(path):
+    """Prüft Grösse, Format (am Inhalt erkannt) und Auflösung eines Bildes, bevor es gelesen wird.
+    Gibt (w, h) zurück."""
+    r = _image_reader(path)
     s = r.size()
     if not s.isValid() or s.width() <= 0 or s.height() <= 0:
         raise SecurityError("Das Bild ist beschädigt oder hat ein nicht unterstütztes Format.")
     if s.width() * s.height() > MAX_IMAGE_PIXELS:
         raise SecurityError("Das Bild hat eine zu hohe Auflösung (%d × %d Pixel)." % (s.width(), s.height()))
     return s.width(), s.height()
+
+
+def read_image_file(path):
+    """Liest ein Bild nach check_image_file() mit genau dem geprüften Format. Gibt ein QImage zurück
+    (kann bei beschädigten Dateien leer sein – Aufrufer prüft isNull())."""
+    check_image_file(path)
+    return _image_reader(path).read()
 
 
 # --------------------------------------------------------------------------
@@ -1648,6 +1680,27 @@ def _audit_hook(event, args):
         raise OSError(NET_BLOCK_MSG)
     if event == "ctypes.dlopen" and args and any(lib in str(args[0]).lower() for lib in _NET_LIBS):
         raise OSError(NET_BLOCK_MSG)
+
+
+# Umgebungsvariablen, mit denen Qt fremde Plugin-Ordner durchsucht oder Plugin-Metadaten zusätzlich in JSON
+# umwandelt (Diagnose). Beispiel: Mit Qt 6.12.0 und QT_DEBUG_PLUGINS=1 bringt eine präparierte Datei in einem
+# Plugin-Ordner das Programm zum Absturz (CVE-2026-105924, ohne dass das Programm CBOR-/JSON-Klassen von Qt aufruft;
+# Test qt_test). Im fertigen Programm haben diese Variablen keinen Nutzen und werden vor dem Start von Qt entfernt.
+QT_RISKY_ENV = ("QT_DEBUG_PLUGINS", "QT_LOGGING_RULES", "QT_QPA_PLATFORM_PLUGIN_PATH", "QT_QPA_PLATFORMTHEME",
+                "QT_STYLE_OVERRIDE", "QT_LOGGING_CONF")
+
+
+def harden_qt_environment(frozen=None, env=None):
+    """Entfernt QT_RISKY_ENV im fertigen Programm (vor QApplication aufrufen). QT_PLUGIN_PATH setzt PyInstaller
+    beim Start fest auf den Plugin-Ordner des Programms. Gibt die entfernten Namen zurück."""
+    frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    env = os.environ if env is None else env
+    if not frozen:
+        return []
+    removed = [k for k in QT_RISKY_ENV if k in env]
+    for k in removed:
+        env.pop(k, None)
+    return removed
 
 
 def block_network():
