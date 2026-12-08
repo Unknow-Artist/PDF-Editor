@@ -4,34 +4,49 @@ Baut den PDF Editor und das Windows-Setup.
 
     python build.py                 -> Programm + Setup
     python build.py --no-installer  -> nur Programm (dist\\PDF-Editor\\)
-    python build.py --release       -> wie oben, aber Code-Signatur ist PFLICHT (Abbruch ohne Zertifikat);
+    python build.py --engine-status -> 0, wenn ein passendes, geprüftes Engine-Wheel vorhanden ist (build.bat)
+    python build.py --install-engine-> genau das Wheel aus engine-build.lock.json installieren (build.bat)
+    python build.py --cve-offline   -> CVE-Prüfung ohne Abfrage bei pypi.org (gilt als UNVOLLSTÄNDIG)
+    python build.py --no-update-check -> ohne Update-Prüfung (sonst: Hinweis auf neuere Versionen, update_check.py)
+    python build.py --release       -> Release: Code-Signatur PFLICHT, gehärtete Engine aus einem echten
+                                       Neubau (tools/build_pymupdf.py), CVE-Prüfung online und ohne offene
+                                       kritische/hohe Lücken, keine unbekannten Bibliotheken im Programm;
                                        gleichwertig: set PDFEDITOR_RELEASE=1 vor build.bat
 
 Die Versionsnummer wird aus APP_VERSION in pdf_editor.py gelesen.
 
-Sicherheit:
-- Downloads nur über pip mit festen Versionen + SHA-256 (requirements*.txt) und – nur nach
-  Rückfrage – Inno Setup über winget (winget prüft den SHA-256 des Installers).
-- Qt-Netzwerkmodul und TLS-Plugins werden nicht ins Programm aufgenommen.
-- Zu jedem Setup entsteht eine Prüfsumme (.sha256).
-- Vor dem Bauen: CVE-Prüfung (cve_check.py, cve_review.json + pypi.org/OSV). Release: kritische/hohe/unbekannte
-  Lücken ohne begründete, gültige Ausnahme oder fehlgeschlagene Online-Prüfung brechen ab
-  (--cve-offline: ohne Abfrage; im Release nicht erlaubt). Bericht: output\\cve-report.json, auch in der SBOM.
-- Nach dem Bauen wird geprüft: keine Qt-Netzwerk-/TLS-Bestandteile, keine privaten Schlüssel/Zertifikate
-  im Programm, Prüfprozess (--pdf-probe) des fertigen Programms funktioniert (sonst Abbruch).
-- Netzwerk beim Bauen: nur pip (pypi.org), optional winget (Inno Setup) und optional der Zeitstempeldienst
-  beim Signieren. Das fertige Programm braucht kein Netzwerk.
-- Optionale Code-Signatur: Umgebungsvariable PDFEDITOR_SIGN_THUMBPRINT = SHA1-Fingerabdruck
-  eines Code-Signing-Zertifikats im Windows-Zertifikatspeicher (signtool aus dem Windows SDK).
-  Optional PDFEDITOR_SIGN_TIMESTAMP = URL eines Zeitstempeldienstes (sonst ohne Zeitstempel,
-  d. h. ohne Netzwerkzugriff beim Signieren).
+Architektur ab 2.0 (siehe docs/AENDERUNGEN_2.0.0.md): Die Oberfläche verarbeitet keine PDF-Daten; ein isolierter
+PDF-Dienst (gleiche EXE mit --pdf-service) läuft in einer Windows-Sandbox (AppContainer ohne Fähigkeiten,
+eingeschränktes Token, Job-Objekt, Prozessmitigationen). Die PDF-Engine ist eine selbst gebaute, gehärtete
+PyMuPDF/MuPDF-Version (engine-build.lock.json): MuPDF 1.28.7 mit Fix für CVE-2026-112036, ohne PDF-JavaScript,
+mit Korrektur PDFED-001 und FreeType 2.15.0.
+
+Sicherheit beim Bauen:
+- Downloads nur über pip mit festen Versionen + SHA-256 (requirements*.txt), die Engine als lokales Wheel mit
+  SHA-256 aus engine-build.lock.json; optional (nur nach Rückfrage) Inno Setup über winget.
+- Vor dem Bauen: Engine-Prüfung (installierte Engine == gebautes Wheel, JavaScript aus, PDFED-001 wirksam)
+  und CVE-Prüfung (cve_check.py: cve_review.json mit allen nativen Bestandteilen + pypi.org/OSV).
+- Nach dem Bauen: keine Netzwerk-/TLS-Bestandteile, keine nicht benötigten Qt-Plugins/Module, keine Schlüssel,
+  Engine-Bibliotheken byte-gleich mit dem geprüften Wheel, keine zweite MuPDF-Kopie, Qt/Python-Versionen
+  einheitlich; Selbsttest des fertigen Programms startet den PDF-Dienst in der Sandbox (Abbruch, wenn die
+  Sandbox nicht bestätigt wird – kein Rückfall).
+- SBOM (CycloneDX) des tatsächlichen Programms inkl. nativer Bestandteile (MuPDF und eingebaute
+  Fremdbibliotheken, Qt und dessen Fremdbibliotheken, Python-Laufzeit, MSVC-Laufzeit) und Dateiliste mit SHA-256.
+  Native Dateien ohne Zuordnung = ungelöstes Risiko (Release: Abbruch).
+- Netzwerk beim Bauen: nur pip (pypi.org), die CVE-Abfrage, die Update-Prüfung (pypi.org, Versions-Tags auf
+  github.com – nur lesen, ändert nichts), optional winget und der Zeitstempeldienst beim Signieren. Das fertige
+  Programm braucht kein Netzwerk und fragt nie nach Updates.
+- Optionale Code-Signatur: PDFEDITOR_SIGN_THUMBPRINT (SHA1-Fingerabdruck eines Code-Signing-Zertifikats im
+  Windows-Zertifikatspeicher, signtool aus dem Windows SDK), optional PDFEDITOR_SIGN_TIMESTAMP.
 """
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -42,10 +57,24 @@ BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 OUTPUT = ROOT / "output"
 NAME = "PDF-Editor"
+ENGINE_LOCK = ROOT / "engine-build.lock.json"
+ENGINE_DIST = ROOT / "engine-dist"
+APPCONTAINER_ALL_PACKAGES = "*S-1-15-2-1"          # «ALLE ANWENDUNGSPAKETE» (für den Dienst im AppContainer)
+RELEASE = "--release" in sys.argv or os.environ.get("PDFEDITOR_RELEASE", "").strip() == "1"
+CVE_REPORT = None
+ENGINE = None                                       # geprüfte Angaben zur Engine (verify_engine)
 
 
 def step(msg):
     print("\n=== %s ===" % msg, flush=True)
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def read_version():
@@ -79,137 +108,483 @@ def write_version_file(version):
     return path
 
 
-def build_app(version):
-    step("Programm bauen (Version %s)" % version)
-    shutil.rmtree(DIST / NAME, ignore_errors=True)
-    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-           "--onedir", "--windowed", "--name", NAME,
-           "--icon", str(ICON),
-           "--hidden-import", "fontTools.subset",
-           "--noupx",
-           # Keine Netzwerk-/Web-Bestandteile ins Programm aufnehmen
-           "--exclude-module", "PySide6.QtNetwork", "--exclude-module", "PySide6.QtWebEngineCore",
-           "--exclude-module", "tkinter", "--exclude-module", "urllib.request",
-           "--exclude-module", "http.client", "--exclude-module", "ftplib", "--exclude-module", "smtplib",
-           "--exclude-module", "ssl", "--exclude-module", "_ssl",
-           "--distpath", str(DIST), "--workpath", str(BUILD / "pyi"), "--specpath", str(BUILD)]
+# ==========================================================================================================
+# PDF-Engine (gehärtetes Wheel aus tools/build_pymupdf.py)
+# ==========================================================================================================
+ENGINE_NATIVE = re.compile(r"(\.pyd|\.dll|\.so(\.[\d.]+)?)$", re.I)
+ENGINE_CHECK = r"""
+import json, sys
+import pymupdf as fz
+m = fz.mupdf
+d = fz.open(); d.new_page()
+pd = m.pdf_specifics(d.this)
+m.pdf_enable_js(pd)
+t = fz.open(); pg = t.new_page()
+pg.insert_text((72, 100), "AAAA X BBBB", fontsize=12, fontname="helv")
+def xs(page):
+    return [round(c["origin"][0], 2) for b in page.get_text("rawdict")["blocks"] for l in b.get("lines", [])
+            for s in l["spans"] for c in s["chars"] if c["c"] == "B"]
+before = xs(pg)
+pg.add_redact_annot(pg.search_for("X")[0])
+pg.apply_redactions(images=0, graphics=0, text=0)
+print(json.dumps({"mupdf": fz.VersionFitz, "pymupdf": fz.VersionBind, "js": int(m.pdf_js_supported(pd)),
+                  "pos_ok": before == xs(pg) and len(before) == 4, "dir": fz.__path__[0]}))
+"""
+
+
+def load_engine_lock():
+    if not ENGINE_LOCK.exists():
+        return None
+    try:
+        return json.loads(ENGINE_LOCK.read_text(encoding="utf-8"))
+    except ValueError as ex:
+        sys.exit("[FEHLER] engine-build.lock.json nicht lesbar: %s" % ex)
+
+
+def wheel_natives(wheel):
+    """{dateiname_klein: sha256} aller nativen Dateien im Wheel (pymupdf/*.pyd|dll|so)."""
+    out = {}
+    with zipfile.ZipFile(wheel) as z:
+        for info in z.infolist():
+            n = info.filename.rsplit("/", 1)[-1]
+            if ENGINE_NATIVE.search(n):
+                out[n.lower()] = hashlib.sha256(z.read(info)).hexdigest()
+    return out
+
+
+def verify_engine():
+    """
+    Die installierte PDF-Engine muss das geprüfte, gehärtete Wheel sein (engine-build.lock.json): gleiche nativen
+    Dateien (SHA-256), MuPDF-Version laut Lock, JavaScript nicht eingebaut, Korrektur PDFED-001 wirksam.
+    Release zusätzlich: Wheel aus einem echten Neubau (nicht --reuse-wheel), Plattform passend.
+    """
+    step("PDF-Engine prüfen (gehärtetes Wheel)")
+    lock = load_engine_lock()
+    if lock is None:
+        msg = "engine-build.lock.json fehlt – zuerst tools/build_pymupdf.py ausführen (build.bat macht das)."
+        if RELEASE:
+            sys.exit("[ABBRUCH] " + msg)
+        print("WARNUNG: " + msg + " Ohne gehärtete Engine startet das fertige Programm den PDF-Dienst nicht.")
+        return None
+    if RELEASE and lock.get("reused_wheel"):
+        sys.exit("[ABBRUCH] Release: Das Engine-Wheel stammt nicht aus einem Neubau (--reuse-wheel).")
+    wheel = ENGINE_DIST / lock["wheel"]
+    if not wheel.exists() or sha256_file(wheel) != lock["wheel_sha256"]:
+        sys.exit("[FEHLER] Engine-Wheel fehlt oder SHA-256 stimmt nicht mit engine-build.lock.json überein: %s" % wheel)
+    plat = lock.get("platform", "")
+    here = "win_amd64" if sys.platform == "win32" else "linux_x86_64" if sys.platform.startswith("linux") else sys.platform
+    if here not in lock["wheel"]:
+        msg = "Engine-Wheel %s passt nicht zu dieser Plattform (%s)." % (lock["wheel"], here)
+        if RELEASE or sys.platform == "win32":
+            sys.exit("[FEHLER] " + msg)
+        print("WARNUNG: " + msg)
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", ENGINE_CHECK], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=300)
+        info = json.loads(r.stdout.decode("utf-8").strip().splitlines()[-1])
+    except Exception as ex:
+        sys.exit("[FEHLER] Installierte PDF-Engine nicht prüfbar: %s" % ex)
+    want = lock["mupdf"]["version"]
+    problems = []
+    if info["mupdf"] != want or info["pymupdf"] != lock["pymupdf"]["version"]:
+        problems.append("Versionen %s/%s statt %s/%s" % (info["pymupdf"], info["mupdf"], lock["pymupdf"]["version"],
+                                                         want))
+    if info["js"]:
+        problems.append("PDF-JavaScript ist eingebaut")
+    if not info["pos_ok"]:
+        problems.append("Schwärzen verschiebt Text (Korrektur PDFED-001 fehlt)")
+    ref = wheel_natives(wheel)
+    inst = {}
+    for f in Path(info["dir"]).rglob("*"):
+        if f.is_file() and ENGINE_NATIVE.search(f.name):
+            inst[f.name.lower()] = sha256_file(f)
+    for n, h in ref.items():
+        if inst.get(n) != h:
+            problems.append("%s weicht vom geprüften Wheel ab" % n)
+    extra = sorted(set(inst) - set(ref))
+    if extra:
+        problems.append("zusätzliche Engine-Bibliotheken: %s" % ", ".join(extra))
+    if problems:
+        sys.exit("[FEHLER] Installierte PDF-Engine ist nicht das geprüfte, gehärtete Wheel:\n  "
+                 + "\n  ".join(problems) + "\nAbhilfe: build.bat erneut ausführen (installiert das Wheel).")
+    print("Engine OK: PyMuPDF %s / MuPDF %s (%s), JavaScript nicht eingebaut, PDFED-001 wirksam, %d native "
+          "Dateien byte-gleich mit %s." % (info["pymupdf"], info["mupdf"], plat or "?", len(ref), lock["wheel"]))
+    return {"lock": lock, "natives": ref}
+
+
+# ==========================================================================================================
+# Programm bauen
+# ==========================================================================================================
+SERVICE_SCRIPT = ROOT / "pdf_service.py"
+SERVICE_DIRNAME = "PDF-Editor-Dienst"                  # = sandbox.SERVICE_DIR
+SERVICE_MODULES = ("service", "engine", "boxes", "textengine", "formula", "textblocks", "formats", "protocol",
+                   "ipc", "geom", "sandbox", "security", "fonts", "fontTools.subset", "pymupdf")
+GUI_HIDDEN = ("client", "ipc", "protocol", "geom", "sandbox", "fonts", "dialogs", "theme", "security")
+GUI_EXCLUDE_ENGINE = ("pymupdf", "fitz", "mupdf", "engine", "service", "boxes", "textengine", "formula", "textblocks",
+                      "formats", "fontTools")
+GUI_EXCLUDE_QT = ("PySide6.QtNetwork", "PySide6.QtWebEngineCore", "PySide6.QtSvg", "PySide6.QtSvgWidgets",
+                  "PySide6.QtXml", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtPdf", "PySide6.QtSql")
+SERVICE_EXCLUDE_GUI = ("PySide6", "shiboken6", "dialogs", "theme", "pdf_editor", "client")
+NETWORK_EXCLUDES = ("tkinter", "urllib.request", "http.client", "ftplib", "smtplib", "ssl", "_ssl")
+
+
+def _pyinstaller(script, name, distpath, workpath, version, hidden=(), exclude=()):
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
+           "--name", name, "--icon", str(ICON), "--noupx",
+           "--distpath", str(distpath), "--workpath", str(workpath), "--specpath", str(BUILD)]
+    for m in hidden:
+        cmd += ["--hidden-import", m]
+    for m in exclude:
+        cmd += ["--exclude-module", m]
     if sys.platform == "win32":
         cmd += ["--version-file", str(write_version_file(version))]
-    cmd.append(str(APP))
+    cmd.append(str(script))
     subprocess.run(cmd, check=True, cwd=ROOT)
-    prune(DIST / NAME)
-    verify_bundle(DIST / NAME)
-    exe = DIST / NAME / (NAME + (".exe" if sys.platform == "win32" else ""))
-    if not exe.exists():
-        sys.exit("[FEHLER] %s wurde nicht erzeugt." % exe)
+
+
+def service_dir(appdir):
+    return appdir / SERVICE_DIRNAME
+
+
+def build_app(version):
+    """
+    Zwei getrennte Programmdateien (ab 2.0):
+      dist\\PDF-Editor\\PDF-Editor.exe                                 Oberfläche: Qt, KEINE PDF-Engine
+      dist\\PDF-Editor\\PDF-Editor-Dienst\\PDF-Editor-Dienst.exe       PDF-Dienst: PDF-Engine, KEIN Qt (Sandbox)
+    So lädt der Dienst nie Qt (die PyInstaller-Laufzeithooks für PySide6 laden Qt in JEDEM Prozess einer EXE, die
+    PySide6 enthält) und die Oberfläche kann die Engine nicht einmal versehentlich laden.
+    """
+    step("Programm bauen (Version %s): Oberfläche" % version)
+    shutil.rmtree(DIST / NAME, ignore_errors=True)
+    _pyinstaller(APP, NAME, DIST, BUILD / "pyi", version, hidden=GUI_HIDDEN,
+                 exclude=GUI_EXCLUDE_ENGINE + GUI_EXCLUDE_QT + NETWORK_EXCLUDES)
+    appdir = DIST / NAME
+    step("Programm bauen (Version %s): PDF-Dienst" % version)
+    _pyinstaller(SERVICE_SCRIPT, SERVICE_DIRNAME, appdir, BUILD / "pyi-dienst", version,
+                 hidden=SERVICE_MODULES, exclude=SERVICE_EXCLUDE_GUI + NETWORK_EXCLUDES)
+    prune(appdir)
+    service_msvc_runtime(service_dir(appdir))
+    exe = appdir / (NAME + (".exe" if sys.platform == "win32" else ""))
+    sexe = service_dir(appdir) / (SERVICE_DIRNAME + (".exe" if sys.platform == "win32" else ""))
+    for f in (exe, sexe):
+        if not f.exists():
+            sys.exit("[FEHLER] %s wurde nicht erzeugt." % f)
     if sys.platform == "win32":
-        sign_file(exe)
-        if sign_cmd():
-            verify_signature(exe)
-    inventory = binary_inventory(DIST / NAME)
-    write_sbom(DIST / NAME, version, inventory=inventory, cve_report=CVE_REPORT)
+        for f in (exe, sexe):
+            sign_file(f)
+    # ab 2.0.1: DLL-Positivlisten (relativer Pfad + SHA-256) je Anwendung – NACH allen Änderungen an Dateien
+    import dllguard
+    n_gui = dllguard.write_manifest(str(appdir), NAME, exclude_dirs=(SERVICE_DIRNAME,))
+    n_svc = dllguard.write_manifest(str(service_dir(appdir)), SERVICE_DIRNAME)
+    print("DLL-Positivlisten: Oberfläche %d, PDF-Dienst %d Bibliotheken" % (n_gui, n_svc))
+    verify_bundle(appdir)
+    inventory = binary_inventory(appdir)
+    write_sbom(appdir, version, inventory=inventory, cve_report=CVE_REPORT)
+    write_file_inventory(appdir, version)
     print("OK:", exe)
+    print("OK:", sexe)
+
+
+def _vs_install_for_engine():
+    """Visual-Studio-Installation, mit der die Engine gebaut wurde (Lock: toolchain.devenv), sonst VS 2022."""
+    tc = ((ENGINE or {}).get("lock") or {}).get("toolchain") or {}
+    if tc.get("devenv"):
+        return Path(tc["devenv"]).parents[2]           # ...\Common7\IDE\devenv.com -> Installationsordner
+    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / \
+        "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if vswhere.is_file():
+        r = subprocess.run([str(vswhere), "-products", "*", "-version", "[17.0,18.0)", "-requires",
+                            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+                           capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if line.strip() and Path(line.strip()).is_dir():
+                return Path(line.strip())
+    return None
+
+
+def _ms_signed(paths):
+    """Authenticode-Signatur gültig und von Microsoft (PowerShell Get-AuthenticodeSignature)."""
+    quoted = ",".join("'%s'" % str(p).replace("'", "''") for p in paths)
+    ps = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+          "foreach ($f in @(%s)) { $s = Get-AuthenticodeSignature -LiteralPath $f; "
+          "$subj = if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }; "
+          "'{0}|{1}|{2}' -f $s.Status, $subj, $f }" % quoted)
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    out, err = (r.stdout or ""), (r.stderr or "")
+    lines = [l for l in out.splitlines() if "|" in l]
+    if r.returncode != 0 or len(lines) != len(paths):
+        return ["Signaturprüfung nicht möglich (Exitcode %s): %s" % (r.returncode, (err.strip() or out.strip())[:400])]
+    bad = []
+    for line in lines:
+        status, subj, f = line.split("|", 2)
+        if status.strip() != "Valid" or "O=Microsoft Corporation" not in subj:
+            bad.append("%s: %s / %s" % (f, status, subj or "(nicht signiert)"))
+    return bad
+
+
+MSVC_RUNTIME_DIR = ROOT / "engine-dist" / "msvc-runtime"
+
+
+def _bundled_msvc_runtime():
+    """Mitgelieferte C++-Laufzeit (engine-dist/msvc-runtime, aus derselben Visual-Studio-Installation wie das
+    Engine-Wheel): {name: Pfad} nach SHA-256-Prüfung gegen runtime.lock.json, sonst (None, None) wenn nicht
+    vorhanden. Abweichende Prüfsumme = Abbruch (kein stiller Wechsel auf eine andere Quelle)."""
+    lockf = MSVC_RUNTIME_DIR / "runtime.lock.json"
+    if not lockf.is_file():
+        return None, None
+    try:
+        lock = json.loads(lockf.read_text(encoding="utf-8"))
+        files = lock["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit("[FEHLER] %s ist nicht lesbar." % lockf)
+    out = {}
+    for name, want in files.items():
+        f = MSVC_RUNTIME_DIR / name
+        if not f.is_file() or sha256_file(f) != want:
+            sys.exit("[FEHLER] Mitgelieferte C++-Laufzeit %s fehlt oder SHA-256 weicht von %s ab." % (f, lockf))
+        out[name.lower()] = f
+    return out, "%s (mitgeliefert, Version %s, SHA-256 geprüft)" % (MSVC_RUNTIME_DIR, lock.get("version", "?"))
+
+
+def service_msvc_runtime(sdir):
+    r"""
+    Windows, PDF-Dienst: Microsoft-C++-Laufzeit definiert bereitstellen.
+    PyInstaller findet für die Engine (msvcp140.dll) die Kopie im PySide6-Paket der Build-Umgebung und legt sie
+    samt vcruntime140*.dll unter _internal\PySide6\ ab – Qt-Ordner im Dienst sind verboten, und diese Kopien
+    liegen nicht im DLL-Suchpfad. Stattdessen: die Laufzeit aus dem Redist-Ordner GENAU der Visual-Studio-
+    Installation, mit der die Engine gebaut wurde (mindestens so neu wie deren Compiler, wie von Microsoft
+    für App-lokale Bereitstellung verlangt), Microsoft-Signatur geprüft, direkt in _internal\. Der Ordner
+    PySide6\ wird nur entfernt, wenn er ausschliesslich Laufzeit-DLLs enthält (sonst Abbruch).
+    """
+    if sys.platform != "win32":
+        return
+    internal = sdir / "_internal"
+    needed = {n.lower() for n in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")}
+    for qd in ("PySide6", "shiboken6"):
+        d = internal / qd
+        if not d.exists():
+            continue
+        files = [f for f in d.rglob("*") if f.is_file()]
+        other = [str(f.relative_to(sdir)) for f in files if not MSVC_RUNTIME.match(f.name)]
+        if other:
+            sys.exit("[FEHLER] Qt-Bestandteile im PDF-Dienst: %s" % ", ".join(other[:10]))
+        needed |= {f.name.lower() for f in files}
+        shutil.rmtree(d)
+    needed |= {f.name.lower() for f in internal.iterdir() if f.is_file() and MSVC_RUNTIME.match(f.name)
+               and not f.name.lower().startswith(("api-ms-win-", "ucrtbase"))}
+    have, crt = _bundled_msvc_runtime()
+    if have is None:                                    # keine mitgelieferte Laufzeit: Redist der Engine-Toolchain
+        vs = _vs_install_for_engine()
+        crts = sorted((vs / "VC" / "Redist" / "MSVC").glob("*/x64/Microsoft.VC14*.CRT") if vs else [],
+                      key=lambda p: [int(x) if x.isdigit() else 0 for x in p.parents[1].name.split(".")])
+        if not crts:
+            sys.exit("[FEHLER] C++-Laufzeit weder mitgeliefert (engine-dist\\msvc-runtime) noch in Visual Studio "
+                     "(VC\\Redist\\MSVC\\...\\x64\\Microsoft.VC14x.CRT) gefunden.")
+        crt = crts[-1]
+        have = {f.name.lower(): f for f in crt.iterdir() if f.is_file()}
+    missing = sorted(needed - set(have))
+    if missing:
+        sys.exit("[FEHLER] In der C++-Laufzeit (%s) fehlen: %s" % (crt, ", ".join(missing)))
+    src = [have[n] for n in sorted(needed)]
+    bad = _ms_signed(src)
+    if bad:
+        sys.exit("[FEHLER] C++-Laufzeit nicht gültig von Microsoft signiert:\n  " + "\n  ".join(bad))
+    for f in src:
+        for old in internal.iterdir():
+            if old.is_file() and old.name.lower() == f.name.lower():
+                old.unlink()
+        shutil.copy2(f, internal / f.name)
+    print("PDF-Dienst: C++-Laufzeit aus %s (%s), Microsoft-Signatur geprüft" % (crt, ", ".join(p.name for p in src)))
 
 
 FORBIDDEN_BUNDLE = ("qt6network", "qtnetwork.", "qopensslbackend", "qschannelbackend", "qcertonlybackend",
                     "qtwebengine", "qt6webengine",
-                    # Qt-Module mit bekannten Lücken, die das Programm nicht braucht (cve_review.json):
-                    # Qt6Xml: CVE-2026-15037 (in Qt 6.11.3 offen); die übrigen: Lücken in Qt 6.12.0
+                    # Qt-Module mit bekannten Lücken, die das Programm nicht braucht (cve_review.json)
                     "qt6xml", "qtxml.",
                     "qt6httpserver", "qt6websockets", "qt63d", "qt6core5compat", "qt6coap", "qt6qml", "qt6quick",
-                    # Weitere Qt-Teile, die fremde Daten lesen könnten und nicht gebraucht werden (1.9.4)
                     "qt6pdf", "qtpdf.", "qt6sql", "qt6designer", "qt6virtualkeyboard", "qt6lottie", "opengl32sw",
+                    "qt6multimedia", "qtmultimedia.",                       # ab 2.0.1 (CVE-2026-118968)
+                    # 2.0: Die Oberfläche dekodiert keine fremden Bilder/SVG mehr (macht der PDF-Dienst) –
+                    # SVG- und Bildformat-Plugins werden nicht gebraucht
+                    "qt6svg", "qtsvg.", "qsvg", "qjpeg", "qgif", "qtiff", "qwebp", "qico", "qicns", "qtga",
+                    "qwbmp", "qpdf.",
                     # OpenSSL darf nicht im Programm sein (kein Netzwerk/TLS)
                     "libssl", "libcrypto")
 # Qt-Plugins: nur diese dürfen ins Programm (alles andere entfernt prune(), verify_bundle() bricht sonst ab).
-# Bildformate: PNG/BMP sind in Qt6Gui eingebaut; JPEG/GIF/TIFF für «Bild einfügen», SVG nur für die
-# selbst erzeugten Häkchen-Grafiken des Stylesheets (theme.py). Stil: Fusion ist in Qt6Widgets eingebaut.
-# Nicht-Windows-Builds (nur Tests): Plattform-Plugins des Systems bleiben erlaubt.
-PLUGIN_ALLOW = {"imageformats": {"qjpeg", "qgif", "qtiff", "qsvg"},
-                "platforms": {"qwindows"}}
+# Stil: Fusion ist in Qt6Widgets eingebaut. Bildformate: nur die in Qt6Gui eingebauten (für selbst erzeugte
+# PNG-Grafiken und die Zwischenablage). Nicht-Windows-Builds (nur Tests): Plattform-Plugins bleiben erlaubt.
+PLUGIN_ALLOW = {"platforms": {"qwindows"}}
 PLUGIN_ALLOW_NONWIN_DIRS = {"platforms", "platformthemes", "platforminputcontexts", "xcbglintegrations",
                             "egldeviceintegrations", "wayland-decoration-client", "wayland-graphics-integration-client",
                             "wayland-shell-integration"}
-# Bildleser, die Qt im fertigen Programm anbieten darf: in Qt6Gui eingebaut (bmp, png, pbm, pgm, ppm, xbm, xpm –
-# nicht entfernbar, fremde Bilder lässt security.ALLOWED_IMAGE_FORMATS trotzdem nur als PNG/JPEG/BMP/GIF/TIFF zu)
-# und die erlaubten Plugins.
-QT_IMAGE_FORMATS_ALLOWED = {"bmp", "png", "pbm", "pgm", "ppm", "xbm", "xpm", "jpeg", "jpg", "jfif", "gif", "tif",
-                            "tiff", "svg", "svgz"}
-# Qt-Module (Python), die das Programm laden darf
+QT_IMAGE_FORMATS_ALLOWED = {"bmp", "png", "pbm", "pgm", "ppm", "xbm", "xpm"}
 QT_MODULES_ALLOWED = {"QtCore", "QtGui", "QtWidgets", "QtPrintSupport"}
 SECRET_SUFFIXES = (".pfx", ".p12", ".pem", ".key", ".snk", ".jks")
 
 
+def grant_appcontainer_access(appdir):
+    """
+    Windows: Der PDF-Dienst läuft im AppContainer und braucht Lese-/Ausführrechte auf den Programmordner
+    («ALLE ANWENDUNGSPAKETE», wie Program Files). Das Setup setzt dasselbe Recht im Installationsordner.
+    """
+    if sys.platform != "win32":
+        return
+    subprocess.run(["icacls", str(appdir), "/grant", "%s:(OI)(CI)(RX)" % APPCONTAINER_ALL_PACKAGES, "/T", "/Q"],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
 def verify_bundle(appdir):
     """Sicherheitsprüfung des gebauten Programms (Abbruch bei Fund)."""
-    step("Programm prüfen (Netzwerk-Bestandteile, Schlüssel, Prüfprozess)")
+    step("Programm prüfen (Bestandteile, Engine, Sandbox-Selbsttest)")
     bad = []
     for f in appdir.rglob("*"):
         n = f.name.lower()
         if f.is_file() and (any(x in n for x in FORBIDDEN_BUNDLE) or n.endswith(SECRET_SUFFIXES)):
             bad.append(str(f.relative_to(appdir)))
     bad += ["Qt-Plugin ausserhalb der Positivliste: " + p for p in unexpected_plugins(appdir)]
+    bad += engine_bundle_problems(appdir)
+    bad += separation_problems(appdir)
     if bad:
-        sys.exit("[FEHLER] Unerwartete Bestandteile im Programm:\n  " + "\n  ".join(bad[:20]))
+        sys.exit("[FEHLER] Unerwartete oder abweichende Bestandteile im Programm:\n  " + "\n  ".join(bad[:30]))
     exe = appdir / (NAME + (".exe" if sys.platform == "win32" else ""))
     if not exe.exists():
         sys.exit("[FEHLER] Programmdatei fehlt: %s" % exe)
-    import json
-    import pymupdf
+    grant_appcontainer_access(appdir)
     flags = 0x08000000 if sys.platform == "win32" else 0
-    # 1) Prüfprozess des fertigen Programms: muss funktionieren UND die Ressourcengrenze bestätigen
-    d = pymupdf.open()
-    d.new_page().insert_text((72, 72), "Probe")
-    try:
-        proc = subprocess.run([str(exe), "--pdf-probe"], input=b'{"mode": "open"}\n' + d.tobytes(),
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, creationflags=flags)
-    except Exception as ex:
-        sys.exit("[FEHLER] Prüfprozess des fertigen Programms nicht startbar: %s" % ex)
-    out = proc.stdout
-    k = out.find(b"PDFEPROBE2\n")
-    try:
-        n = int(out[k + 11:k + 23])
-        res = json.loads(out[k + 23:k + 23 + n].decode("utf-8"))
-    except Exception:
-        res = {}
-    info = res.get("info") or {}
-    if k < 0 or not res.get("ok") or info.get("pages") != 1:
-        sys.exit("[FEHLER] Prüfprozess des fertigen Programms funktioniert nicht (Code %s): %s"
-                 % (proc.returncode, (res.get("error") or out[-500:])))
-    if info.get("limited") is not True:
-        sys.exit("[FEHLER] Prüfprozess des fertigen Programms ohne bestätigte Ressourcenbegrenzung – "
-                 "Build abgebrochen.")
-    print("Prüfprozess OK – Ressourcengrenzen aktiv und bestätigt: %s" % info.get("limits"))
-    # 2) Selbsttest im fertigen Programm: Netzwerksperre wirksam, keine Netzwerk-/TLS-Module geladen
     try:
         proc = subprocess.run([str(exe), "--selftest-security"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              timeout=180, creationflags=flags)
+                              timeout=300, creationflags=flags)
         st = json.loads(proc.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
     except Exception as ex:
         sys.exit("[FEHLER] Sicherheits-Selbsttest des fertigen Programms nicht möglich: %s" % ex)
-    if st.get("network_failures") or st.get("forbidden_loaded"):
-        sys.exit("[FEHLER] Sicherheits-Selbsttest fehlgeschlagen: Netzwerksperre %s, geladene Module %s"
-                 % (st.get("network_failures") or "ok", st.get("forbidden_loaded") or "keine"))
-    if st.get("signing_blocked") is not True:
-        sys.exit("[FEHLER] Signier-Funktionen der PDF-Engine im fertigen Programm nicht gesperrt (CVE-2026-112036).")
-    print("Signier-Funktionen gesperrt (CVE-2026-112036); MuPDF %s, Qt %s im Programm." % (st.get("mupdf"), st.get("qt")))
-    fmts = st.get("image_formats")
-    extra = sorted(set(fmts or ["?"]) - QT_IMAGE_FORMATS_ALLOWED)
-    if extra:
-        sys.exit("[FEHLER] Unerwartete Qt-Bildleser im fertigen Programm: %s" % ", ".join(extra))
-    mods = st.get("qt_modules") or []
-    bad_mods = [m for m in mods if m.split(".")[1] not in QT_MODULES_ALLOWED]
-    if bad_mods:
-        sys.exit("[FEHLER] Unerwartete Qt-Module im fertigen Programm geladen: %s" % ", ".join(bad_mods))
-    print("Qt %s: Bildleser %s; Module %s." % (st.get("qt"), ", ".join(fmts), ", ".join(mods)))
-    hard = [m for m in st.get("importable") or [] if m in ("PySide6.QtNetwork", "http.client", "urllib.request",
-                                                          "ftplib", "smtplib")]
-    if hard:
-        sys.exit("[FEHLER] Netzwerk-Module im fertigen Programm enthalten: %s" % ", ".join(hard))
+    problems = selftest_problems(st, ENGINE)
+    if problems:
+        sys.exit("[FEHLER] Sicherheits-Selbsttest des fertigen Programms fehlgeschlagen:\n  " + "\n  ".join(problems)
+                 + "\n(Details: %s --sandbox-diagnose)" % exe.name)
+    svc = st["service"][0]
+    print("PDF-Dienst in der Sandbox gestartet: %s, %d innere + %d äussere Prüfungen bestanden; MuPDF %s, "
+          "JavaScript nicht eingebaut, Signier-Funktionen gesperrt (%d), PDFED-001 wirksam."
+          % (svc["level"], len(svc["inner"]), len(svc["outer"]), svc["engine"]["mupdf"],
+             svc["engine"]["signing_blocked"]))
+    print("Oberfläche: PDF-Engine nicht geladen; Qt %s, Bildleser %s, Module %s."
+          % (st.get("qt"), ", ".join(st.get("image_formats") or []), ", ".join(st.get("qt_modules") or [])))
     if st.get("importable"):
         print("Hinweis: im Programm vorhanden, aber nicht geladen: %s" % ", ".join(st["importable"]))
-    print("Netzwerksperre im fertigen Programm wirksam (Selbsttest), keine Netzwerk-/TLS-Module geladen.")
-    print("Keine Netzwerk-/TLS-Bestandteile, keine Schlüsseldateien gefunden.")
+    if st.get("builtin_network"):
+        print("Hinweis: fest im Python-Interpreter übersetzt (nicht entfernbar): %s – Netzwerk ist zur Laufzeit "
+              "gesperrt; für Windows-Builds python.org-Python verwenden." % ", ".join(st["builtin_network"]))
+
+
+def selftest_problems(st, engine, windows=None):
+    """Auswertung von --selftest-security (auch in tests/qt_test.py geprüft)."""
+    p = []
+    if st.get("network_failures"):
+        p.append("Netzwerksperre unvollständig: %s" % st["network_failures"])
+    if st.get("forbidden_loaded"):
+        p.append("Netzwerk-/TLS-Module geladen: %s" % st["forbidden_loaded"])
+    if st.get("engine_in_gui") or st.get("engine_in_gui_after"):
+        p.append("Die Oberfläche hat die PDF-Engine geladen: %s" % (st.get("engine_in_gui") or st.get("engine_in_gui_after")))
+    hard = [m for m in st.get("importable") or [] if m in ("PySide6.QtNetwork", "http.client", "urllib.request",
+                                                          "ftplib", "smtplib", "ssl", "_ssl", "PySide6.QtSvg",
+                                                          "PySide6.QtXml")]
+    if hard:
+        p.append("Nicht erlaubte Module im Programm enthalten: %s" % ", ".join(hard))
+    if st.get("builtin_network") and "_ssl" in st["builtin_network"] and (windows if windows is not None
+                                                                           else sys.platform == "win32"):
+        p.append("TLS-Modul fest im Python-Interpreter übersetzt: %s (python.org-Python verwenden)"
+                 % ", ".join(st["builtin_network"]))
+    extra = sorted(set(st.get("image_formats") or ["?"]) - QT_IMAGE_FORMATS_ALLOWED)
+    if extra:
+        p.append("Unerwartete Qt-Bildleser: %s" % ", ".join(extra))
+    bad_mods = [m for m in st.get("qt_modules") or [] if m.split(".")[1] not in QT_MODULES_ALLOWED]
+    if bad_mods:
+        p.append("Unerwartete Qt-Module geladen: %s" % ", ".join(bad_mods))
+    # ab 2.0.1: sichere DLL-Suchreihenfolge, Positivliste der Oberfläche, widerspruchsfreie Grenzen
+    if not (st.get("dll_search") or [False])[0]:
+        p.append("Sichere DLL-Suchreihenfolge nicht gesetzt: %s" % (st.get("dll_search") or ["-", "fehlt"])[1])
+    dg = st.get("dll_gui") or {}
+    if not dg.get("ok") or not dg.get("manifest"):
+        p.append("DLL-Positivliste der Oberfläche nicht bestanden: %s" % (dg.get("violations") or "Liste fehlt"))
+    if st.get("limits_problems") is None or st.get("limits_problems"):
+        p.append("Ressourcengrenzen widersprüchlich: %s" % st.get("limits_problems"))
+    svc = (st.get("service") or [{}])[0]
+    if not svc.get("ok"):
+        p.append("PDF-Dienst startet nicht in der Sandbox: %s" % svc.get("error"))
+        return p
+    if not any("Positivliste" in c[0] for c in svc.get("inner") or []):
+        p.append("PDF-Dienst meldet keine Prüfung der DLL-Positivliste")
+    want_level = "windows-appcontainer" if (windows if windows is not None else sys.platform == "win32") \
+        else "linux-dev"
+    if svc.get("level") != want_level:
+        p.append("Sandbox-Stufe %s statt %s" % (svc.get("level"), want_level))
+    failed = [c for c in (svc.get("inner") or []) + (svc.get("outer") or []) if not c[1]]
+    if failed or not svc.get("inner") or not svc.get("outer"):
+        p.append("Sandbox-Prüfungen nicht bestanden: %s" % failed)
+    eng = svc.get("engine") or {}
+    if eng.get("js_compiled") is not False:
+        p.append("PDF-JavaScript in der Engine eingebaut")
+    if not eng.get("redaction_position_ok"):
+        p.append("Korrektur PDFED-001 im fertigen Programm nicht wirksam")
+    if not eng.get("signing_blocked"):
+        p.append("Signier-Funktionen der Engine nicht gesperrt")
+    if engine and eng.get("mupdf") != engine["lock"]["mupdf"]["version"]:
+        p.append("MuPDF %s im Programm statt %s (Lock)" % (eng.get("mupdf"), engine["lock"]["mupdf"]["version"]))
+    return p
+
+
+QT_FILE = re.compile(r"(^|[/\\])(pyside6|shiboken6)([/\\]|$)|(^|[/\\])(lib)?qt6\w*\.(dll|so)", re.I)
+ENGINE_FILE = re.compile(r"(^|[/\\])(pymupdf|fitz|fonttools)([/\\]|$)|mupdf", re.I)
+
+
+def separation_problems(appdir):
+    """Oberfläche ohne PDF-Engine, Dienst ohne Qt (Dateien im jeweiligen Teil des Programms)."""
+    bad = []
+    sdir = service_dir(appdir)
+    if not sdir.is_dir():
+        return ["PDF-Dienst fehlt im Programm (%s)" % SERVICE_DIRNAME]
+    for f in appdir.rglob("*"):
+        if not f.is_file():
+            continue
+        rel = str(f.relative_to(appdir)).replace("\\", "/")
+        in_service = sdir in f.parents
+        if in_service and QT_FILE.search(rel[len(SERVICE_DIRNAME) + 1:]):
+            bad.append("Qt im PDF-Dienst: %s" % rel)
+        if not in_service and ENGINE_FILE.search(rel):
+            bad.append("PDF-Engine in der Oberfläche: %s" % rel)
+    return bad[:20]
+
+
+def engine_bundle_problems(appdir):
+    """Engine-Bibliotheken im PDF-Dienst == geprüftes Wheel; keine weitere MuPDF-Kopie."""
+    if ENGINE is None:
+        return [] if not RELEASE else ["Engine nicht geprüft (engine-build.lock.json fehlt)"]
+    ref = ENGINE["natives"]
+    found = {}
+    bad = []
+    root = service_dir(appdir).resolve()
+    for f in service_dir(appdir).rglob("*"):
+        if not f.is_file():
+            continue
+        if f.is_symlink():                               # Linux-Build: Verweis auf die Datei im Engine-Ordner
+            target = f.resolve()
+            if root not in target.parents or not target.is_file():
+                bad.append("Verweis zeigt aus dem Programmordner heraus: %s" % f.relative_to(appdir))
+            continue
+        n = f.name.lower()
+        if n in ref:
+            found.setdefault(n, []).append(f)
+        elif "mupdf" in n and ENGINE_NATIVE.search(n):
+            bad.append("Unbekannte MuPDF-Bibliothek im PDF-Dienst: %s" % f.relative_to(service_dir(appdir)))
+    for n, h in ref.items():
+        if n not in found:
+            bad.append("Engine-Bibliothek fehlt im PDF-Dienst: %s" % n)
+        for f in found.get(n, []):
+            if sha256_file(f) != h:
+                bad.append("%s weicht vom geprüften Engine-Wheel ab" % f.relative_to(service_dir(appdir)))
+        if len(found.get(n, [])) > 1:
+            bad.append("Engine-Bibliothek %s mehrfach im PDF-Dienst" % n)
+    return bad
 
 
 def _plugin_stem(f):
@@ -270,9 +645,9 @@ def prune(appdir, windows=None):
     return removed
 
 
-RELEASE = "--release" in sys.argv or os.environ.get("PDFEDITOR_RELEASE", "").strip() == "1"
-
-
+# ==========================================================================================================
+# Signatur
+# ==========================================================================================================
 def sign_cmd():
     """signtool-Befehl, falls ein Zertifikat konfiguriert ist (sonst None; bei --release: Abbruch)."""
     thumb = os.environ.get("PDFEDITOR_SIGN_THUMBPRINT", "").strip()
@@ -308,8 +683,13 @@ def verify_signature(path):
     print("Signatur geprüft:", path)
 
 
+# ==========================================================================================================
+# Bibliotheken: Versionen, Herkunft, Zuordnung
+# ==========================================================================================================
 QT_LIB = re.compile(r"^(lib)?qt6core(\.so\.6|\.dll)$", re.I)
 PY_LIB = re.compile(r"^(lib)?python3\.?\d+(\.dll|\.so(\.[\d.]+)?)$", re.I)
+QT_ANY_DLL = re.compile(r"^qt6\w*\.dll$", re.I)
+NATIVE = re.compile(r"(\.dll|\.pyd|\.exe|\.so(\.[\d.]+)?)$", re.I)
 
 
 def _pe_version(path):
@@ -328,9 +708,6 @@ def _pe_version(path):
         return None
 
 
-QT_ANY_DLL = re.compile(r"^qt6\w*\.dll$", re.I)
-
-
 def _pe_qt_imports(path):
     """Qt-/PySide-Bibliotheken, die eine Windows-DLL/PYD importiert (pefile)."""
     import pefile
@@ -344,10 +721,7 @@ def _pe_qt_imports(path):
 
 
 def missing_qt_dependencies(appdir):
-    """
-    Windows-Bundle: Jede DLL/PYD, die eine Qt-/PySide-Bibliothek importiert, muss sie im Programm finden.
-    Schützt davor, dass prune() etwas entfernt, das noch gebraucht wird (sonst Absturz erst beim Anwender).
-    """
+    """Windows-Bundle: Jede DLL/PYD, die eine Qt-/PySide-Bibliothek importiert, muss sie im Programm finden."""
     files = [f for f in appdir.rglob("*") if f.is_file() and f.suffix.lower() in (".dll", ".pyd")]
     present = {f.name.lower() for f in files}
     missing = []
@@ -378,8 +752,7 @@ def inventory_problems(inv, qt, py):
 
 
 def reference_hashes():
-    """SHA-256 aller Bibliotheken der installierten Pakete PySide6/shiboken6 (Build-Umgebung), Schlüssel =
-    Pfad ab dem Paketordner in Kleinbuchstaben, z. B. 'pyside6/qt6core.dll'."""
+    """SHA-256 aller Bibliotheken der installierten Pakete PySide6/shiboken6 (Build-Umgebung)."""
     import importlib.util
     ref = {}
     for pkg in ("PySide6", "shiboken6"):
@@ -390,14 +763,12 @@ def reference_hashes():
         for f in base.rglob("*"):
             n = f.name.lower()
             if f.is_file() and (n.endswith((".dll", ".pyd")) or ".so" in n):
-                ref[(pkg + "/" + str(f.relative_to(base))).replace("\\", "/").lower()] = \
-                    hashlib.sha256(f.read_bytes()).hexdigest()
+                ref[(pkg + "/" + str(f.relative_to(base))).replace("\\", "/").lower()] = sha256_file(f)
     return ref
 
 
 def hash_mismatches(inv, ref):
-    """Bibliotheken aus PySide6/shiboken6 im Programm, die nicht byte-gleich mit der Build-Umgebung sind
-    (erkennt Versionsmischungen auch bei Dateien ohne Versionsangabe, z. B. pyside6.abi3.dll, *.pyd)."""
+    """Bibliotheken aus PySide6/shiboken6 im Programm, die nicht byte-gleich mit der Build-Umgebung sind."""
     bad = []
     for item in inv:
         low = item["file"].lower()
@@ -411,14 +782,50 @@ def hash_mismatches(inv, ref):
     return bad
 
 
+STDLIB_EXT = re.compile(r"^(_[a-z0-9_]+|select|unicodedata|pyexpat|winsound|_overlapped)"
+                        r"(\.cp\d+-win_amd64|\.cpython-\d+[\w-]*)?\.(pyd|so)$", re.I)
+PY_RUNTIME_LIBS = re.compile(r"^(python3\d*\.dll|python3\.dll|libpython3[\d.]*\.so[\d.]*|libffi[-\w.]*\.(dll|so[\d.]*)|"
+                             r"sqlite3\.dll|libz\.so[\d.]*|libexpat\.so[\d.]*|libbz2\.so[\d.]*|liblzma\.so[\d.]*|"
+                             r"libmpdec\.so[\d.]*|libuuid\.so[\d.]*|libcrypt\.so[\d.]*|libreadline\.so[\d.]*|"
+                             r"libtinfo\.so[\d.]*|libncursesw?\.so[\d.]*|libgdbm[\w.]*\.so[\d.]*)$", re.I)
+MSVC_RUNTIME = re.compile(r"^(vcruntime140(_1)?|msvcp140(_\d+|_codecvt_ids|_atomic_wait)?|concrt140|"
+                          r"ucrtbase|api-ms-win-[\w-]+)\.dll$", re.I)
+LINUX_SYSTEM = re.compile(r"^(libstdc\+\+|libgcc_s|libc|libm|libdl|libpthread|librt|libGL|libEGL|libX\w*|libxcb[\w-]*|"
+                          r"libxkbcommon[\w-]*|libfontconfig|libfreetype|libglib-2\.0|libgthread-2\.0|libgobject-2\.0|"
+                          r"libdbus-1|libsystemd|libgssapi_krb5|libkrb5\w*|libk5crypto|libcom_err|libkeyutils|libpng\d*|"
+                          r"libharfbuzz|libgraphite2|libbrotli\w*|libpcre2[\w-]*|libicu\w+|libzstd|libcap|libgcrypt|"
+                          r"liblz4|libgpg-error|libmd|libbsd|libXau|libXdmcp|libuuid|libdouble-conversion|"
+                          r"libwayland[\w-]*|libffi|libexpat|libz|libbz2|liblzma)\.so[\d.]*$", re.I)
+
+
+def classify(rel):
+    """Bundle-Datei -> Bestandteil (für SBOM und die Prüfung auf unbekannte native Dateien)."""
+    low = rel.replace("\\", "/").lower()
+    n = low.rsplit("/", 1)[-1]
+    if "/pymupdf/" in "/" + low or "mupdf" in n:
+        return "PyMuPDF/MuPDF (gehärtet)"
+    if "/pyside6/" in "/" + low or "/shiboken6/" in "/" + low or n.startswith(("qt6", "libqt6", "pyside6", "shiboken6")):
+        return "Qt/PySide6"
+    if "/fonttools/" in "/" + low:
+        return "fontTools"
+    if n in (NAME.lower() + ".exe", NAME.lower()):
+        return "PDF Editor (PyInstaller-Startprogramm, Oberfläche)"
+    if n in (SERVICE_DIRNAME.lower() + ".exe", SERVICE_DIRNAME.lower()):
+        return "PDF Editor (PyInstaller-Startprogramm, PDF-Dienst)"
+    if MSVC_RUNTIME.match(n):
+        return "Microsoft Visual C++ / UCRT-Laufzeit"
+    if PY_LIB.match(n) or PY_RUNTIME_LIBS.match(n) or STDLIB_EXT.match(n) or "/lib-dynload/" in low:
+        return "Python-Laufzeit"
+    if sys.platform != "win32" and (LINUX_SYSTEM.match(n) or re.match(r"^lib[\w+.-]*\.so(\.[\d.]+)?$", n)):
+        return "Linux-Systembibliothek (nur Test-Build)"
+    return None
+
+
 def binary_inventory(appdir):
-    """
-    Alle Bibliotheken (DLL/so/pyd) im Programm mit SHA-256 und – unter Windows – Dateiversion.
-    Prüft, dass alle Qt-Bibliotheken und -Plugins sowie die Python-Bibliothek genau die Versionen der
-    Build-Umgebung haben (keine Versionsmischung) und dass keine benötigte Qt-Bibliothek fehlt. Abbruch bei Abweichung.
-    """
+    """Alle nativen Dateien mit SHA-256, Dateiversion (Windows) und Zuordnung. Prüft Versionsmischungen,
+    fehlende Qt-Abhängigkeiten und unbekannte native Dateien (Release: Abbruch)."""
     import platform
-    step("Bibliotheken im Programm prüfen (Versionen, Abhängigkeiten)")
+    step("Bibliotheken im Programm prüfen (Versionen, Abhängigkeiten, Zuordnung)")
     try:
         from PySide6 import QtCore
         qt = QtCore.qVersion()
@@ -427,11 +834,10 @@ def binary_inventory(appdir):
     py = platform.python_version()
     inv = []
     for f in sorted(appdir.rglob("*")):
-        n = f.name.lower()
-        if not f.is_file() or not (n.endswith((".dll", ".pyd", ".exe")) or ".so" in n):
+        if not f.is_file() or not NATIVE.search(f.name):
             continue
-        item = {"file": str(f.relative_to(appdir)).replace("\\", "/"),
-                "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+        rel = str(f.relative_to(appdir)).replace("\\", "/")
+        item = {"file": rel, "sha256": sha256_file(f), "component": classify(rel)}
         if sys.platform == "win32":
             item["file_version"] = _pe_version(f)
         inv.append(item)
@@ -441,22 +847,29 @@ def binary_inventory(appdir):
     if bad:
         sys.exit("[FEHLER] Unerwartete Bibliotheksversionen oder fehlende Bibliotheken im Programm:\n  "
                  + "\n  ".join(bad))
-    qt_files = [i["file"] for i in inv if "pyside6/" in i["file"].lower()]
-    print("%d Bibliotheken erfasst, davon %d aus PySide6/Qt (Qt %s, Python %s)." % (len(inv), len(qt_files), qt, py))
+    unknown = [i["file"] for i in inv if not i["component"]]
+    if unknown:
+        msg = "Native Dateien ohne bekannte Herkunft (ungelöstes Risiko): " + ", ".join(unknown[:15])
+        if RELEASE:
+            sys.exit("[ABBRUCH] " + msg)
+        print("WARNUNG: " + msg)
+    print("%d native Dateien erfasst (Qt %s, Python %s), %d ohne Zuordnung." % (len(inv), qt, py, len(unknown)))
     return inv
 
 
+# ==========================================================================================================
+# CVE-Prüfung
+# ==========================================================================================================
 def run_cve_check():
-    """CVE-Prüfung vor dem Bauen (cve_check.py). Release: blockiert bei kritischen/hohen/unbekannten Lücken
-    ohne gültige Ausnahme und ohne erfolgreiche Online-Prüfung."""
-    import json
+    """CVE-Prüfung vor dem Bauen (cve_check.py). Ein unvollständiger Scan gilt nie als Erfolg."""
     import cve_check
-    step("CVE-Prüfung der Abhängigkeiten")
+    step("CVE-Prüfung (native Bestandteile + Python-Pakete)")
     offline = "--cve-offline" in sys.argv
     if offline:
         print("Hinweis: --cve-offline – keine Abfrage bei pypi.org.")
     try:
-        rep = cve_check.run(release=RELEASE, online=not offline)
+        rep = cve_check.run(release=RELEASE, online=not offline,
+                            engine_lock=ENGINE["lock"] if ENGINE else cve_check.load_engine_lock())
     except cve_check.CveCheckError as ex:
         sys.exit("[FEHLER] CVE-Prüfung nicht möglich: %s" % ex)
     print(cve_check.format_report(rep))
@@ -464,26 +877,72 @@ def run_cve_check():
     (OUTPUT / "cve-report.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False, default=str),
                                            encoding="utf-8")
     if rep["blocked"]:
-        sys.exit("[ABBRUCH] Release blockiert: offene kritische/hohe/unbekannte Sicherheitslücken ohne gültige "
-                 "Ausnahme oder Online-Prüfung fehlgeschlagen (Details oben, output\\cve-report.json, "
-                 "Ausnahmen in cve_review.json).")
-    if any(f["blocking"] for f in rep["findings"]) or rep["problems"]:
-        print("WARNUNG: Für einen Release-Build müssten diese Punkte erst behoben oder begründet werden.")
+        sys.exit("[ABBRUCH] Release blockiert: offene kritische/hohe/unbekannte Lücken ohne gültige Ausnahme, "
+                 "ungültige Ausnahmen oder unvollständige Prüfung (Details oben, output\\cve-report.json).")
+    if cve_check.exit_code(rep) != 0:
+        print("WARNUNG: Prüfung UNVOLLSTÄNDIG bzw. mit offenen Punkten – für einen Release müssten diese erst "
+              "behoben oder begründet werden (dieser Build ist KEIN geprüfter Release).")
     return rep
 
 
-CVE_REPORT = None
+# ==========================================================================================================
+# Update-Prüfung (nur Hinweis)
+# ==========================================================================================================
+def run_update_check():
+    """Neuere Versionen der Bestandteile melden (update_check.py). Ändert nichts, bricht den Build nie ab."""
+    if "--no-update-check" in sys.argv:
+        print("Hinweis: --no-update-check – keine Update-Prüfung.")
+        return None
+    step("Update-Prüfung (neuere Versionen der Bestandteile – nur Hinweis, es wird nichts geändert)")
+    try:
+        import update_check
+        rep = update_check.run(online="--cve-offline" not in sys.argv,
+                               engine_lock=ENGINE["lock"] if ENGINE else None)
+        print(update_check.format_report(rep))
+        OUTPUT.mkdir(exist_ok=True)
+        (OUTPUT / "update-report.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False),
+                                                  encoding="utf-8")
+        return rep
+    except Exception as ex:                       # Hinweis-Funktion: nie Grund für einen Abbruch
+        print("Update-Prüfung nicht möglich (%s: %s) – Versionen NICHT geprüft." % (type(ex).__name__, ex))
+        return None
+
+
+# ==========================================================================================================
+# SBOM und Dateiliste
+# ==========================================================================================================
+def python_runtime_components():
+    """Versionen der in Python eingebauten Bibliotheken (soweit von Python selbst auslesbar)."""
+    import platform
+    out = [{"name": "CPython", "version": platform.python_version(), "license": "PSF-2.0"}]
+    try:
+        import zlib
+        out.append({"name": "zlib (Python)", "version": zlib.ZLIB_RUNTIME_VERSION, "license": "Zlib"})
+    except Exception:
+        pass
+    try:
+        import pyexpat
+        out.append({"name": "expat (Python)", "version": pyexpat.EXPAT_VERSION.replace("expat_", ""),
+                    "license": "MIT"})
+    except Exception:
+        pass
+    for name, mod in (("libffi (Python)", "_ctypes"), ("bzip2 (Python)", "_bz2"), ("liblzma (Python)", "_lzma"),
+                      ("mpdecimal (Python)", "_decimal")):
+        try:
+            m = __import__(mod)
+            ver = getattr(m, "__libmpdec_version__", None) if mod == "_decimal" else None
+            out.append({"name": name, "version": ver, "license": None})
+        except Exception:
+            pass
+    return out
 
 
 def write_sbom(appdir, version, inventory=None, cve_report=None):
     """
-    Stückliste (SBOM, CycloneDX-JSON) des fertigen Programms: Python-Pakete (Version, Lizenz, Hash aus
-    requirements*.txt), PDF-Engine und Qt-Version sowie JEDE Programmdatei im Bundle mit SHA-256.
-    Ob ein Paket tatsächlich im Programm steckt, wird anhand der PyInstaller-Listen (PYZ/COLLECT) geprüft:
-    nur dort gefundene Pakete erhalten scope «required», reine Build-Werkzeuge scope «excluded».
-    Liegt neben dem Setup im Ordner «output».
+    Stückliste (SBOM, CycloneDX 1.5) des fertigen Programms: Python-Pakete, die gehärtete PDF-Engine mit allen
+    eingebauten Fremdbibliotheken (aus engine-build.lock.json, Commit/Version/Lizenz/gelinkt), Qt mit den
+    mitgebrachten Fremdbibliotheken, Python-Laufzeit, CVE-Befunde und jede Datei mit SHA-256 und Zuordnung.
     """
-    import json
     import uuid
     from importlib import metadata
     hashes = {}
@@ -497,10 +956,11 @@ def write_sbom(appdir, version, inventory=None, cve_report=None):
             if h and cur:
                 hashes.setdefault(cur, []).append(h.group(1))
     tocs = ""
-    for toc in ("PYZ-00.toc", "COLLECT-00.toc"):
-        f = BUILD / "pyi" / NAME / toc
-        if f.exists():
-            tocs += f.read_text(encoding="utf-8", errors="replace")
+    for work, nm in ((BUILD / "pyi", NAME), (BUILD / "pyi-dienst", SERVICE_DIRNAME)):
+        for toc in ("PYZ-00.toc", "COLLECT-00.toc"):
+            f = work / nm / toc
+            if f.exists():
+                tocs += f.read_text(encoding="utf-8", errors="replace")
     tocs = tocs.replace("\\\\", "/").replace("\\", "/")
 
     def bundled(dist):
@@ -515,11 +975,12 @@ def write_sbom(appdir, version, inventory=None, cve_report=None):
                     return True
         return False
     comps = []
+    lock = ENGINE["lock"] if ENGINE else load_engine_lock()
     for dist in sorted(metadata.distributions(), key=lambda d: (d.metadata["Name"] or "").lower()):
         name = dist.metadata["Name"] or "?"
         key = name.lower().replace("_", "-")
         inside = bundled(dist) if tocs else None
-        c = {"type": "library", "name": name, "version": dist.version,
+        c = {"type": "library", "name": name, "version": dist.version, "bom-ref": "py:%s" % key,
              "purl": "pkg:pypi/%s@%s" % (key, dist.version)}
         if inside is not None:
             c["scope"] = "required" if inside else "excluded"
@@ -530,57 +991,118 @@ def write_sbom(appdir, version, inventory=None, cve_report=None):
             c["licenses"] = [{"license": {"name": lic}}]
         if key in hashes:
             c["hashes"] = [{"alg": "SHA-256", "content": h} for h in hashes[key]]
+        if key == "pymupdf" and lock:
+            c["purl"] = "pkg:pypi/pymupdf@%s" % dist.version
+            c["description"] = ("Gehärtet selbst gebaut (tools/build_pymupdf.py) aus sdist SHA-256 %s, Wheel %s "
+                                "SHA-256 %s" % (lock["pymupdf"].get("sdist_sha256"), lock["wheel"],
+                                                lock["wheel_sha256"]))
         comps.append(c)
-    try:
-        import pymupdf
-        comps.append({"type": "library", "name": "MuPDF", "version": pymupdf.VersionFitz,
-                      "description": "PDF-Engine (in PyMuPDF enthalten)"})
-    except Exception:
-        pass
+    if lock:
+        mu = lock["mupdf"]
+        comps.append({"type": "library", "name": "MuPDF", "version": mu["version"], "bom-ref": "native:mupdf",
+                      "purl": "pkg:github/ArtifexSoftware/mupdf@%s" % mu["commit"],
+                      "licenses": [{"license": {"id": "AGPL-3.0-or-later"}}],
+                      "description": "PDF-Engine im PDF-Dienst; Härtung: %s; lokale Korrekturen: %s; enthaltene "
+                                     "Sicherheitskorrekturen: %s" % (
+                                         ", ".join(mu.get("hardening", [])),
+                                         ", ".join("%s (%s)" % kv for kv in (mu.get("patches") or {}).items()),
+                                         ", ".join("%s %s" % (k[:12], v) for k, v in
+                                                   (mu.get("required_fixes") or {}).items()))})
+        for t in lock.get("thirdparty", []):
+            c = {"type": "library", "name": t["name"], "version": t["version"],
+                 "bom-ref": "native:%s" % t["path"].rsplit("/", 1)[-1],
+                 "scope": "required" if t["linked"] else "excluded",
+                 "description": "in MuPDF eingebaut" if t["linked"] else
+                                "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)"}
+            if t.get("commit"):
+                c["properties"] = [{"name": "source:commit", "value": t["commit"]}]
+            if t.get("override"):
+                c.setdefault("properties", []).append({"name": "pdf-editor:override", "value": t["override"]["reason"]})
+            for fx, what in (t.get("verified_fixes") or {}).items():
+                c.setdefault("properties", []).append({"name": "pdf-editor:verified-fix", "value": "%s %s" % (fx, what)})
+            if t.get("license"):
+                c["licenses"] = [{"expression": t["license"]}]
+            comps.append(c)
     try:
         from PySide6 import QtCore
-        comps.append({"type": "library", "name": "Qt", "version": QtCore.qVersion(),
-                      "description": "Oberfläche (in PySide6-Essentials enthalten)"})
+        qt = QtCore.qVersion()
+        comps.append({"type": "library", "name": "Qt", "version": qt, "bom-ref": "native:qt",
+                      "licenses": [{"expression": "LGPL-3.0-only"}],
+                      "description": "Oberfläche (PySide6-Essentials); verarbeitet keine fremden PDF-, Bild- oder "
+                                     "Schriftdaten"})
+        import cve_check
+        for _key, name, ver, lic, linked, where in cve_check.QT_THIRDPARTY.get(qt, []):
+            comps.append({"type": "library", "name": name, "version": ver or "unbekannt (ungeprüft)",
+                          "scope": "required" if linked else "excluded",
+                          "licenses": [{"expression": lic}], "description": "in Qt %s enthalten: %s" % (qt, where)})
+        if qt not in cve_check.QT_THIRDPARTY:
+            comps.append({"type": "library", "name": "Qt-Fremdbibliotheken", "version": "unbekannt",
+                          "description": "Für Qt %s nicht geprüft – ungelöstes Risiko" % qt})
     except Exception:
         pass
+    for pc in python_runtime_components():
+        comps.append({"type": "library", "name": pc["name"], "version": pc["version"] or "unbekannt",
+                      **({"licenses": [{"expression": pc["license"]}]} if pc.get("license") else {}),
+                      "description": "Python-Laufzeit im Programm"})
+    inv = {i["file"]: i for i in (inventory or [])}
     for f in sorted(appdir.rglob("*")):
         if f.is_file():
-            comps.append({"type": "file", "name": str(f.relative_to(appdir)).replace("\\", "/"),
-                          "hashes": [{"alg": "SHA-256", "content": hashlib.sha256(f.read_bytes()).hexdigest()}]})
-    if inventory:
-        versions = {i["file"]: i.get("file_version") for i in inventory}
-        for c in comps:
-            if c.get("type") == "file" and versions.get(c["name"]):
-                c["version"] = versions[c["name"]]
+            rel = str(f.relative_to(appdir)).replace("\\", "/")
+            c = {"type": "file", "name": rel, "hashes": [{"alg": "SHA-256", "content": sha256_file(f)}]}
+            if rel in inv:
+                if inv[rel].get("file_version"):
+                    c["version"] = inv[rel]["file_version"]
+                c["properties"] = [{"name": "pdf-editor:component", "value": inv[rel]["component"] or
+                                    "UNBEKANNT – ungelöstes Risiko"}]
+            comps.append(c)
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "serialNumber": "urn:uuid:%s" % uuid.uuid4(),
            "version": 1, "metadata": {"component": {"type": "application", "name": "PDF Editor", "version": version}},
            "components": comps}
     if cve_report:
         bom["vulnerabilities"] = [
-            {"id": f["id"], "source": {"name": "cve_review.json / pypi.org (OSV)"},
-             "ratings": [{"severity": f["severity"] if f["severity"] != "unknown" else "unknown"}],
+            {"id": f["id"], "source": {"name": f.get("source") or "cve_review.json / pypi.org (OSV)"},
+             "ratings": [{"severity": f["severity"]}],
              "affects": [{"ref": "%s@%s" % (f["component"], f["version"])}],
-             "analysis": {"state": "exploitable" if f["status"] == "offen" and f.get("reachable") is not False
-                          else "not_affected" if f.get("reachable") is False else "in_triage",
-                          "detail": f.get("note", "")[:500],
+             "analysis": {"state": "resolved" if f["status"].startswith("behoben")
+                          else "not_affected" if f.get("reachable") is False or f["status"] == "nicht enthalten"
+                          else "exploitable" if f["status"] == "offen" else "in_triage",
+                          "detail": str(f.get("note", ""))[:500],
                           **({"justification": "code_not_reachable"} if f.get("reachable") is False else {})}}
             for f in cve_report["findings"]]
         bom["metadata"]["properties"] = [{"name": "cve-check:date", "value": cve_report["date"]},
                                          {"name": "cve-check:online", "value": str(cve_report["online"])},
+                                         {"name": "cve-check:complete", "value": str(cve_report.get("complete"))},
                                          {"name": "cve-check:db-reviewed", "value": str(cve_report.get("db_reviewed"))}]
     OUTPUT.mkdir(exist_ok=True)
     out = OUTPUT / ("PDF-Editor-%s-sbom.cdx.json" % version)
     out.write_text(json.dumps(bom, indent=1, ensure_ascii=False), encoding="utf-8")
     print("SBOM:", out, "(%d Einträge)" % len(comps))
+    return out
+
+
+def write_file_inventory(appdir, version):
+    """Liste aller ausgelieferten Dateien (Pfad, Grösse, SHA-256) als Textdatei neben dem Setup."""
+    OUTPUT.mkdir(exist_ok=True)
+    out = OUTPUT / ("PDF-Editor-%s-dateien.txt" % version)
+    lines = ["# Dateien im Programmordner %s (Version %s)" % (NAME, version), "# SHA-256  Grösse  Pfad"]
+    for f in sorted(appdir.rglob("*")):
+        if f.is_file():
+            lines.append("%s  %d  %s" % (sha256_file(f), f.stat().st_size,
+                                         str(f.relative_to(appdir)).replace("\\", "/")))
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("Dateiliste:", out)
 
 
 def write_checksum(path):
-    h = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    h = sha256_file(path)
     out = Path(str(path) + ".sha256")
     out.write_text("%s  %s\n" % (h, Path(path).name), encoding="ascii")
     return h
 
 
+# ==========================================================================================================
+# Setup
+# ==========================================================================================================
 def find_iscc():
     cands = []
     found = shutil.which("ISCC") or shutil.which("iscc")
@@ -671,11 +1193,50 @@ def update_docs():
         print("(Dokumentation nicht aktualisiert: %s)" % ex)
 
 
+def engine_status():
+    """build.bat: 0 = passendes, geprüftes Engine-Wheel vorhanden (kein Neubau nötig), 1 = Neubau nötig."""
+    lock = load_engine_lock()
+    if not lock:
+        print("Gehärtete PDF-Engine: noch nicht gebaut.")
+        return 1
+    here = "win_amd64" if sys.platform == "win32" else "linux_x86_64"
+    wheel = ENGINE_DIST / lock.get("wheel", "-")
+    if here not in lock.get("wheel", "") or not wheel.exists() or sha256_file(wheel) != lock.get("wheel_sha256"):
+        print("Gehärtete PDF-Engine: vorhandener Stand passt nicht (Plattform/Wheel/SHA-256) – Neubau nötig.")
+        return 1
+    if RELEASE and lock.get("reused_wheel"):
+        print("Gehärtete PDF-Engine: Release verlangt einen echten Neubau.")
+        return 1
+    print("Gehärtete PDF-Engine vorhanden: %s (MuPDF %s, gebaut %s)." % (lock["wheel"], lock["mupdf"]["version"],
+                                                                         lock.get("created")))
+    return 0
+
+
+def install_engine():
+    """Installiert genau das Wheel aus engine-build.lock.json (SHA-256 vorher geprüft, ohne Index/Abhängigkeiten)."""
+    lock = load_engine_lock()
+    if not lock:
+        sys.exit("[FEHLER] engine-build.lock.json fehlt – zuerst tools/build_pymupdf.py ausführen.")
+    wheel = ENGINE_DIST / lock["wheel"]
+    if not wheel.exists() or sha256_file(wheel) != lock["wheel_sha256"]:
+        sys.exit("[FEHLER] Engine-Wheel fehlt oder SHA-256 weicht von engine-build.lock.json ab: %s" % wheel)
+    step("Gehärtete PDF-Engine installieren (%s)" % wheel.name)
+    subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+                    "--no-index", "--no-deps", "--force-reinstall", "--only-binary=:all:", str(wheel)], check=True)
+
+
 def main():
-    global CVE_REPORT
+    global CVE_REPORT, ENGINE
+    if "--engine-status" in sys.argv:
+        sys.exit(engine_status())
+    if "--install-engine" in sys.argv:
+        install_engine()
+        return
     version = read_version()
     update_docs()
+    ENGINE = verify_engine()
     CVE_REPORT = run_cve_check()
+    run_update_check()
     build_app(version)
     if "--no-installer" not in sys.argv:
         setup = build_installer(version)

@@ -122,23 +122,32 @@ def _palette(c):
 
 
 def _checkmark_file(color):
-    """Schreibt ein Häkchen-SVG in den Programmdaten-Ordner (Stylesheets brauchen eine Datei).
+    """Schreibt ein Häkchen-PNG in den Programmdaten-Ordner (Stylesheets brauchen eine Datei).
+    Ab 2.0 PNG statt SVG: so braucht das Programm Qt SVG (Qt6Svg, qsvg) nicht mehr – weniger Parser im
+    Programm. Gezeichnet mit QPainter, gelesen mit dem in Qt Gui eingebauten PNG-Leser.
     Ordner: %APPDATA%\\Timo\\PDF Editor – wird beim Deinstallieren mit entfernt."""
     import os
     import tempfile
-    from PySide6.QtCore import QStandardPaths
+    from PySide6.QtCore import QPointF, QStandardPaths, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
     folder = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation) or tempfile.gettempdir()
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError:
         folder = tempfile.gettempdir()
-    path = os.path.join(folder, "check_%s.svg" % color.strip("#"))
+    path = os.path.join(folder, "check_%s.png" % color.strip("#"))
     if not os.path.isfile(path):
-        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14">'
-               '<path d="M3 7.3 L5.8 10 L11 4.2" fill="none" stroke="%s" stroke-width="2.2" '
-               'stroke-linecap="round" stroke-linejoin="round"/></svg>' % color)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(svg)
+        img = QImage(28, 28, QImage.Format_ARGB32)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(color), 4.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        path_ = QPainterPath(QPointF(6, 14.6))
+        path_.lineTo(QPointF(11.6, 20))
+        path_.lineTo(QPointF(22, 8.4))
+        p.drawPath(path_)
+        p.end()
+        img.save(path, "PNG")
     return path.replace("\\", "/")
 
 

@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-Qt-/PySide6-Tests (ab 1.9.4):
+Qt-/PySide6-Tests (ab 2.0: Oberfläche ohne PDF-Engine, Bilder/PDFs nur im isolierten PDF-Dienst):
   A  Versionen: Qt-Laufzeit = PySide6 = shiboken6 = festgelegte Version (keine Versionsmischung)
   B  CVE-2026-105924 praktisch geprüft: präparierte CBOR-Daten (3 Byte) im eigenen Prozess umwandeln -> kein Absturz;
      dazu der Weg OHNE eigenen API-Aufruf: präparierte Plugin-Datei + QT_DEBUG_PLUGINS (nur mit gcc/ELF)
   C  CVE-Liste: mehrere Versionsbereiche je CVE (Qt-Zweige), Stand für 6.11.3 und 6.12.0,
      jede Qt-Ausnahme mit Modul ist im Bundle verboten
-  D  Bundle-Regeln (build.py): Plugin-Positivliste, verbotene Module, Versionsmischung, Byte-Vergleich
-  E  Bildformate: nur PNG/JPEG/BMP/GIF/TIFF, am Inhalt erkannt (SVG/TGA/WebP/ICO/XPM … abgewiesen, auch als .png)
-  F  Oberfläche: Start, Fenster, Menüs, Werkzeugleisten, Dialoge, Dateiauswahl, gerenderte Seiten, Themes (SVG)
-  G  PDF-Prüfprozess: lädt kein Qt; Absturz/Hänger des Prozesses -> Fenster bleibt bedienbar, klare Meldung
+  D  Bundle-Regeln (build.py): nur Plattform-Plugin qwindows, KEINE Bildformat-/SVG-Plugins, verbotene Module,
+     Versionsmischung, Byte-Vergleich, Auswertung des Selbsttests des fertigen Programms
+  E  Bildformate: am Inhalt erkannt und im PDF-Dienst dekodiert (PNG/JPEG/BMP/GIF/TIFF); SVG/TGA/WebP/ICO/XPM …
+     abgewiesen, auch als .png; die Oberfläche dekodiert keine fremden Bilder
+  F  Oberfläche: Start, Fenster, Menüs, Werkzeugleisten, Dialoge, Dateiauswahl, gerenderte Seiten, Themes (PNG)
+  G  PDF-Dienst: lädt kein Qt; Absturz/Abbruch/unsinnige Antwort -> Fenster bleibt bedienbar, klare Meldung
   H  Qt-Umgebungsvariablen im fertigen Programm entfernt
 Optional (nicht in run_all nötig):
   PDFEDITOR_QT_WHEEL_DIR=<entpacktes Windows-Wheel PySide6-Essentials>  -> echte DLL-Prüfung (pefile)
@@ -23,27 +25,28 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-_WORK = tempfile.mkdtemp(prefix="pdfeditor-qt-")
-os.chdir(_WORK)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+ts.allow_dev_engine()
+ROOT = ts.ROOT
+_WORK = ts.workdir("pdfeditor-qt-")
 
 import security as sec  # noqa: E402
 sec.block_network()
-import pymupdf as fz  # noqa: E402
-fz.TOOLS.mupdf_display_errors(False)
-fz.TOOLS.mupdf_display_warnings(False)
+import pdf_editor as pe  # noqa: E402  (Oberfläche ohne PDF-Engine)
+import dialogs as dg  # noqa: E402
+import sandbox  # noqa: E402
+import formats  # noqa: E402
 import cve_check as cc  # noqa: E402
 import build  # noqa: E402
+fz = ts.engine()                                          # Prüfstand: Test-PDFs erzeugen
 from importlib import metadata  # noqa: E402
 import PySide6  # noqa: E402
 import shiboken6  # noqa: E402
-from PySide6.QtCore import QLibraryInfo, Qt, qVersion  # noqa: E402
-from PySide6.QtGui import QImage, QImageReader, QColor  # noqa: E402
+from PySide6.QtCore import QLibraryInfo, QSettings, qVersion  # noqa: E402
+from PySide6.QtGui import QImage, QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QToolBar  # noqa: E402
 
 RESULTS = []
@@ -169,7 +172,7 @@ try:
 except cc.CveCheckError:
     empty_ok = True
 check("Leere Bereichsliste: Fehler statt «nicht betroffen»", empty_ok)
-T = datetime.date(2026, 11, 30)
+T = datetime.date(2026, 12, 7)          # Prüfdatum 2.0.1
 qt_entries = [e for e in db["entries"] if e["component"] == "qt"]
 
 
@@ -179,17 +182,19 @@ def qt_findings(ver):
 
 
 f113, rep113 = qt_findings(QT_PIN)
-check("Qt %s: offen nur CVE-2026-15037 (Qt XML) und -116337 (Qt Network), beide mit Ausnahme" % QT_PIN,
-      set(f113) == {"CVE-2026-15037", "CVE-2026-116337"} and all(f["status"] == "Ausnahme" for f in f113.values())
-      and not rep113["blocked"], sorted(f113))
+check("Qt %s: offen nur CVE-2026-15037 (Qt XML), -116337 (Qt Network), -118968 (Qt Multimedia), alle mit Ausnahme"
+      % QT_PIN,
+      set(f113) == {"CVE-2026-15037", "CVE-2026-116337", "CVE-2026-118968"} and all(f["status"] == "Ausnahme" for f in f113.values())
+      and not [f for f in f113.values() if f["blocking"]] and not rep113["problems"],
+      (sorted(f113), rep113["problems"]))
 f120, _ = qt_findings("6.12.0")
-check("Gegenprobe Qt 6.12.0: CVE-2026-105924 (Qt Core) offen, ohne Ausnahme",
-      f120.get("CVE-2026-105924", {}).get("status") == "offen", sorted(f120))
+check("Gegenprobe Qt 6.12.0: CVE-2026-105924 (Qt Core) aufgeführt, ohne Ausnahme",
+      f120.get("CVE-2026-105924", {}).get("status") in ("offen", "nicht erreichbar"), sorted(f120))
 f121, _ = qt_findings("6.12.1")
 check("Qt 6.12.1: keine bekannte Lücke aus der Liste", not f121, sorted(f121))
 MODLIB = {"QtNetwork": "qt6network", "QtHttpServer": "qt6httpserver", "QtWebSockets": "qt6websockets",
           "Qt3D": "qt63d", "Qt5Compat": "qt6core5compat", "QtXml": "qt6xml", "QtCoap": "qt6coap",
-          "QtQuick": "qt6quick", "QtQuickVectorImage": "qt6quick"}
+          "QtQuick": "qt6quick", "QtQuickVectorImage": "qt6quick", "QtMultimedia": "qt6multimedia"}
 need = sorted({e["module"] for e in qt_entries if e.get("exception") and e.get("module")})
 miss = [m for m in need if MODLIB.get(m) not in build.FORBIDDEN_BUNDLE]
 check("Jede Qt-Ausnahme betrifft ein Modul, das im Bundle verboten ist", need and not miss, (need, miss))
@@ -216,26 +221,59 @@ for sub, files in names.items():
         (pdir / sub / f).write_bytes(b"MZtest")
 build.prune(app_dir, windows=True)
 left = sorted(str(p.relative_to(pdir)).replace("\\", "/") for p in pdir.rglob("*") if p.is_file())
-check("Nur erlaubte Qt-Plugins bleiben (qwindows, qjpeg, qgif, qtiff, qsvg)",
-      [x for x in left if x.startswith("plugins/")] == ["plugins/imageformats/qgif.dll",
-                                                        "plugins/imageformats/qjpeg.dll",
-                                                        "plugins/imageformats/qsvg.dll",
-                                                        "plugins/imageformats/qtiff.dll",
-                                                        "plugins/platforms/qwindows.dll"], left)
-check("Nicht benötigte Qt-Module entfernt (Xml, Network, Pdf, Qml, Sql, opengl32sw)",
+check("Nur das Plattform-Plugin qwindows bleibt (keine Bildformat-, SVG-, Icon-, TLS-Plugins)",
+      [x for x in left if x.startswith("plugins/")] == ["plugins/platforms/qwindows.dll"], left)
+check("Nicht benötigte Qt-Module entfernt (Svg, Xml, Network, Pdf, Qml, Sql, opengl32sw)",
       [x for x in left if not x.startswith("plugins/")] == ["Qt6Core.dll", "Qt6Gui.dll", "Qt6PrintSupport.dll",
-                                                           "Qt6Svg.dll", "Qt6Widgets.dll"], left)
+                                                           "Qt6Widgets.dll"], left)
 check("Danach keine unerwarteten Plugins, keine verbotenen Dateien",
       not build.unexpected_plugins(app_dir, windows=True)
       and not [p for p in app_dir.rglob("*") if any(x in p.name.lower() for x in build.FORBIDDEN_BUNDLE)])
+(pdir / "plugins" / "imageformats").mkdir(parents=True, exist_ok=True)
 (pdir / "plugins" / "imageformats" / "qtga.dll").write_bytes(b"MZ")
 check("Später hinzugekommenes Plugin wird erkannt (Build bricht ab)",
       build.unexpected_plugins(app_dir, windows=True) == ["_internal/PySide6/plugins/imageformats/qtga.dll"]
       or build.unexpected_plugins(app_dir, windows=True) == ["_internal\\PySide6\\plugins\\imageformats\\qtga.dll"])
-check("Linux-Testbuild: Plattform-Plugins des Systems erlaubt, Bildleser trotzdem nur Positivliste",
+check("Linux-Testbuild: Plattform-Plugins des Systems erlaubt, Bildleser-Plugins trotzdem nicht",
       build.plugin_allowed("platforms", Path("libqxcb.so"), windows=False)
       and not build.plugin_allowed("imageformats", Path("libqtga.so"), windows=False)
-      and build.plugin_allowed("imageformats", Path("libqjpeg.so"), windows=False))
+      and not build.plugin_allowed("imageformats", Path("libqjpeg.so"), windows=False)
+      and not build.plugin_allowed("imageformats", Path("libqsvg.so"), windows=False))
+ST_OK = {"network_failures": [], "forbidden_loaded": [], "engine_in_gui": [], "engine_in_gui_after": [],
+         "importable": [], "image_formats": ["bmp", "pbm", "pgm", "png", "ppm", "xbm", "xpm"],
+         "qt_modules": ["PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets"],
+         "dll_search": [True, "LOAD_LIBRARY_SEARCH_DEFAULT_DIRS"], "limits_problems": [],
+         "dll_gui": {"ok": True, "violations": [], "modules": 40, "manifest": True},
+         "service": [{"variant": "voll", "ok": True, "level": "windows-appcontainer" if sys.platform == "win32"
+                      else "linux-dev", "inner": [["a", True, ""],
+                                                  ["Nur zugelassene Bibliotheken geladen (Positivliste)", True, ""]],
+                      "outer": [["b", True, ""]],
+                      "engine": {"mupdf": "1.28.7", "js_compiled": False, "redaction_position_ok": True,
+                                 "signing_blocked": 15}}]}
+ENG = {"lock": {"mupdf": {"version": "1.28.7"}}}
+bad_cases = {
+    "Bildleser jpeg/svg": dict(ST_OK, image_formats=ST_OK["image_formats"] + ["jpeg", "svg"]),
+    "QtSvg im Programm": dict(ST_OK, importable=["PySide6.QtSvg"]),
+    "Engine in der Oberfläche": dict(ST_OK, engine_in_gui=["pymupdf"]),
+    "Dienst ohne Sandbox": dict(ST_OK, service=[{"variant": "voll", "ok": False, "error": "SandboxError"}]),
+    "falsche Sandbox-Stufe": dict(ST_OK, service=[dict(ST_OK["service"][0], level="keine")]),
+    "Prüfung nicht bestanden": dict(ST_OK, service=[dict(ST_OK["service"][0], outer=[["b", False, "x"]])]),
+    "JavaScript eingebaut": dict(ST_OK, service=[dict(ST_OK["service"][0], engine=dict(
+        ST_OK["service"][0]["engine"], js_compiled=True))]),
+    "PDFED-001 fehlt": dict(ST_OK, service=[dict(ST_OK["service"][0], engine=dict(
+        ST_OK["service"][0]["engine"], redaction_position_ok=False))]),
+    "andere MuPDF-Version": dict(ST_OK, service=[dict(ST_OK["service"][0], engine=dict(
+        ST_OK["service"][0]["engine"], mupdf="1.28.2"))]),
+    # ab 2.0.1
+    "DLL-Suchreihenfolge nicht gesetzt": dict(ST_OK, dll_search=[False, "Fehler 87"]),
+    "unbekannte DLL in der Oberfläche": dict(ST_OK, dll_gui={"ok": False, "violations": ["x.dll"], "manifest": True}),
+    "Positivliste der Oberfläche fehlt": dict(ST_OK, dll_gui={"ok": True, "violations": [], "manifest": False}),
+    "Dienst ohne Positivlisten-Prüfung": dict(ST_OK, service=[dict(ST_OK["service"][0], inner=[["a", True, ""]])]),
+    "widersprüchliche Grenzen": dict(ST_OK, limits_problems=["x"]),
+}
+missed = [k for k, v in bad_cases.items() if not build.selftest_problems(v, ENG)]
+check("Selbsttest des fertigen Programms: gültiger Bericht ok, jede Abweichung bricht den Build ab",
+      not build.selftest_problems(ST_OK, ENG) and not missed, missed or build.selftest_problems(ST_OK, ENG))
 inv = [{"file": "_internal/PySide6/Qt6Core.dll", "file_version": "6.11.3.0", "sha256": "a"},
        {"file": "_internal/PySide6/Qt6Gui.dll", "file_version": "6.12.0.0", "sha256": "b"},
        {"file": "_internal/PySide6/plugins/imageformats/qjpeg.dll", "file_version": "6.10.1.0", "sha256": "c"},
@@ -276,68 +314,18 @@ else:
     skip("Echte Windows-DLLs (pefile)", "PDFEDITOR_QT_WHEEL_DIR nicht gesetzt")
 
 # =========================================================================
-print("\n== E: Bildformate (am Inhalt erkannt) ==")
+print("\n== E: Bildformate (am Inhalt erkannt, im PDF-Dienst dekodiert) ==")
 app = QApplication.instance() or QApplication(sys.argv)
 app.setStyle("Fusion")
-img = QImage(40, 30, QImage.Format_RGB32)
-img.fill(QColor("#3366cc"))
-ok_fmt = []
-# Qt kann GIF nur lesen, nicht schreiben -> kleines GIF (1 × 1) als Bytes
-GIF = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
-open(path("ok.gif"), "wb").write(GIF)
-for fmt, ext in (("PNG", "png"), ("JPEG", "jpg"), ("BMP", "bmp"), ("GIF", "gif"), ("TIFF", "tif")):
-    fn = path("ok." + ext)
-    saved = True if fmt == "GIF" else img.save(fn, fmt)
-    size = (1, 1) if fmt == "GIF" else (40, 30)
-    try:
-        wh = sec.check_image_file(fn)
-        q = sec.read_image_file(fn)
-        ok_fmt.append((fmt, saved and wh == size and not q.isNull() and q.width() == size[0]))
-    except sec.SecurityError as ex:
-        ok_fmt.append((fmt, str(ex)))
-check("PNG, JPEG, BMP, GIF, TIFF: angenommen und gelesen", all(x is True for _, x in ok_fmt), ok_fmt)
-svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" '
-       'fill="red"/></svg>')
-rej = []
-open(path("tarnung.png"), "w").write(svg)
-open(path("bild.svg"), "w").write(svg)
-for fmt, ext in (("TGA", "tga"), ("WEBP", "webp"), ("ICO", "ico"), ("XPM", "xpm"), ("PPM", "ppm"),
-                 ("XBM", "xbm")):
-    if img.save(path("x." + ext), fmt):
-        shutil.copy(path("x." + ext), path("x_%s_als.png" % ext))
-        rej += [path("x." + ext), path("x_%s_als.png" % ext)]
-rej += [path("tarnung.png"), path("bild.svg")]
-res = []
-for fn in rej:
-    try:
-        sec.check_image_file(fn)
-        res.append((os.path.basename(fn), "ANGENOMMEN"))
-    except sec.SecurityError:
-        res.append((os.path.basename(fn), "abgewiesen"))
-    try:
-        sec.read_image_file(fn)
-        res.append((os.path.basename(fn), "GELESEN"))
-    except sec.SecurityError:
-        pass
-check("SVG/TGA/WebP/ICO/XPM/PPM/XBM abgewiesen – auch unter dem Namen .png (%d Dateien)" % len(rej),
-      len(rej) >= 8 and all(r == "abgewiesen" for _, r in res), [x for x in res if x[1] != "abgewiesen"] or len(res))
-open(path("kaputt.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
-try:
-    sec.check_image_file(path("kaputt.png"))
-    broken = False
-except sec.SecurityError:
-    broken = True
-check("Beschädigtes PNG: abgewiesen", broken)
-
-# =========================================================================
-print("\n== F: Oberfläche ==")
-import pdf_editor as pe  # noqa: E402
-import dialogs as dg  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 warnings = []
 QMessageBox.warning = staticmethod(lambda *a, **k: warnings.append(a[2] if len(a) > 2 else "") or QMessageBox.Ok)
+QMessageBox.critical = staticmethod(lambda *a, **k: warnings.append(a[2] if len(a) > 2 else "") or QMessageBox.Ok)
 QMessageBox.information = staticmethod(lambda *a, **k: QMessageBox.Ok)
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+img = QImage(40, 30, QImage.Format_RGB32)
+img.fill(QColor("#3366cc"))
+GIF = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+open(path("ok.gif"), "wb").write(GIF)
 d = fz.open()
 for i in range(3):
     pg = d.new_page()
@@ -345,6 +333,86 @@ for i in range(3):
     pg.draw_rect(fz.Rect(72, 120, 300, 220), color=(0, 0, 1), fill=(0.8, 0.9, 1))
 d.save(path("qt.pdf"))
 w = pe.MainWindow()
+w.settings = QSettings("Timo-Test", "PDF Editor Test")
+w.open_file(path("qt.pdf"))
+# JPEG/TIFF schreibt der Prüfstand mit PyMuPDF (die Oberfläche hat dafür keine Qt-Plugins mehr)
+pix = fz.Pixmap(fz.csRGB, fz.IRect(0, 0, 40, 30), False)
+pix.clear_with(200)
+open(path("ok.jpg"), "wb").write(pix.tobytes("jpeg"))
+open(path("ok.png"), "wb").write(pix.tobytes("png"))
+img.save(path("ok.bmp"), "BMP")
+
+
+def tiff_1x1():
+    """Minimales, gültiges TIFF (little endian, 1 × 1, 8-Bit-Graustufe, unkomprimiert) – selbst erzeugt."""
+    import struct
+    tags = [(256, 3, 1, 1), (257, 3, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1),
+            (273, 4, 1, 0), (277, 3, 1, 1), (278, 3, 1, 1), (279, 4, 1, 1)]
+    ifd_off = 8
+    data_off = ifd_off + 2 + 12 * len(tags) + 4
+    out = b"II*\x00" + struct.pack("<I", ifd_off) + struct.pack("<H", len(tags))
+    for tag, typ, cnt, val in tags:
+        val = data_off if tag == 273 else val
+        out += struct.pack("<HHI", tag, typ, cnt) + (struct.pack("<HH", val, 0) if typ == 3 else struct.pack("<I", val))
+    return out + struct.pack("<I", 0) + b"\x80"
+
+
+TIFF = tiff_1x1()
+open(path("ok.tif"), "wb").write(TIFF)
+ok_fmt = []
+for fmt, ext, size in (("PNG", "png", (40, 30)), ("JPEG", "jpg", (40, 30)), ("BMP", "bmp", (40, 30)),
+                       ("GIF", "gif", (1, 1)), ("TIFF", "tif", (1, 1))):
+    fn = path("ok." + ext)
+    try:
+        kind = formats.sniff_image(open(fn, "rb").read())
+        data, wi, hi = w._import_image_file(fn)
+        ok_fmt.append((fmt, bool(kind) and (wi, hi) == size and len(data) > 0))
+    except Exception as ex:
+        ok_fmt.append((fmt, "%s: %s" % (type(ex).__name__, ex)))
+check("PNG, JPEG, BMP, GIF, TIFF: am Inhalt erkannt und im Dienst dekodiert", all(x is True for _, x in ok_fmt),
+      ok_fmt)
+svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" '
+       'fill="red"/></svg>')
+rej = []
+open(path("tarnung.png"), "w").write(svg)
+open(path("bild.svg"), "w").write(svg)
+for fmt, ext in (("XPM", "xpm"), ("PPM", "ppm"), ("XBM", "xbm"), ("PGM", "pgm")):
+    if img.save(path("x." + ext), fmt):
+        shutil.copy(path("x." + ext), path("x_%s_als.png" % ext))
+        rej += [path("x." + ext), path("x_%s_als.png" % ext)]
+FAKE_HEADERS = {"tga": b"\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x28\x00\x1e\x00\x18\x00" + b"\x00" * 64,
+                "webp": b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 32,
+                "ico": b"\x00\x00\x01\x00\x01\x00\x28\x1e\x00\x00\x01\x00\x20\x00" + b"\x00" * 40}
+for ext, raw in FAKE_HEADERS.items():
+    open(path("x." + ext), "wb").write(raw)
+    open(path("x_%s_als.png" % ext), "wb").write(raw)
+    rej += [path("x." + ext), path("x_%s_als.png" % ext)]
+rej += [path("tarnung.png"), path("bild.svg")]
+res = []
+for fn in rej:
+    try:
+        w._import_image_file(fn)
+        res.append((os.path.basename(fn), "ANGENOMMEN"))
+    except sec.SecurityError:
+        res.append((os.path.basename(fn), "abgewiesen"))
+check("SVG/TGA/WebP/ICO/XPM/PPM/XBM/PGM abgewiesen – auch unter dem Namen .png (%d Dateien)" % len(rej),
+      len(rej) >= 14 and all(r == "abgewiesen" for _, r in res), [x for x in res if x[1] != "abgewiesen"] or len(res))
+open(path("kaputt.png"), "wb").write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 40)
+try:
+    w._import_image_file(path("kaputt.png"))
+    broken = False
+except sec.SecurityError:
+    broken = True
+check("Beschädigtes PNG: im Dienst abgewiesen", broken)
+pe_src = open(os.path.join(ROOT, "pdf_editor.py"), encoding="utf-8").read()
+dl_src = open(os.path.join(ROOT, "dialogs.py"), encoding="utf-8").read()
+check("Oberfläche liest keine fremden Bilddateien mit Qt (kein QImage(datei)/QImageReader(datei)/QPixmap(datei))",
+      not re.search(r"QImage(Reader)?\(\s*(path|fn|fname|file)", pe_src + dl_src)
+      and not re.search(r"QPixmap\(\s*(path|fn|fname|file)", pe_src + dl_src))
+
+# =========================================================================
+print("\n== F: Oberfläche ==")
+from PySide6.QtTest import QTest  # noqa: E402
 w.resize(1300, 860)
 w.apply_theme("light")
 w.show()
@@ -374,10 +442,10 @@ check("Fensterdarstellung (Screenshot nicht leer)", not shot.isNull() and shot.w
 for mode in ("dark", "light"):
     w.apply_theme(mode)
     QTest.qWait(50)
-chk = re.search(r"url\(([^)]+check_[0-9a-fA-F]+\.svg)\)", app.styleSheet())
-svg_img = QImage(chk.group(1).strip("'\"")) if chk else QImage()
-check("Themes hell/dunkel; Häkchen-SVG des Stylesheets lesbar (SVG-Plugin nötig)", chk and not svg_img.isNull(),
-      chk.group(1) if chk else "kein SVG im Stylesheet")
+chk = re.search(r"url\(([^)]+check_[0-9a-fA-F]+\.png)\)", app.styleSheet())
+chk_img = QImage(chk.group(1).strip("'\"")) if chk else QImage()
+check("Themes hell/dunkel; Häkchen als PNG (kein SVG-Plugin nötig) lesbar", chk and not chk_img.isNull()
+      and "svg" not in app.styleSheet().lower(), chk.group(1) if chk else "kein Häkchen-Bild im Stylesheet")
 dlg_ok = []
 for name, make in (("Notiz", lambda: dg.NoteDialog(w, "Text")),
                    ("Formel", lambda: dg.FormulaDialog(w, "a^2+b^2")),
@@ -413,7 +481,7 @@ check("Dateiauswahl (Qt-Dialog): öffnet, Filter, Auswahl", fdlg.isVisible() and
       == "PDF-Dateien (*.pdf)" and fdlg.selectedFiles() and fdlg.selectedFiles()[0].endswith("qt.pdf"),
       fdlg.selectedFiles())
 fdlg.reject()
-img.save(path("einfuegen.png"), "PNG")
+shutil.copy(path("ok.png"), path("einfuegen.png"))
 QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (path("einfuegen.png"), ""))
 nw = len(warnings)
 w.prepare_image()
@@ -421,25 +489,23 @@ check("«Bild einfügen» mit PNG: ohne Warnung vorbereitet", len(warnings) == n
 QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (path("tarnung.png"), ""))
 w.prepare_image()
 check("«Bild einfügen» mit getarntem SVG: Warnung, kein Einfügen", len(warnings) == nw + 1
-      and "Bildformat" in warnings[-1], warnings[-1:] if len(warnings) > nw else "keine Warnung")
+      and ("Bildformat" in warnings[-1] or "Bild" in warnings[-1]), warnings[-1:] if len(warnings) > nw else
+      "keine Warnung")
 
 # =========================================================================
-print("\n== G: PDF-Prüfprozess (isolierter PDF-Dienst) ==")
-code = ("import sys, atexit; sys.path.insert(0, %r)\n"
-        "import security as s\n"
-        "atexit.register(lambda: sys.stderr.write('QT=%%s' %% sorted(m for m in sys.modules "
-        "if m.startswith('PySide6'))))\n"
-        "sys.exit(s.probe_main())\n" % ROOT)
-p = subprocess.run([sys.executable, "-I", "-c", code], input=b'{"mode": "open"}\n' + open(path("qt.pdf"), "rb").read(),
-                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
-qt_loaded = re.search(r"QT=(\[.*?\])", p.stderr.decode("utf-8", "replace"))
-check("Prüfprozess verarbeitet das PDF und lädt kein Qt", p.returncode == 0 and b"PDFEPROBE2" in p.stdout
-      and qt_loaded and qt_loaded.group(1) == "[]", (p.returncode, qt_loaded.group(1) if qt_loaded else "?"))
-real_cmd = sec.probe_command
-for label, cmd in (("Absturz (Speicherzugriffsfehler)", [sys.executable, "-c", "import os; os._exit(139)"]),
-                   ("Abbruch (abort)", [sys.executable, "-c", "import os; os.abort()"]),
-                   ("unsinnige Antwort", [sys.executable, "-c", "import sys; sys.stdout.write('PDFEPROBE2\\nxx')"])):
-    sec.probe_command = lambda c=cmd: c
+print("\n== G: Isolierter PDF-Dienst ==")
+code = ("import sys; sys.path.insert(0, %r)\n"
+        "import service, engine, boxes, textengine, formula, textblocks, formats, protocol, ipc, sandbox\n"
+        "print('QT=%%s' %% sorted(m for m in sys.modules if m.startswith(('PySide6', 'shiboken6'))))\n" % ROOT)
+p = subprocess.run([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+qt_loaded = re.search(r"QT=(\[.*?\])", p.stdout.decode("utf-8", "replace"))
+check("Dienst-Module laden kein Qt (Qt verarbeitet keine Dokumentdaten)", p.returncode == 0 and qt_loaded
+      and qt_loaded.group(1) == "[]", (p.returncode, qt_loaded.group(1) if qt_loaded else p.stderr[-200:]))
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_service.py")
+real_cmd = sandbox.service_command
+for label, mode in (("Absturz (Speicherzugriffsfehler)", "absturz"), ("Abbruch (abort)", "abbruch"),
+                    ("unsinnige Antwort", "unsinn")):
+    sandbox.service_command = lambda m=mode: [sys.executable, "-I", FAKE, ROOT, m]
     w2 = pe.MainWindow()
     nw = len(warnings)
     try:
@@ -448,12 +514,13 @@ for label, cmd in (("Absturz (Speicherzugriffsfehler)", [sys.executable, "-c", "
     except Exception as ex:
         res, err = "AUSNAHME", "%s: %s" % (type(ex).__name__, ex)
     QTest.qWait(50)
-    check("Prüfprozess-%s: GUI bleibt bedienbar, Datei abgelehnt, Meldung" % label,
-          res is False and w2.doc is None and len(warnings) == nw + 1 and w2.menuBar().actions(),
+    check("Dienst-%s: GUI bleibt bedienbar, Datei nicht geöffnet, Meldung" % label,
+          res is False and w2.doc is None and len(warnings) >= nw + 1 and w2.menuBar().actions(),
           err or (warnings[-1][:90] if len(warnings) > nw else "keine Meldung"))
+    w2.svc.kill()
     w2.close()
-sec.probe_command = real_cmd
-check("Nach den Fehlern: Prüfprozess wieder normal nutzbar", w.open_file(path("qt.pdf")) is True)
+sandbox.service_command = real_cmd
+check("Nach den Fehlern: Dienst wieder normal nutzbar", w.open_file(path("qt.pdf")) is True)
 
 # =========================================================================
 print("\n== H: Qt-Umgebungsvariablen ==")
@@ -471,6 +538,8 @@ check("main() ruft die Härtung vor QApplication auf", (lambda s: s.index("sec.h
 
 ok_n = sum(1 for _, c in RESULTS if c)
 print("\n%d/%d Tests bestanden%s" % (ok_n, len(RESULTS), (", %d übersprungen" % len(SKIPPED)) if SKIPPED else ""))
+w.modified = False
+w.svc.shutdown()
 w.close()
 shutil.rmtree(_WORK, ignore_errors=True)
 sys.exit(0 if ok_n == len(RESULTS) else 1)

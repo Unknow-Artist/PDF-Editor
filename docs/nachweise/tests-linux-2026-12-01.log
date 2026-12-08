@@ -1,0 +1,792 @@
+
+======================================================================
+architecture_test.py
+======================================================================
+
+== A: Trennung statisch (AST) ==
+OK   Oberflächen-Module importieren keine Engine-Module (ausser Dienst-Einstieg) []
+OK   Dienst-Einstieg (eigene Programmdatei) importiert kein Qt und keine Oberflächen-Module ['os', 'sandbox', 'service', 'sys']
+OK   Build-Prüfung: Qt im Dienst-Teil und Engine im Oberflächen-Teil werden erkannt (Abbruch) ['Qt im PDF-Dienst: PDF-Editor-Dienst/_internal/PySide6/Qt6Gui.dll', 'PDF-Engine in der Oberfläche: _internal/pymupdf/_mupdf.pyd']
+OK   Oberfläche übernimmt nie die Rolle des Dienstes (--pdf-service -> Ende ohne Engine) 
+OK   Importsperre wird vor allen anderen Programm-Imports gesetzt 
+OK   Keine unsichere Deserialisierung/Ausführung (pickle, marshal, eval, exec, shell=True) []
+OK   Keine Dienst-Antwort enthält Pfade/Befehle, die die Oberfläche ausführen könnte []
+
+== B: Trennung zur Laufzeit (eigener Prozess, ohne Prüfstand) ==
+OK   Kompletter Ablauf ohne Engine in der Oberfläche (öffnen, darstellen, bearbeiten, speichern) {'ok': True, 'img': True, 'note': True, 'saved': True, 'loaded': [], 'blocked': True}
+OK   Danach keine Engine-Module im Oberflächenprozess           []
+OK   Import der Engine in der Oberfläche wird abgewiesen (Importsperre) 
+OK   Gespeicherte Datei (vom Prüfstand gelesen) enthält die Bearbeitung 
+
+== C: Rahmenformat ==
+OK   Kopf: >4sBBIQ = 18 Byte, Kennung PDFS, Version 2           
+OK   Ungültige Rahmen: alle mit ProtocolError abgewiesen        {'falsche Kennung': 'abgewiesen', 'falsche Version': 'abgewiesen', 'falsche Art': 'abgewiesen', 'JSON-Länge 0': 'abgewiesen', 'JSON zu gross': 'abgewiesen', 'Binärteil über Grenze': 'abgewiesen', 'abgeschnitten': 'abgewiesen', 'kein Objekt': 'abgewiesen'}
+OK   Fuzzing 3000 verfälschte Rahmen: nur ProtocolError, keine anderen Ausnahmen []
+
+== D: Strenges JSON und Schemas ==
+OK   JSON: doppelte Schlüssel, NaN/Infinity, ungültiges UTF-8, Tiefe -> abgewiesen {'doppelter Schlüssel': 'abgewiesen', 'NaN': 'abgewiesen', 'Infinity': 'abgewiesen', 'ungültiges UTF-8': 'abgewiesen', 'tiefe Verschachtelung': 'abgewiesen', 'abgeschnitten': 'abgewiesen'}
+OK   Senden von NaN unmöglich                                   
+OK   Anfrage-Hülle: zusätzliche Felder, falsche Nummer, falscher Op-Name abgewiesen 
+OK   Antwort-Hülle: ok/result widersprüchlich, unbekannter Fehlercode, zusätzliche Felder abgewiesen 
+OK   Operations-Schema (open): unbekannte Argumente und falsche Typen abgewiesen 
+OK   Jedes Antwort-Schema (65 Operationen) weist unbekannte Felder ab []
+OK   Jede Operation hat Grenzen für Binärteile und ein Zeitlimit 
+
+== E: Wiederholung (Replay) ==
+OK   Anfrage mit bereits benutzter Nummer: Dienst beendet die Verbindung 
+
+== F: Kompromittierter Dienst ==
+OK   Ungültige Antworten eines kompromittierten Dienstes: Abbruch, Dienst beendet, nichts übernommen {'falsche_id': 'abgebrochen', 'fremde_op': 'abgebrochen', 'zusatzfeld': 'abgebrochen', 'falscher_typ': 'abgebrochen', 'zu_gross': 'abgebrochen', 'doppelt': 'abgebrochen', 'befehl': 'abgebrochen'}
+OK   …über die Oberfläche: nicht geöffnet, verständliche Meldung, keine neuen Dateien ['«arch.pdf» kann nicht geöffnet werden.\n\nUngültige Antwort des PDF-Dienstes ($.error.code: nicht erlaubter Wert) – Dienst']
+
+== G: Zeitlimit ==
+OK   Hängender Dienst: nach dem Zeitlimit beendet (2 s)         beendet nach 2.0 s
+
+== H: Blockweise Rohdatensuche ==
+OK   Treffer über Blockgrenzen (Blockgrössen 7–64, alle Versätze): genau einmal gezählt []
+OK   Standard-Blockgrösse (4 MB): Treffer auf der Grenze gefunden 
+
+== I: Unabhängige Prüfung beim Speichern ==
+OK   Speichern: gespeicherte Datei wird in einem eigenen, frischen Dienst geprüft (True, 1)
+
+28/28 Tests bestanden
+
+======================================================================
+security_test.py
+======================================================================
+This plugin does not support propagateSizeHints()
+
+== A) Fehlerhafte und manipulierte PDFs ==
+OK   Defekte Datei sicher behandelt: leere Datei                abgelehnt: Die Datei ist leer.
+OK   Defekte Datei sicher behandelt: Zufallsbytes               abgelehnt: Die Datei ist keine PDF (PDF-Kennung fehlt).
+OK   Defekte Datei sicher behandelt: PNG mit .pdf-Endung        abgelehnt: Die Datei ist keine PDF (PDF-Kennung fehlt).
+OK   Defekte Datei sicher behandelt: nur PDF-Kopf               abgelehnt: Die PDF ist beschädigt oder ungültig und kann
+OK   Defekte Datei sicher behandelt: abgeschnittene PDF         abgelehnt: Seite 3 ist beschädigt – die PDF kann nicht s
+OK   Defekte Datei sicher behandelt: kaputte Objekte            abgelehnt: Die PDF-Struktur ist beschädigt.
+OK   Fuzzing (80 manipulierte PDFs): kein Absturz               23 geöffnet, 57 sicher abgelehnt
+
+== B) Grössen- und Komplexitätsgrenzen ==
+OK   Zu grosse Datei abgelehnt, ohne sie einzulesen             
+OK   Zu viele Seiten abgelehnt (im Dienst)                      ann nicht geöffnet werden.
+
+Die PDF hat zu viele Seiten (10001, erlaubt: 10000).
+OK   Riesige Seite: Render-Speicher begrenzt                    6293 × 6293 Pixel statt 115200 × 115200
+OK   Bild-Bombe (30000×30000 px, 200 Byte): Kennungsprüfung lehnt ab 
+OK   …auch beim Einfügen (Prüfung im Dienst, vor dem Dekodieren) 
+OK   Rückgängig-Speicher begrenzt                               2 Schritte, 40 KB (Budget 45 KB)
+OK   PDF mit JavaScript öffnet ohne Ausführung                  
+
+== C) Sicheres Speichern ==
+OK   Fehler beim Schreiben: Original unverändert                
+OK   Fehler beim Schreiben: keine Temp-Dateien übrig            []
+OK   Defekte Ausgabe wird vor dem Ersetzen erkannt (Prüfung im frischen Dienst) ['Speichern abgebrochen: Prüfung der gespeicherten Datei: Prüfung fehlgeschlagen: gespeicherte Datei lässt sich nicht öffnen.\n\nDie vorhandene Datei wurde nicht verändert.']
+OK   Schreibschutz/gesperrte Datei: Original bleibt             
+OK   Normales Speichern atomar + geprüft                        
+OK   Externe Änderung erkannt, nicht überschrieben              
+OK   Bild-Export überschreibt nicht ohne Rückfrage              
+
+== D) Schwärzen entfernt Inhalte dauerhaft ==
+OK   Ausgangslage enthält das Geheimnis                         ['roh', 'obj12', 'obj15', 'stream16', 'obj17', 'obj19', 'obj21', 'meta:title', 'toc']
+OK   Notizen/Formularfelder/Links im Bereich entfernt           
+OK   Gespeicherte Datei enthält das Geheimnis nirgends mehr (roh, Objekte, Streams, Metadaten) []
+OK   Sichtbarer Rest stimmt (TEILWEISE bleibt, Geheimnis weg)   
+OK   Alle Treffer schwärzen: auch Lesezeichen/Metadaten/Notizen (gross/klein) []
+
+== E) Datenschutz ==
+OK   Kein Windows-Benutzername in Anmerkungen                   ['']
+OK   Stempel enthält standardmässig keinen Namen                
+OK   Unterschrift wird standardmässig NICHT gespeichert         kein Ordner angelegt
+OK   Gespeicherte Unterschrift ist verschlüsselt                
+OK   Alte unverschlüsselte Unterschrift wird migriert und gelöscht 
+OK   Ohne Verschlüsselung wird nichts gespeichert               
+OK   Verlaufsmenü greift nicht auf Netzwerkpfade zu             
+OK   Verlauf abgeschaltet: nichts gespeichert                   
+OK   «Alles löschen»: Einstellungen, Verlauf, Unterschrift weg  
+OK   Design unverändert: keine Registry-Schreibzugriffe         []
+
+== F) Netzwerk ==
+OK   Netzwerkverbindungen gesperrt                              
+OK   Auch direkte Socket-Verbindungen gesperrt                  
+OK   Qt-Netzwerkmodul nie geladen                               
+OK   Keine HTTP-/URL-Bibliotheken geladen                       []
+
+40/40 Sicherheitstests bestanden
+
+======================================================================
+function_test.py
+======================================================================
+This plugin does not support propagateSizeHints()
+OK   Block statt Einzelteile erkannt                25 Zeilen
+OK   Text bearbeiten + Unicode                      
+OK   Bearbeiteter Block ist verschiebbares Textfeld 
+OK   Text hinzufügen (alle Zeichen)                 
+OK   Textfeld: Umbruch im Rahmen                    Textfeld eingefügt (Schriftgrösse 10.5 pt).
+OK   Markieren + Unterstreichen                     
+OK   Notiz hinzufügen                               
+OK   Freihand + Rechteck/Ellipse/Linie/Pfeil        ['Highlight', 'Underline', 'Text', 'Ink', 'Square', 'Circle', 'Line', 'Line']
+OK   Bild + Unterschrift + Stempel                  ['Highlight', 'Underline', 'Text', 'Ink', 'Square', 'Circle', 'Line', 'Line', 'Stamp'] [2, 1]
+OK   Text auf gedrehter Seite aufrecht              [(0.0, -1.0)]
+OK   Schwärzen: Aufziehen markiert nur (Vorschau)   
+OK   Schwärzen entfernt Text                        
+OK   Formularfelder erstellen + ausfüllen           {'Name': 'Müller 中文', 'OK': 'Yes'}
+OK   Text auswählen + kopieren                      'Zeile 02: Lorem ipsum dolor sit amet, consectetur.'
+OK   Radierer                                       
+OK   Lesezeichen hinzufügen                         [[1, 'Kapitel Test', 3]]
+OK   Lesezeichen umbenennen                         
+OK   Kommentarliste                                 9 Einträge
+OK   Wasserzeichen + Seitenzahlen                   
+OK   Suchtreffer schwärzen                          
+OK   Rückgängig / Wiederholen                       
+OK   Speichern + wieder öffnen                      95 KB
+OK   Passwortschutz (AES-256)                       
+OK   Geschützte PDF öffnen + Schutz bleibt          
+OK   Verkleinert speichern                          
+OK   Seiten als Bilder exportieren                  
+OK   Drucken                                        
+OK   Bilder als Seiten einfügen                     
+OK   Alle Bearbeitungen liefen im isolierten PDF-Dienst linux-dev
+
+29/29 Tests bestanden
+
+======================================================================
+pages_test.py
+======================================================================
+This plugin does not support propagateSizeHints()
+OK   Start                                  ['A1', 'A2', 'A3', 'A4']
+OK   Leere Seite nach A2                    ['A1', 'A2', 'leer', 'A3', 'A4']
+OK   Leere Seite vor A1                     ['leer', 'A1', 'A2', 'leer', 'A3', 'A4']
+OK   PDF anhängen                           ['leer', 'A1', 'A2', 'leer', 'A3', 'A4', 'B1', 'B2']
+OK   PDF nach A1 einfügen                   ['leer', 'A1', 'B1', 'B2', 'A2', 'leer', 'A3', 'A4', 'B1', 'B2']
+OK   Dialog: nach Seite 1                   ['leer', 'B1', 'B2', 'A1', 'B1', 'B2', 'A2', 'leer', 'A3', 'A4', 'B1', 'B2']
+OK   3 Seiten löschen                       ['A1', 'B1', 'B2', 'A2', 'leer', 'A3', 'A4', 'B1', 'B2']
+OK   B1,B2 am Ende löschen                  ['A1', 'B1', 'B2', 'A2', 'leer', 'A3', 'A4']
+OK   leere löschen                          ['A1', 'B1', 'B2', 'A2', 'A3', 'A4']
+OK   A2 nach oben                           ['A1', 'B1', 'A2', 'B2', 'A3', 'A4']
+OK   A2 nochmals nach oben                  ['A1', 'A2', 'B1', 'B2', 'A3', 'A4']
+     Auswahl folgt: [1]
+OK   B1+B2 zwei nach unten                  ['A1', 'A2', 'A3', 'A4', 'B1', 'B2']
+OK   am Ende: nichts passiert               ['A1', 'A2', 'A3', 'A4', 'B1', 'B2']
+OK   Drag&Drop B2 an Anfang                 ['B2', 'A1', 'A2', 'A3', 'A4', 'B1']
+OK   Drehen A1 -> 90°                       90
+OK   A1 duplizieren                         ['B2', 'A1', 'A1', 'A2', 'A3', 'A4', 'B1']
+OK   Kopie behält Drehung                   90
+OK   3x Rückgängig                          ['B2', 'A1', 'A2', 'A3', 'A4', 'B1']
+     nach Redo: ['B2', 'A1', 'A2', 'A3', 'A4', 'B1'] Drehung p2: 90
+OK   Auszug Seiten 1+4                      ['Seite B2', 'Seite A3']
+     Hinweis: Es muss mindestens eine Seite übrig bleiben.
+OK   Alle Seiten löschen wird verhindert    6
+OK   Speichern nach Umsortieren             ['Seite B2', 'Seite A1', 'Seite A2', 'Seite A3', 'Seite A4', 'Seite B1']
+
+ERGEBNIS: alle bestanden
+
+======================================================================
+boxes_test.py
+======================================================================
+OK   Block statt Einzelteile                                    2 Zeilen
+OK   Listenpunkt (b) eigener Block                              
+OK   Tiefzahl erkannt                                           [['(a) Start with m', False, False, 0], ['1', False, False, -1], [' = (3, 0) and x', False, False, 0], ['2', False, False, 1], ['. Run k-means until it stops and compute the WCSS.', False, False, 0]]
+OK   Hochzahl erkannt                                           
+OK   Blocktext vollständig                                      '(a) Start with m1 = (3, 0) and x2. Run k-means until it stops and compute the WCSS.'
+OK   Dialog: Hoch-/Tiefzahlen Hin/Zurück                        [['H', False, False, 0], ['2', False, False, -1], ['O x', False, False, 0], ['2', False, False, 1]]
+OK   Block -> Textfeld                                          1
+OK   Textfeld verschieben                                       Rect(57, 83.4, 387.459, 116.16) -> Rect(107, 203.4, 437.459, 236.16)
+OK   Verschieben rückgängig                                     
+OK   Text mit Hochzahl einfügen                                 [['E = mc', False, False, 0], ['2', False, False, 1]]
+OK   Formel einfügen                                            
+OK   Formel bearbeiten                                          \sqrt{13}
+OK   Radierer entfernt Textfeld                                 
+OK   Formel-Fehler wird sauber gemeldet                         
+OK   Formel-Längenbegrenzung                                    
+OK   Gedrehte Seite: nach rechts verschieben                    Rect(80, 80, 104.674, 99.92) -> Rect(120, 80, 144.674, 99.92)
+OK   Gedrehte Seite: Text aufrecht                              [(0.0, -1.0)]
+OK   Geheim-Block als Textfeld                                  
+OK   Schwärzen: Text weg                                        
+OK   Schwärzen: keine Feld-Daten mit Text                       
+OK   Textfelder nach Speichern wiedererkannt                    2
+OK   Fremde Daten: Pfad/Werte bereinigt                         {'v': 1, 'kind': 'text', 'segs': [['x', False, False, 0]], 'font': {'family': 'sans'}, 'size': 400, 'color': [1, 0, 0], 'align': 0, 'wrap': False, 'autofit': False, 'border': None, 'border_width': 1, 'fill': None, 'prect': [0.0, 0.0, 10.0, 10.0], 'w': 100, 'h': 20, 'line_gap': 3.0}
+OK   Fremde Daten: zu viele Teile abgelehnt                     
+OK   Fremde Daten: falsche Version abgelehnt                    
+OK   Fremde Daten: kaputtes JSON ignoriert                      
+OK   Fremde Daten: zu gross ignoriert                           
+This plugin does not support propagateSizeHints()
+OK   Maus: Textfeld ziehen                                      Rect(300, 400, 348.214, 419.92) -> Rect(349.681, 439.402, 397.895, 459.322)
+OK   Maus: Klick wählt nur aus (kein Dialog)                    (0, 'box', 'PEBoxd0b974963c6c')
+OK   Maus: Doppelklick öffnet Bearbeiten                        ['E = mc2']
+OK   Maus: Feld schmaler ziehen = Umbruch                       Rect(60, 600, 450.182, 619.92) -> Rect(60, 600, 235.185, 649.92), 3 Zeilen
+OK   Maus: Ecke ziehen = breiter und länger                     Rect(60, 600, 235.185, 649.92) -> Rect(60, 600, 286.578, 692.748)
+OK   Grösse ändern rückgängig                                   
+OK   Formel proportional vergrössern                            16.0 -> 32.0 pt
+This plugin does not support propagateSizeHints()
+OK   Schnelleingabe x^y, a_{n+1}, e^-x2                         [['x', False, False, 0], ['y', False, False, 1], [' + a', False, False, 0], ['n+1', False, False, -1], [' = e', False, False, 0], ['-x2', False, False, 1], [' z', False, False, 0]]
+OK   Schnelleingabe ^^ / __ = Zeichen selbst                    [['a^b und c_d', False, False, 0]]
+OK   Einfügen wandelt ^… und _{…} um                            [['E = mc', False, False, 0], ['2', False, False, 1], [', x', False, False, 0], ['i,j', False, False, -1], ['n', False, False, 1], [' und datei_name', False, False, 0]]
+OK   Schnelleingabe abschaltbar                                 
+OK   Formel: x^12 = ganze Zahl hoch                             ['x', '12']
+
+38/38 Tests bestanden
+
+======================================================================
+objects_test.py
+======================================================================
+This plugin does not support propagateSizeHints()
+OK   Strg+V: Bild aus Zwischenablage eingefügt                  1
+OK   Eingefügtes Bild ist ausgewählt                            (0, 'box', 'PEBoxccb80c2904ec')
+OK   Seitenverhältnis 2:1, Grösse 150 × 75 pt                   Rect(222.5, 340.504, 372.5, 415.504)
+OK   Strg+V: kopierte Bilddatei eingefügt                       
+OK   Strg+V ohne Bild: nichts eingefügt                         
+OK   Einfügen rückgängig                                        
+OK   Bild verschieben (ziehen)                                  Rect(222.5, 340.504, 372.5, 415.504) -> Rect(302.398, 400.427, 452.398, 475.427)
+OK   Bild ist nach dem Verschieben sichtbar                     (211, 47, 47)
+OK   Bild an der Ecke vergrössern (Seitenverhältnis bleibt)     Rect(302.398, 400.427, 452.398, 475.427) -> Rect(302.398, 400.427, 527.454, 512.955)
+OK   Bild am Rand schmaler (frei)                               Rect(302.398, 400.427, 527.454, 512.955) -> Rect(302.398, 400.427, 427.581, 512.955)
+OK   Pfeiltasten verschieben (1 pt / Shift 10 pt)               Rect(302.398, 400.427, 427.581, 512.955) -> Rect(303.398, 410.427, 428.581, 522.955)
+OK   Entf löscht das ausgewählte Bild (nicht die Seite)         
+OK   Löschen rückgängig                                         
+OK   Textfeld aufgezogen                                        
+OK   Darüberfahren: leuchtet, öffnet nichts, wählt nicht aus    overlay=1
+OK   Klick wählt Textfeld aus (kein Dialog)                     
+OK   Doppelklick öffnet Bearbeiten                              ['Textfeld mit etwas längerem Inhalt']
+OK   Schrift ×2 im Dialog -> Feld doppelt so breit              w 180.4 -> 352.8
+OK   Bearbeitetes Feld bleibt ausgewählt                        
+OK   Taste − : Schrift kleiner, Feld schmaler                   22.0 pt, 352.8 -> 324.0
+OK   Taste + : Schrift grösser, Feld breiter                    
+OK   Entf löscht ausgewähltes Textfeld                          
+OK   Formel: Klick öffnet nichts                                
+OK   Formel: Doppelklick öffnet Bearbeiten                      ['x^y + a_{n+1}']
+OK   Esc hebt Auswahl auf                                       
+OK   Leuchtstift: durchscheinend, Multiplizieren, Breite 18     (0.4000000059604645, 'Multiply', {'width': 18.0, 'dashes': (), 'style': 'S', 'clouds': -1})
+OK   Freihand behält eigene Stiftbreite                         
+OK   Text unter Leuchtstift noch auffindbar                     
+OK   Tastenkürzel: passt auf den Bildschirm                     640x620 von 800x800
+OK   Tastenkürzel: Grösse veränderbar                           
+OK   Tastenkürzel: Suche filtert                                
+OK   Dokument ist geändert                                      
+This plugin does not support raise()
+OK   Abbrechen: bleibt beim geänderten Dokument                 
+This plugin does not support raise()
+OK   Verwerfen: anderes PDF geöffnet, Änderungen weg            
+OK   Verwerfen: Originaldatei unverändert                       
+This plugin does not support raise()
+OK   Speichern: Änderung gesichert, dann geöffnet               
+OK   Beim Öffnen wird nach dem Fenster gefragt                  3
+OK   Fenster-Frage abgebrochen: nichts passiert                 
+This plugin does not support propagateSizeHints()
+OK   «In neuem Fenster»: altes PDF bleibt (mit Änderungen) offen 
+This plugin does not support propagateSizeHints()
+OK   In neuem Fenster öffnen: beide Dokumente offen             
+OK   Zweites Fenster schliessen                                 
+OK   Bild liegt vor dem Text (Text verdeckt)                    0
+OK   «Hinter den Text»: Text sichtbar über dem Bild             3201
+OK   Reihenfolge bleibt nach dem Speichern                      
+OK   «Ganz nach vorne»: Bild wieder vor dem Text                
+OK   Neues Textfeld liegt über dem Bild                         ['Bild', 'Textfeld']
+OK   Bild eine Ebene nach vorne (vor das Textfeld)              ['Textfeld', 'Bild']
+OK   Bild eine Ebene nach hinten (hinter das Textfeld)          ['Bild', 'Textfeld']
+OK   Anordnen rückgängig                                        
+OK   Alte Bild-Anmerkung -> hinter den Text                     [('Bild', Rect(63.3333, 380, 196.667, 420)), ('Textfeld', Rect(70, 98.4, 229.354, 139.2)), ('Bild', Rect(60, 88.4, 360, 178.4))]
+OK   Schwärzen entfernt Bildpixel im Bild-Objekt                
+OK   Entf ohne Auswahl löscht keine Seite                       
+OK   Kein Löschen-Knopf in der Seiten-Werkzeugleiste            
+OK   Kein «Seite löschen» im Menü Seiten                        
+OK   Rechtsklick auf Seite bietet «löschen»                     ['Leere Seite davor einfügen', 'Leere Seite danach einfügen', 'PDF hier einfügen…', 'Bilder als Seiten einfügen…', '', 'Seite nach oben', 'Seite nach unten', 'Links drehen', 'Rechts drehen', 'Seite duplizieren', '', 'Ausgewählte Seiten als neue PDF speichern…', '🗑 Seite löschen']
+
+55/55 Tests bestanden
+
+======================================================================
+hardening_test.py
+======================================================================
+
+== Netzwerk ==
+OK   Netzwerksperre wirkt (Python, C-Ebene, DNS)                []
+OK   urllib (HTTP) gesperrt                                     
+OK   Laden der Windows-Netzwerk-DLLs über ctypes gesperrt       
+OK   Fehlende Netzwerksperre wird erkannt                       b'4'
+
+== PDF-Dienst und manipulierte PDFs ==
+OK   Tief verschachtelter Seitenbaum: kein Absturz/Hänger       geöffnet nach 0.3 s
+OK   Kreisbezug im Seitenbaum: kein Absturz/Hänger              0.0 s
+OK   Falsche Seitenanzahl (999 Mio.) sicher behandelt           
+OK   Absturz des PDF-Dienstes: Datei abgelehnt, Programm läuft weiter ['«gut.pdf» kann nicht geöffnet werden.\n\nDer PDF-Dienst wurde unerwartet beendet o']
+OK   …Dienst neu gestartet, letzter Stand wiederhergestellt     
+OK   Hänger im PDF-Dienst: nach Zeitgrenze abgebrochen und beendet True, 2.0 s
+OK   PDF-Dienst nicht startbar: nichts wird verarbeitet (fail-closed) 
+OK   Speichergrenze des PDF-Dienstes aktiv (6144 MB)            Max address space         6442450944           6442450944           bytes     
+OK   Dienst darf keine Dateien schreiben (Dateigrösse 0)        Max file size             0                    0                    bytes     
+OK   Formularfeld mit überlangem Wert abgelehnt                 [('warning', '«feld.pdf» kann nicht geöffnet werden.\n\nEin Formularfeld enthält einen zu langen Wert.')]
+OK   Manipulierte Metadaten (riesig, ungültiges UTF-16) ohne Absturz 
+OK   Grenze für eingebettete Dateien                            
+
+== JavaScript, automatische Aktionen, Links, Anhänge ==
+OK   PDF mit JavaScript öffnet – JavaScript nachweislich aus (je Dokument im Dienst) 
+OK   Gehärtete Engine: PDF-JavaScript gar nicht eingebaut       {'pymupdf': '1.28.2', 'mupdf': '1.28.7', 'js_compiled': False, 'signing_blocked': 15, 'redaction_position_ok': True}
+OK   Aktive Inhalte erkannt (JavaScript, Programmstart, Aktion beim Öffnen, Anhang) {'Automatische Aktion (/AA)': 1, 'Automatische Aktion (/OpenAction)': 1, 'Dokument-JavaScript': 1, 'Eingebettete Datei': 1, 'JavaScript': 2, 'Programmstart (Launch)': 1, 'Webadresse (Link)': 1}
+OK   Sicherheitshinweis in der Statusleiste                     
+OK   JavaScript-Abschaltung nicht bestätigt -> PDF wird nicht geöffnet 
+OK   Fehler beim Abschalten von JavaScript wird nicht verschluckt 
+OK   Klick auf Web-Link/Programmstart-Link öffnet nichts        []
+OK   Quelltext: kein Öffnen von Links/Dateien (openUrl, webbrowser, startfile, shell) 
+OK   Quelltext: keine dynamische Codeausführung (eval/exec/pickle/marshal) 
+OK   Bereinigen: JavaScript, Aktionen, Programmstart, Anhänge aus der Datei entfernt ([], [])
+OK   Bereinigen: Anhang-Inhalt nicht mehr in der Datei          
+OK   Bereinigen: Web-Link bleibt (Option «Links» aus), Text bleibt 
+OK   Bereinigen-Option «Anhänge behalten» wird respektiert      {'entfernt': ['Dokumenteigenschaften und XMP-Metadaten', 'JavaScript und automatische/riskante Aktionen (5 Einträge)', 'Vorschaubilder'], 'rest': []}
+
+== Schwärzung ==
+OK   Geschwärzt gespeichert                                     
+OK   Geschwärzter Text: nicht extrahierbar (get_text, Suche)    
+OK   Geschwärzter Text: auch mit anderem Programm (pdftotext/poppler) nicht lesbar 
+OK   Geschwärzter Text: nirgends in Datei, Objekten, Streams, Metadaten, Lesezeichen 
+OK   Inhalt ausserhalb der Flächen bleibt erhalten              
+OK   Geschwärztes Bild: Pixel im Bereich ersetzt, ausserhalb erhalten ((255, 255, 255), (255, 0, 0))
+OK   Schwärzungsbericht angezeigt                               
+OK   Rückgängig-Verlauf nach dem Speichern gelöscht (enthielt Originalinhalt) 
+OK   Dienst: Fehler beim Entfernen der Textfeld-Daten -> Schwärzung abgebrochen, Stand unverändert {'code': 'redaction', 'message': 'Die gespeicherten Daten eines Textfelds im Bereich konnten nicht entfernt werden (RuntimeError). Es wurde nichts geschwärzt.'}
+OK   Dienst: Prüfung nach dem Schwärzen fehlgeschlagen -> Fehler «redaction», nichts geändert {'code': 'redaction', 'message': 'Die Schwärzung konnte nicht bestätigt werden: Text in der geschwärzten Fläche gefunden. Es wurde nichts geschwärzt.'}
+OK   Oberfläche: «Die gespeicherten Daten eines …» gemeldet, kein Erfolg, Dokument unverändert [('warning', 'Die gespeicherten Daten eines Textfelds im Bereich konnten nicht entfernt werden (RuntimeError). Es wurde nichts geschwärzt.')]
+OK   Oberfläche: «Die Schwärzung konnte nicht be…» gemeldet, kein Erfolg, Dokument unverändert [('warning', 'Die Schwärzung konnte nicht bestätigt werden: Text in der geschwärzten Fläche gefunden. Es wurde nichts geschwärzt.')]
+OK   Textfeld-Daten im Bereich zuverlässig entfernt             
+OK   Unvollständige Schwärzung + «Nicht speichern»: keine Datei, kein Erfolg 
+OK   Gespeicherte Datei enthielte Reste: Speichern abgebrochen, Original unverändert [('warning', 'Speichern abgebrochen: Die gespeicherte Datei enthält noch geschwärzte Inhalte (Geschwärzte Fläche auf Seite 1, Kontonummer4711). Sie wurde NICHT gespeichert; die vorhandene Datei ist unverändert.\n\nDie vorhandene Datei wurde nicht verändert.')]
+OK   Keine Zwischendateien übrig                                
+OK   Restprüfung: Metadaten, Lesezeichen, Kommentare, Felder, Links, Anhang-Namen {'Eingebettete Dateien (Name/Beschreibung)', 'Dokumenteigenschaften', 'Kommentare/Notizen', 'Lesezeichen', 'Links', 'Formularfelder'}
+OK   Restprüfung: Anhang-Inhalt (Text) wird durchsucht          {'Kontonummer4711': {'Eingebettete Datei': 1}}
+OK   Restprüfung: nicht durchsuchbarer Anhang als «nicht geprüft» gemeldet ['Eingebettete Datei «b.bin» (Binärformat, Inhalt nicht durchsuchbar – beim Bereinigen entfernen)']
+OK   Restprüfung: Prüffehler werden gemeldet statt verschluckt  ['Lesezeichen (RuntimeError)']
+
+== Dateien und Windows ==
+OK   Alte eigene Zwischendateien aufgeräumt, fremde/aktuelle bleiben 1
+OK   Installer: kein Autostart, keine Dienste, keine geplanten Aufgaben 
+OK   Installer: Lese-/Ausführrecht für den PDF-Dienst (AppContainer), keine Schreibrechte, Profil wird entfernt 
+OK   Installer: «Nur für mich» ohne Adminrechte möglich, Programmstart ohne Adminrechte 
+OK   Programm verlangt keine Adminrechte (kein --uac-admin)     
+OK   Quelltext: keine Registry-/Autostart-Schreibzugriffe       
+ValueError: Fehler mit Kontonummer4711
+OK   Fehlermeldung zeigt keine Dokumentinhalte                  [('warning', 'Ein unerwarteter Fehler ist aufgetreten (ValueError).\n\nDas Programm läuft weiter. Bitte speichere deine Arbeit unter einem neuen Namen.')]
+OK   Keine Log- oder sonstigen Dateien im Programmdaten-Ordner  []
+OK   Zwischenablage wird beim Öffnen des Kontextmenüs nicht gelesen 
+OK   Manipulierte Einstellungen: kein Absturz, sichere Standardwerte 
+OK   Keine privaten Schlüssel/Zugangsdaten im Projekt           []
+
+== Eingaben und Stabilität ==
+OK   Kaputtes Unicode in Textfeld-Daten bereinigt               [['Hallo  Welt', False, False, 0]]
+OK   Tief verschachteltes JSON in Textfeld-Daten ignoriert (kein Absturz) 
+OK   Formel mit 5000 Verschachtelungen: sauber abgelehnt        
+OK   Reguläre Ausdrücke mit Benutzereingaben: kein Hänger       0.0 s
+OK   Öffnen/Bearbeiten/Schwärzen/Speichern: kein einziger Netzwerkversuch []
+
+65/65 Tests bestanden
+
+======================================================================
+redaction_test.py
+======================================================================
+OK   Test-PDF: alle Geheimnisse vorhanden, 2 Revisionen (Ausgangslage) 2 Revisionen
+OK   Test-PDF: unsichtbarer/weisser/OCR-/Ebenen-Text extrahierbar 
+
+== A) Markieren, Vorschau, Bestätigung ==
+This plugin does not support propagateSizeHints()
+OK   Aufziehen erstellt nur Markierungen (Vorschau)             11
+OK   Vorschau: Inhalt noch vollständig vorhanden                
+This plugin does not support propagateSizeHints()
+OK   Vorschau ist sichtbar markiert (dunkel schraffiert, roter Rahmen) 22
+OK   Hinweisleiste «noch NICHT geschwärzt» mit Knopf zum Anwenden sichtbar 
+OK   Markierung wird als «noch NICHT geschwärzt» erklärt        
+OK   Strg+Z entfernt die letzte Markierung                      
+OK   Anderer Text bearbeitet: Markierungen werden NICHT still angewendet 
+OK   Bestätigung abgelehnt: nichts geschwärzt, Markierungen bleiben 
+OK   Speichern mit offenen Markierungen: Rückfrage, Abbrechen = nichts gespeichert 
+OK   Nach Bestätigung angewendet + Sicherheitsmeldung           ✓ 11 Bereich(e) auf 1 Seite(n) geschwärzt – Inhalt entfernt, nicht nur überdeckt
+✓ Geprüft
+OK   Meldung sagt ehrlich: endgültig erst nach dem Speichern    
+OK   Nach dem Anwenden: Hinweisleiste verschwindet (Unterschied Markierung / angewendet) 
+
+== B) Dokument nach dem Anwenden ==
+OK   Text entfernt: text                                        
+OK   Text entfernt: ocr                                         
+OK   Text entfernt: unsichtbar                                  
+OK   Text entfernt: weiss                                       
+OK   Text entfernt: unter                                       
+OK   Text entfernt: ebene                                       
+OK   Text ausserhalb bleibt erhalten                            
+OK   Anmerkungen im Bereich entfernt (Notiz, Freitext)          
+OK   Formularfeld und Link entfernt                             
+OK   Vektor-Kurve, die in den Bereich ragte, vollständig entfernt 0
+OK   Keine Schwärzungs-Annotation übrig (keine blosse Überlagerung) 
+
+== C) Speichern ==
+OK   Geschwärzt: Speichern schlägt NEUE Datei vor               ['/tmp/pdfeditor-redaction-a99mcxbo/rev1_geschwaerzt.pdf']
+OK   Originaldatei unverändert                                  
+OK   Schwärzungsbericht angezeigt                               
+
+== D) Prüfung der gespeicherten Datei (wie ein Angreifer) ==
+OK   Geheimnis nirgends mehr: text                              []
+OK   Geheimnis nirgends mehr: bild                              []
+OK   Geheimnis nirgends mehr: ocr                               []
+OK   Geheimnis nirgends mehr: unsichtbar                        []
+OK   Geheimnis nirgends mehr: weiss                             []
+OK   Geheimnis nirgends mehr: kommentar                         []
+OK   Geheimnis nirgends mehr: freitext                          []
+OK   Geheimnis nirgends mehr: feld                              []
+OK   Geheimnis nirgends mehr: link                              []
+OK   Geheimnis nirgends mehr: unter                             []
+OK   Geheimnis nirgends mehr: ebene                             []
+OK   Geheimnis nirgends mehr: actual                            []
+OK   Geheimnis nirgends mehr: struktur                          []
+OK   Geheimnis nirgends mehr: piece                             []
+OK   Geheimnis nirgends mehr: maske                             []
+OK   Geheimnis nirgends mehr: revision                          []
+OK   Strg+A/Kopieren: ganzer Seitentext ohne Geheimnisse        
+OK   Anderes Programm (pdftotext): keine Geheimnisse, Text ausserhalb lesbar 
+OK   Anmerkungen/Formularfelder: keine mit Geheimnis            
+OK   Metadaten und Lesezeichen ohne Geheimnis                   
+OK   Genau eine Revision, keine früheren Fassungen              1
+OK   Keine nicht referenzierten Objekte                         []
+OK   Kein Vorschaubild, keine privaten Daten der Seite          
+OK   qpdf --check: Datei strukturell in Ordnung                  is not linearized
+No syntax or stream encoding errors found; the file may still contain
+errors that qpdf cannot detect
+
+OK   Bild teilweise geschwärzt: Text-Pixel im Bereich aus den Bilddaten entfernt [(16, 1)]
+OK   Bild ganz in der Fläche (Scan): vollständig aus der Datei entfernt []
+OK   Bild mit Transparenzmaske: Geheimnis auch in der Maske entfernt True
+OK   Geteiltes Bild: auf der nicht geschwärzten Seite 2 unverändert 
+OK   Extrahierte Bilder: kein Originalbild aus geschwärzten Flächen mehr 4 Bilder extrahiert
+OK   Nachweis: schwarze Flächen entfernt                        0
+OK   Nachweis: ohne schwarze Flächen kein Geheimnis lesbar      
+OK   Nachweis: ohne schwarze Fläche ist der Text-Bereich leer (keine Glyphen) 0 dunkle Pixel
+OK   Nachweis: ohne schwarze Fläche ist das Bild im Bereich leer [(16, 1)]
+
+== E) Alle Suchtreffer schwärzen ==
+OK   Suchtreffer werden zuerst nur markiert                     
+OK   Begriff überall weg (Text, Notiz, Metadaten, Lesezeichen, Anhang, gross/klein) 
+
+== F) Fehlerfälle ==
+OK   Dienst: fehlgeschlagene Prüfung -> Fehler «redaction», kein neuer Stand {'code': 'redaction', 'message': 'Die Schwärzung konnte nicht bestätigt werden: Text in der geschwärzten Fläche gefunden. Es wurde nichts geschwärzt.'}
+OK   Dienst: Stand zurückgesetzt (Text und Markierung noch da)  
+OK   Prüfung schlägt fehl: deutliche Warnung, keine Erfolgsmeldung, nichts geändert [('warning', 'Die Schwärzung konnte nicht bestätigt werden: Text in der geschwärzten Fläche gefunden. Es wurde nichts geschwärzt.')]
+OK   Beschädigte PDF: kein Absturz                              
+
+67/67 Tests bestanden
+
+======================================================================
+review_test.py
+======================================================================
+This plugin does not support propagateSizeHints()
+
+== B1: jede Fläche wird geprüft – unabhängig vom bearbeitenden Dienst ==
+OK   Ausgangslage: Fläche geschwärzt, eigenes Textfeld ausserhalb 
+OK   Rest in der Fläche der GESPEICHERTEN Datei erkannt (frischer Prüf-Dienst), nichts geschrieben ['Speichern abgebrochen: Die gespeicherte Datei enthält noch geschwärzte Inhalte (Geschwärzt']
+OK   Eigenes Textfeld IN der Fläche ist erlaubt (kein Fund)     {}
+OK   …aber fremder Text daneben in derselben Fläche wird trotzdem erkannt 
+OK   Ohne Rest: Speichern mit Textfeldern klappt                
+OK   Seiten-Export: Rest in der Fläche erkannt, Datei nicht geschrieben ['Speichern abgebrochen: Die gespeicherte Datei enthält noch geschwärzte Inhalte (']
+OK   Seiten-Export ohne Rest: geschrieben                       
+
+== B2: nicht prüfbare Inhalte ==
+OK   Passwortgeschützter Anhang erscheint als «nicht geprüft»   ['Eingebettete Datei «geschuetzt.pdf» (eingebettete PDF passwortgeschützt – nicht geprüft)']
+OK   Standard: nicht geprüft -> NICHT gespeichert               
+OK   Mit ausdrücklicher Ausnahme gespeichert                    
+OK   Bericht unterscheidet: «NICHT GEPRÜFT» getrennt, keine Vollständigkeits-Behauptung Gespeichert: b2_out.pdf
+
+✓ Datei vollständig neu geschrieben: genau eine Fassung, keine früheren Revisionen, keine nicht referenzierten Objekte (geprüft)
+✓ Prüfung unabhängig in einem frischen, isolie
+OK   Ausnahme getrennt von Resten gespeichert                   
+OK   Prüffehler erst in der gespeicherten Datei: Rückfrage, «Nein» = nicht gespeichert ['Folgende Inhalte konnten NICHT geprüft werden – ob sie gesch', 'Speichern abgebrochen: Die gespeicherte Datei konnte nicht v']
+
+== B3: eingebettete PDFs und Anhänge ==
+OK   Eingebettete PDF: Geheimnis in Seiteninhalt gefunden       {'Eingebettete Datei': 1}
+OK   Eingebettete PDF: Geheimnis in Metadaten gefunden          {'Eingebettete Datei': 1}
+OK   Eingebettete PDF: Geheimnis in Kommentar gefunden          {'Eingebettete Datei': 1}
+OK   Eingebettete PDF: Geheimnis in Lesezeichen gefunden        {'Eingebettete Datei': 1}
+OK   Passwortgeschützte eingebettete PDF: «nicht geprüft»       ['Eingebettete Datei «e_pass.pdf» (eingebettete PDF passwortgeschützt – nicht geprüft)']
+OK   Beschädigte eingebettete PDF: «nicht geprüft»              ['Eingebettete Datei «f_kaputt.pdf» (Die PDF enthält keine Seiten.)']
+OK   Anhang über der Grenze: «nicht geprüft» (zu gross)         ['Eingebettete Datei «g_gross.txt» (zu gross zum Durchsuchen)']
+OK   Entpack-Bombe im Anhang: im Dienst abgefangen (abgelehnt oder «nicht geprüft») ['Eingebettete Datei «bombe.txt» (nicht lesbar: FzErrorFormat)']
+OK   …und die Oberfläche wurde nicht belastet (< 200 MB mehr Speicher) 1 MB
+
+== B4: Wörter aus Flächen auch in weiteren PDF-Objekten ==
+OK   Rest in zusätzlichem Objekt/Datenstrom (auch UTF-16-Hex) erkannt {'Weitere PDF-Objekte': 3}
+OK   Standard: mit Rest wird nicht gespeichert                  [('question', 'Geschwärzte Begriffe kommen noch vor:\n\n• «GEHEIMOB'), ('question', 'Die Schwärzung ist NICHT vollständig: geschwärzte ')]
+OK   Nach «entfernen»: gespeichert, Begriff nirgends mehr (Objekte, Ströme, Rohdaten) (True, {}, [('question', 'Geschwärzte Begriffe kommen noch vor:\n\n• «GEHEIMOB'), ('information', 'Gespeichert: b4_out.pdf\n\n✓ Datei vollständig neu g')])
+OK   Kein Fehlalarm: Wort sichtbar an anderer Stelle oder als PDF-Name {}
+
+== B5: Verarbeitung nur im Dienst, nur neu geschriebener Stand ==
+OK   Arbeitsstand = im Dienst neu geschriebene Fassung (Originalbytes nicht übernommen) b'%PDF-1.7\n%\xc2\xb5\xc2\xb6\n% Written by MuPDF 1.28.7'
+OK   Manipulierte PDF (zu viele Anmerkungen) im Dienst abgelehnt, vorheriges Dokument bleibt ['«viele.pdf» kann nicht geöffnet werden.\n\nSeite 1 hat zu viele Anmerkungen (2006, erlaubt: 2000).']
+OK   …Programm und Dienst laufen weiter                         
+OK   Passwortgeschützte PDF: falsches Passwort abgelehnt, richtiges entsperrt im Dienst 
+
+== B6: Isolation fail-closed ==
+OK   Dienst behauptet Sandbox, ist aber nicht isoliert: abgelehnt (SandboxError) Sandbox nicht bestätigt: no_new_privs gesetzt (); Eigener net-Namensraum (net:[4026531833]); Eigener user-Namensraum (user:[4026531837])
+OK   Dienst meldet eine nicht bestandene Prüfung: abgelehnt (SandboxError) Sandbox nicht bestätigt: Benutzerdatei nicht lesbar (behauptet); no_new_privs gesetzt (); Eigener net-Namensraum (net:[4026531833]); Eigener user-Namensraum (user:[4026531837])
+OK   …über die Oberfläche: nichts geöffnet, verständliche Meldung, kein Rückfall ['Der geschützte PDF-Dienst konnte nicht sicher gestartet werden.\n\nSandbox nicht bestätigt: Benutzerda']
+OK   Mit echter Sandbox danach normal                           
+
+== B7: Schwärzung verschiebt keinen Text (Korrektur PDFED-001) ==
+OK   Engine: Text nach einer geschwärzten Stelle bleibt an seiner Position [200.7] -> [200.7] (PyMuPDF 1.28.2 / MuPDF 1.28.7)
+OK   Über den Dienst: einzelnes Zeichen geschwärzt, Rest der Zeile unverändert (118.69198608398438, [[118.69198608398438, 87.0999984741211, 150.70797729492188, 103.58799743652344, 'BBBB', 0, 0, 1]])
+
+== B8: Änderungsnachweis ==
+OK   Inhalt geändert bei gleicher Grösse und Zeit: erkannt      
+OK   Unverändert: kein Fehlalarm                                
+
+38/38 Tests bestanden
+
+======================================================================
+textredact_test.py
+======================================================================
+This plugin does not support propagateSizeHints()
+
+== Werkzeug ==
+OK   Taste J wählt «Text schwärzen»                             22
+OK   Werkzeugleiste: Schwärzen-Knopf zeigt «Text schwärzen»     
+OK   Dropdown wechselt auf «Bereich schwärzen», Taste Q unverändert 
+OK   Beide Varianten im Dropdown                                
+OK   Textcursor wie beim Markieren                              
+
+== Ein Wort markieren ==
+This plugin does not support propagateSizeHints()
+OK   Über das Wort ziehen: genau eine Markierung                [Rect(156.696, 90.6113, 240.696, 102.611)]
+OK   Markierung umfasst das Wort in der ganzen Breite           (Rect(156.696, 90.6113, 240.696, 102.611), Rect(156.69598388671875, 87.0999984741211, 240.69598388671875, 103.58799743652344))
+OK   Probe-Schwärzung entfernt genau das Wort (keine Nachbarwörter, keine Zeile darunter) GEHEIMWORT
+OK   Vorschau: Inhalt noch vollständig vorhanden                
+OK   Vorschau sichtbar (dunkel schraffiert, roter Rahmen)       2
+OK   Rückgängig entfernt die Markierung                         
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+
+== Über zwei Zeilen ==
+OK   Zwei Zeilen ausgewählt: je Zeile eine Markierung           3
+OK   Probe-Schwärzung: genau die ausgewählten Wörter            AEEEEEGHIIILMORTTWWZZafgnn
+
+== Leerer Bereich ==
+OK   Ziehen ohne Text: keine Markierung, Hinweis auf «Bereich schwärzen» Kein Text ausgewählt – über den Text ziehen. Für Bilder, Grafiken oder Scans «Bereich schwärzen» (Q) verwenden.
+
+== Gedrehte Seite ==
+OK   Gedrehte Seite: genau das Wort markiert                    [Rect(118.692, 90.6113, 200.028, 102.611)]
+
+== Bereich schwärzen (bisherige Variante) unverändert ==
+OK   Bereich aufziehen markiert weiterhin ein Rechteck          
+
+== Buchstabenebene (ab 1.9.3) ==
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+OK   Teil eines Wortes («nummer» in «Kontonummer»): genau eine Markierung [Rect(103.356, 90.6113, 147.36, 102.611)]
+OK   …Probe-Schwärzung entfernt nur «nummer», «Konto» bleibt    nummer
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+OK   Ein einzelner Buchstabe («i» in «Hilfsmittel»)             i
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+OK   Ziffern über ein Leerzeichen («0076 2011»): eine Fläche, genau diese Ziffern ('00762011', 1)
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+OK   Mehrzeilig, Start und Ende mitten im Wort: genau diese Buchstaben mannwohntinBernStra
+OK   Vorschau beim Ziehen zeigt nur die ausgewählten Buchstaben 
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+OK   Angewendet: «Konto» bleibt, «nummer» entfernt              Konto
+OK   …alle übrigen Zeichen unverändert an ihrer Position        6
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+
+== Enger Zeilenabstand und überlappende Zeichen ==
+OK   Schrift helv, Zeilenabstand 14 pt: nur das Wort entfernt   ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift helv, Zeilenabstand 11 pt: nur das Wort entfernt   ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift helv, Zeilenabstand 9 pt: nur das Wort entfernt    ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift tiro, Zeilenabstand 14 pt: nur das Wort entfernt   ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift tiro, Zeilenabstand 11 pt: nur das Wort entfernt   ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift tiro, Zeilenabstand 9 pt: nur das Wort entfernt    ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift cour, Zeilenabstand 14 pt: nur das Wort entfernt   ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift cour, Zeilenabstand 11 pt: nur das Wort entfernt   ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Schrift cour, Zeilenabstand 9 pt: nur das Wort entfernt    ['Vorher', 'nachher', 'Unten', 'bleibt', 'alles', 'Égal', 'Oben', 'bleibt', 'alles', 'gpqy']
+OK   Überlappende Zeichen: abgelehnt mit Hinweis auf «Bereich schwärzen» 
+This plugin does not support propagateSizeHints()
+OK   …auch über die Oberfläche: nichts markiert, Warnung        [('warning', 'Nicht markiert.\n\nDiese Textstelle lässt sich nicht genau schwärzen, ohne benachbarten Text mit zu entfernen (z. B. sehr enger Zeilenabstand oder überlappende Zeichen). Bitte «Bereich schwärzen» verwenden.')]
+This plugin does not support propagateSizeHints()
+OK   Markierungen nach erneutem Öffnen wiederhergestellt        (5, 5)
+
+== Anwenden und Speichern ==
+OK   Anwenden erfolgreich, Markierungen weg                     
+OK   Geschwärzte Wörter entfernt (auch gedrehte Seite, Bereich) 
+OK   Nachbarwörter und Zeile darunter bleiben erhalten          set()
+OK   …an unveränderter Position                                 []
+OK   Gespeichert; Begriffe weder im Text noch in Objekten/Datenströmen/Rohdaten (True, {})
+OK   Schwärzungsbericht angezeigt                               
+
+42/42 Tests bestanden
+
+======================================================================
+deps_test.py
+======================================================================
+
+== A: Abhängigkeitsdateien ==
+OK   Alle Pakete mit fester Version (==), keine fremden Quellen/Optionen []
+OK   Jedes Paket mit SHA-256-Hash                               []
+OK   Direkte und indirekte Abhängigkeiten vollständig festgelegt (inkl. pip, Engine-Werkzeuge) set()
+OK   PDF-Engine NICHT aus PyPI (pymupdf nicht in requirements.txt) ['PySide6-Essentials', 'shiboken6', 'fonttools']
+OK   build.bat: pip zuerst aus requirements-pip.txt, alles mit --require-hashes 
+OK   build.bat: Engine in eigener Umgebung (.venv-engine) bauen, nur geprüftes Wheel installieren 
+OK   build.bat: kein anderer Paket-Index (--index-url/--extra-index-url/--find-links) 
+OK   Python-Bereich in build.bat ((3, 11)–(3, 14)) passt zu allen Laufzeitpaketen []
+
+== B: Getestete Versionen = festgelegte Versionen ==
+OK   Tests laufen mit genau den festgelegten Laufzeit-Versionen []
+OK   engine-build.lock.json vorhanden, Wheel mit passendem SHA-256 pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl
+OK   Gehärtete Engine: PyMuPDF 1.28.2 / MuPDF 1.28.7 (Lock: 1.28.7) 
+OK   Installierte Engine-Bibliotheken byte-gleich mit dem geprüften Wheel []
+OK   Lock: kein --reuse-wheel, JavaScript aus, PDFED-001, Korrekturen nachgewiesen 
+OK   Lock: FreeType 2.15.0 (Override, Commit geprüft)           2.15.0
+
+== C: CVE-Prüfung (cve_check.py) ==
+OK   Versionsbereiche (einfach, mehrere Zweige, gfm-Suffix, libjpeg-Format) 
+OK   Schweregrad aus CVSS                                       
+OK   Ausnahme gültig nur vollständig, begründet, mit Nachweis, ≤ 365 Tage, nicht in der Zukunft {}
+OK   Hohe Lücke ohne Ausnahme: Release blockiert, normaler Build nur Warnung (Exit-Code 1, nicht 0) []
+OK   Mittlere Lücke: aufgeführt, blockiert nicht; behobene Lücke: nicht aufgeführt 
+OK   Hohe Lücke mit gültiger, begründeter Ausnahme: Release erlaubt 
+OK   …mit abgelaufener Ausnahme: blockiert UND als Problem gemeldet ['Ungültige Ausnahme für CVE-2026-0001 (mupdf): Ausnahme abgelaufen am 2026-11-01']
+OK   Ungültige Ausnahme an mittlerer Lücke: trotzdem Problem (Release blockiert) ['Ungültige Ausnahme für CVE-2026-0002 (mupdf): Ausnahme unvollständig (owner)']
+OK   Backport: Korrektur-Commit im Build nachgewiesen -> behoben; sonst kritisch/blockiert ([{'id': 'CVE-2026-0010', 'component': 'mupdf', 'version': '1.28.2', 'severity': 'critical', 'status': 'behoben (Korrektur-Commit enthalten)', 'blocking': False, 'reachable': None, 'note': 'Korrektur aaaaaaaaaaaa im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)', 'source': 'cve_review.json
+OK   Kritische Lücke in nicht eingebauter Bibliothek (MuJS): «nicht enthalten», blockiert nicht [{'id': 'CVE-2026-0011', 'component': 'mujs', 'version': '1.3.8', 'severity': 'critical', 'status': 'nicht enthalten', 'blocking': False, 'reachable': False, 'note': 'Bibliothek ist im Programm nicht eingebaut ()', 'source': 'cve_review.json'}]
+OK   Eingebauter Bestandteil ohne Prüfvermerk / mit unbekannter Version: Problem, Release blockiert ['extract unbekannt: kein Prüfvermerk in cve_review.json (ungeprüft)']
+OK   Prüfvermerk für andere Version: Problem (neue Version ungeprüft) ['mupdf: Version 1.28.2 nicht geprüft (Prüfvermerk für 1.28.1)']
+OK   Prüfvermerk älter als 90 Tage: Problem                     ['mupdf: Prüfvermerk älter als 90 Tage (2026-01-01) – erneut gegen NVD/OSV/Hersteller prüfen']
+OK   Prüfdatum der Liste in der Zukunft: Problem                ['cve_review.json: Prüfdatum «reviewed» liegt in der Zukunft (2027-01-01)']
+OK   Python-Zweig ohne geprüften Sicherheitsstand: Problem      ['python 3.12.9: Zweig 3.12 nicht geprüft bzw. ohne aktuelle Windows-Sicherheitsversionen ()']
+OK   OSV per Commit: neue, unbewertete Lücke blockiert; bereits bewertete nicht doppelt ['CVE-2026-9999']
+OK   OSV-Abfrage fehlgeschlagen: Problem, Release blockiert     
+OK   PyPI/OSV meldet Lücke (unbekannter Schweregrad): blockiert; doppelt/zurückgezogen nur einmal bzw. nicht [{'id': 'CVE-2026-1703', 'aliases': ['GHSA-6vgw-5pg2-w6jp', 'CVE-2026-1703'], 'component': 'pip', 'version': '25.1.1', 'severity': 'unknown', 'status': 'offen', 'blocking': True, 'reachable': None, 'fixed_in': ['26.0'], 'source': 'pypi.org (OSV)', 'note': 'PyPI/OSV meldet eine Lücke (Schweregrad nic
+OK   …mit begründeter Ausnahme für diese CVE: erlaubt           ([{'id': 'CVE-2026-1703', 'aliases': ['GHSA-6vgw-5pg2-w6jp', 'CVE-2026-1703'], 'component': 'pip', 'version': '25.1.1', 'severity': 'unknown', 'status': 'Ausnahme', 'blocking': False, 'reachable': None, 'fixed_in': ['26.0'], 'source': 'pypi.org (OSV)', 'note': 'r (code_not_reachable, Timo bis 2027-0
+OK   Online-Abfrage fehlgeschlagen: Release blockiert (fail-closed) ['pip 25.1.1: nicht online geprüft (OSError)', 'Release ohne vollständige Online-Prüfung – nicht erlaubt (fail-closed)']
+OK   Release mit --offline: blockiert, nie «vollständig»        
+OK   Normaler Build ohne Netz: läuft weiter, aber UNVOLLSTÄNDIG (Exit-Code 1, kein Erfolg) 
+OK   Vollständige, saubere Prüfung: Exit-Code 0                 []
+OK   Beschädigte cve_review.json: Fehler statt stiller Erfolg   
+OK   Formal ungültige Einträge werden gemeldet                  
+OK   Echte Liste formal gültig, alle eingebauten Bestandteile geprüft (ausser Python-Zweig der Testumgebung) ['python 3.13.18: Zweig 3.13 nicht geprüft bzw. ohne aktuelle Windows-Sicherheitsversionen (Release nur mit Python 3.14 >= 3.14.10 (Sicherheitsrelease vom 25.10.2026). 3.11/3.12 erhalten keine Windows-Installationsprogramme mehr (nur Quelltext-Sicherheitsreleases); 3.13 wurde für diese Version nicht
+OK   CVE-2026-112036 für MuPDF 1.28.7 behoben (kein Befund); für 1.28.6 erkannt 
+OK   CVE-2026-38076 (jbig2dec) über nachgewiesenen Korrektur-Commit behoben {'id': 'CVE-2026-38076', 'component': 'jbig2dec', 'version': '0.20', 'severity': 'high', 'status': 'behoben (Korrektur-Commit enthalten)', 'blocking': False, 'reachable': None, 'note': 'Korrektur cc37d0931aa7 im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)', 'source': 'cve_review.json'}
+OK   FreeType 2.15.0: CVE-2026-95512 nicht mehr zutreffend; mit 2.14.3 erkannt 
+OK   Echte Liste: keine blockierenden Befunde (alle hohen/unbekannten mit gültiger, begründeter Ausnahme) []
+OK   build.py: CVE-Prüfung vor dem Bauen, Ergebnis in SBOM, Engine-Prüfung vorher 
+
+== D: CVE-2026-112036 – behoben und Signier-Funktionen trotzdem gesperrt ==
+OK   Signier-Funktionen der PDF-Engine beim Laden gesperrt      15
+OK   Aufruf (auch Low-Level) wird abgewiesen                    [('pdf_sign_signature', True), ('pdf_sign_signature_with_appearance', True), ('pdf_signature_set_value', True), ('ll_pdf_sign_signature', True), ('ll_pdf_signature_set_value', True)]
+OK   Quelltext ruft keine Signier-Funktion auf                  
+OK   PDF mit Signaturfeld + Sperre: im Dienst geöffnet, dargestellt, bearbeitet, gespeichert 0.4 s
+
+== E: Nicht erreichbare Qt-Lücken ==
+OK   Kein QCborValue/QJsonDocument/QCbor* im Quelltext (CVE-2026-105924, CVE-2026-101201) 
+OK   Kein QtNetwork/QtWebSockets/QtHttpServer/Qt3D/Qt5Compat/QtXml/QtSvg im Quelltext 
+OK   Qt-Module mit Ausnahme in der CVE-Liste sind im Bundle verboten (Build bricht ab) ['Qt3D', 'Qt5Compat', 'QtHttpServer', 'QtNetwork', 'QtWebSockets', 'QtXml']
+OK   Programm lädt keines dieser Module                         []
+
+== F: Ungewöhnlich grosse PDFs (im Dienst) ==
+OK   3000 Seiten: im Dienst geprüft und geöffnet                2.1 s
+OK   Riesige Seite (14'400 pt): Darstellung auf die Pixel-Grenze verkleinert 6293 × 6293 Pixel, Massstab 0.44
+OK   20'000 zusätzliche Objekte: verarbeitet                    []
+
+56/56 Tests bestanden
+
+======================================================================
+qt_test.py
+======================================================================
+
+== A: Versionen ==
+OK   Festgelegt: PySide6-Essentials = shiboken6                                 6.11.3
+OK   Qt-Laufzeit = festgelegte Version                                          qVersion 6.11.3, festgelegt 6.11.3
+OK   QLibraryInfo = PySide6 = shiboken6 = Qt                                    ('6.11.3', '6.11.3', '6.11.3')
+OK   Installierte Pakete = festgelegt                                           
+OK   Keine zweite Qt-Bindung/kein PySide6-Addons installiert                    []
+
+== B: CVE-2026-105924 praktisch ==
+OK   Präpariertes CBOR (URL-Tag, leer) -> JSON: kein Absturz                    Code 0 typ Type.Url | json ok ''
+OK   Präparierte Plugin-Datei + QT_DEBUG_PLUGINS=1 (ohne eigenen CBOR-Aufruf): kein Absturz Code 0, Datei von Qt gelesen: True
+SKIP Gegenprobe mit Qt 6.12.0                                                   PDFEDITOR_QT_GEGENPROBE_PY nicht gesetzt
+
+== C: CVE-Liste mit Versionsbereichen ==
+OK   CVE-2026-105924: 6.11.2 und 6.12.0 betroffen, 6.11.3 / 6.12.1 / 6.8.10 nicht 
+OK   CVE-2026-15037: 6.11.3 betroffen, 6.12.0 nicht                             
+OK   Leere Bereichsliste: Fehler statt «nicht betroffen»                        
+OK   Qt 6.11.3: offen nur CVE-2026-15037 (Qt XML) und -116337 (Qt Network), beide mit Ausnahme (['CVE-2026-116337', 'CVE-2026-15037'], [])
+OK   Gegenprobe Qt 6.12.0: CVE-2026-105924 (Qt Core) aufgeführt, ohne Ausnahme  ['CVE-2026-100140', 'CVE-2026-105924', 'CVE-2026-110944', 'CVE-2026-111487', 'CVE-2026-114366', 'CVE-2026-116337']
+OK   Qt 6.12.1: keine bekannte Lücke aus der Liste                              []
+OK   Jede Qt-Ausnahme betrifft ein Modul, das im Bundle verboten ist            (['Qt3D', 'Qt5Compat', 'QtHttpServer', 'QtNetwork', 'QtWebSockets', 'QtXml'], [])
+OK   Kein Qt-Core/Gui/Widgets-Eintrag mit Ausnahme (diese Module sind immer im Programm) 
+OK   Jeder Qt-Eintrag mit Versionsbereichen, Quelle, Erreichbarkeits-Begründung 
+
+== D: Bundle-Regeln (build.py) ==
+Entfernt (nicht benötigt): 27 Dateien, z. B. _internal/PySide6/plugins/generic/qtuiotouchplugin.dll, _internal/PySide6/plugins/iconengines/qsvgicon.dll, _internal/PySide6/plugins/imageformats/qgif.dll, _internal/PySide6/plugins/imageformats/qicns.dll, _internal/PySide6/plugins/imageformats/qico.dll, _internal/PySide6/plugins/imageformats/qjpeg.dll, _internal/PySide6/plugins/imageformats/qpdf.dll, _internal/PySide6/plugins/imageformats/qsvg.dll
+OK   Nur das Plattform-Plugin qwindows bleibt (keine Bildformat-, SVG-, Icon-, TLS-Plugins) ['Qt6Core.dll', 'Qt6Gui.dll', 'Qt6PrintSupport.dll', 'Qt6Widgets.dll', 'plugins/platforms/qwindows.dll']
+OK   Nicht benötigte Qt-Module entfernt (Svg, Xml, Network, Pdf, Qml, Sql, opengl32sw) ['Qt6Core.dll', 'Qt6Gui.dll', 'Qt6PrintSupport.dll', 'Qt6Widgets.dll', 'plugins/platforms/qwindows.dll']
+OK   Danach keine unerwarteten Plugins, keine verbotenen Dateien                
+OK   Später hinzugekommenes Plugin wird erkannt (Build bricht ab)               
+OK   Linux-Testbuild: Plattform-Plugins des Systems erlaubt, Bildleser-Plugins trotzdem nicht 
+OK   Selbsttest des fertigen Programms: gültiger Bericht ok, jede Abweichung bricht den Build ab []
+OK   Versionsmischung erkannt (Qt6Gui 6.12.0, qjpeg 6.10.1), Laufzeit-DLLs nicht beanstandet ['_internal/PySide6/Qt6Gui.dll hat Version 6.12.0.0 statt Qt 6.11.3', '_internal/PySide6/plugins/imageformats/qjpeg.dll 
+OK   Byte-Vergleich mit installiertem PySide6: gleich ok, abweichend erkannt    ['_internal/PYSIDE6/QT/LIB/LIBQT6CORE.SO.6 weicht von der installierten Version ab (SHA-256)']
+SKIP Echte Windows-DLLs (pefile)                                                PDFEDITOR_QT_WHEEL_DIR nicht gesetzt
+
+== E: Bildformate (am Inhalt erkannt, im PDF-Dienst dekodiert) ==
+OK   PNG, JPEG, BMP, GIF, TIFF: am Inhalt erkannt und im Dienst dekodiert       [('PNG', True), ('JPEG', True), ('BMP', True), ('GIF', True), ('TIFF', True)]
+OK   SVG/TGA/WebP/ICO/XPM/PPM/XBM/PGM abgewiesen – auch unter dem Namen .png (16 Dateien) 16
+OK   Beschädigtes PNG: im Dienst abgewiesen                                     
+OK   Oberfläche liest keine fremden Bilddateien mit Qt (kein QImage(datei)/QImageReader(datei)/QPixmap(datei)) 
+
+== F: Oberfläche ==
+This plugin does not support propagateSizeHints()
+OK   Hauptfenster startet und ist sichtbar                                      
+OK   Menüleiste: Menüs mit Einträgen                                            ['Datei', 'Bearbeiten', 'Einfügen', 'Seiten', 'Werkzeuge', 'Ansicht', 'Hilfe']
+OK   Werkzeugleisten mit Aktionen                                               4 Leisten, 49 Aktionen
+OK   PDF geöffnet, Seiten gerendert (Bild nicht leer, Farbfläche sichtbar)      [True, True, True]
+OK   Fensterdarstellung (Screenshot nicht leer)                                 
+OK   Themes hell/dunkel; Häkchen als PNG (kein SVG-Plugin nötig) lesbar         /root/.local/share/qt_test.py/check_ffffff.png
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+OK   Dialoge öffnen und schliessen (10)                                         
+This plugin does not support propagateSizeHints()
+OK   Dateiauswahl (Qt-Dialog): öffnet, Filter, Auswahl                          ['/tmp/pdfeditor-qt-5wgwd3u4/qt.pdf']
+OK   «Bild einfügen» mit PNG: ohne Warnung vorbereitet                          []
+OK   «Bild einfügen» mit getarntem SVG: Warnung, kein Einfügen                  ['Das Bildformat wird nicht unterstützt. Erlaubt sind PNG, JPEG, BMP, GIF und TIFF.']
+
+== G: Isolierter PDF-Dienst ==
+OK   Dienst-Module laden kein Qt (Qt verarbeitet keine Dokumentdaten)           (0, '[]')
+OK   Dienst-Absturz (Speicherzugriffsfehler): GUI bleibt bedienbar, Datei nicht geöffnet, Meldung «qt.pdf» kann nicht geöffnet werden.
+
+Der PDF-Dienst wurde unerwartet beendet oder hat ung
+OK   Dienst-Abbruch (abort): GUI bleibt bedienbar, Datei nicht geöffnet, Meldung «qt.pdf» kann nicht geöffnet werden.
+
+Der PDF-Dienst wurde unerwartet beendet oder hat ung
+OK   Dienst-unsinnige Antwort: GUI bleibt bedienbar, Datei nicht geöffnet, Meldung «qt.pdf» kann nicht geöffnet werden.
+
+Der PDF-Dienst wurde unerwartet beendet oder hat ung
+OK   Nach den Fehlern: Dienst wieder normal nutzbar                             
+
+== H: Qt-Umgebungsvariablen ==
+OK   Fertiges Programm: QT_DEBUG_PLUGINS/QT_LOGGING_RULES entfernt, andere Variablen unverändert {'PATH': 'x', 'QT_PLUGIN_PATH': 'y'}
+OK   Entwicklungsumgebung (nicht gebaut): nichts entfernt                       
+OK   main() ruft die Härtung vor QApplication auf                               
+
+46/46 Tests bestanden, 2 übersprungen
+
+architecture_test.py   ok (5 s)
+security_test.py       ok (12 s)
+function_test.py       ok (7 s)
+pages_test.py          ok (2 s)
+boxes_test.py          ok (1 s)
+objects_test.py        ok (2 s)
+hardening_test.py      ok (5 s)
+redaction_test.py      ok (2 s)
+review_test.py         ok (10 s)
+textredact_test.py     ok (3 s)
+deps_test.py           ok (8 s)
+qt_test.py             ok (4 s)
+
+ERGEBNIS: alle Tests bestanden

@@ -1,22 +1,21 @@
 # -*- coding: utf-8 -*-
 """
-Härtungstests (ab 1.8.0): Netzwerk, aktive Inhalte, Prüfprozess, Schwärzung (inkl. Fehlerfälle),
-Bereinigung, Dateien/Windows, Einstellungen, Stabilität.
+Härtungstests: Netzwerk, aktive Inhalte, PDF-Dienst (Absturz, Hänger, Grenzen, fail-closed), Schwärzung (inkl.
+Fehlerfälle), Bereinigung, Dateien/Windows, Einstellungen, Stabilität. Ab 2.0 über den isolierten PDF-Dienst.
 Nur mit erzeugten Testdateien – nie mit echten Dokumenten. Aufruf: python tests/hardening_test.py
 """
 import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import zlib
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-_WORK = tempfile.mkdtemp(prefix="pdfeditor-hardening-")
-os.chdir(_WORK)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+ROOT = ts.ROOT
+_WORK = ts.workdir("pdfeditor-hardening-")
+ts.allow_dev_engine()
 
 # Netzwerk-Ereignisse aufzeichnen, BEVOR irgendetwas anderes läuft (auch blockierte Versuche)
 NET_EVENTS = []
@@ -26,21 +25,20 @@ sys.addaudithook(lambda ev, args: NET_EVENTS.append(ev) if ev in _NET_NAMES else
 
 import security as sec  # noqa: E402
 NET_FAILURES = sec.block_network()
-import pymupdf as fz  # noqa: E402
-fz.TOOLS.mupdf_display_errors(False)
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
 
-import boxes as bx  # noqa: E402
+import client  # noqa: E402
 import dialogs as dg  # noqa: E402
+import pdf_editor as pe  # noqa: E402
+import sandbox  # noqa: E402
+fz = ts.engine()          # Prüfstand
+import boxes as bx  # noqa: E402
+import engine as eng  # noqa: E402
+import service as service_mod  # noqa: E402
 
-RESULTS = []
-
-
-def check(name, cond, info=""):
-    RESULTS.append((name, bool(cond)))
-    print(("OK  " if cond else "FAIL"), name.ljust(62), str(info)[:110])
+check, RESULTS = ts.check, ts.RESULTS
 
 
 app = QApplication(sys.argv)
@@ -60,8 +58,6 @@ for _n in ("information", "warning", "critical"):
     setattr(QMessageBox, _n, staticmethod(lambda *a, _n=_n, **k: (MSGS.append((_n, a[2] if len(a) > 2 else "")),
                                                                   QMessageBox.Ok)[1]))
 dg.SanitizeDialog.exec = lambda self: QDialog.Accepted
-
-import pdf_editor as pe  # noqa: E402
 
 SECRET = "Kontonummer4711"
 
@@ -102,6 +98,20 @@ def _which(n):
     return which(n)
 
 
+def D():
+    return ts.snap(w)
+
+
+U = None
+_rid = [0]
+
+
+def H(op, payload=b"", **a):
+    """Operation direkt in einer Dienst-Instanz im Prüfstand (Einheitstest der Transaktionslogik)."""
+    _rid[0] += 1
+    return service_mod.handle(U, {"id": _rid[0], "op": op, "args": a}, payload)
+
+
 w = pe.MainWindow()
 w.resize(1200, 900)
 
@@ -129,7 +139,7 @@ check("Fehlende Netzwerksperre wird erkannt", r.stdout.strip() not in (b"", b"0"
 NET_BASE = len(NET_EVENTS)          # ab hier: Netzwerkversuche der eigentlichen Bearbeitung
 
 # =========================================================================
-print("\n== Prüfprozess und manipulierte PDFs ==")
+print("\n== PDF-Dienst und manipulierte PDFs ==")
 
 
 def make_raw_pdf(objs, root=1):
@@ -177,35 +187,67 @@ good = fz.open()
 good.new_page().insert_text((72, 72), "Gut")
 good.save(path("gut.pdf"))
 assert w.open_file(path("gut.pdf"))
-orig_cmd = sec.probe_command
-sec.probe_command = lambda: [sys.executable, "-c", "import os; os._exit(139)"]
+cp_gut = w.checkpoint
+# Absturz des Dienstes mitten in einer Aktion (Prozess wird hart beendet)
+_real_wf = client.ipc.write_frame
+
+
+def crash_after_open_request(write, kind, obj, payload=b""):
+    _real_wf(write, kind, obj, payload)
+    if kind == client.ipc.KIND_REQUEST and obj.get("op") == "open":
+        w.svc.proc.kill()                      # wie ein Absturz der PDF-Engine mitten in der Verarbeitung
+
+
+client.ipc.write_frame = crash_after_open_request
 MSGS.clear()
 ok = w.open_file(path("gut.pdf"))
-check("Absturz im Prüfprozess: Datei abgelehnt, Programm läuft weiter",
-      not ok and w.doc is not None and any("Absturz" in m[1] for m in MSGS), MSGS[-1:] if MSGS else "")
-sec.probe_command = lambda: [sys.executable, "-c", "import time; time.sleep(30)"]
+client.ipc.write_frame = _real_wf
+check("Absturz des PDF-Dienstes: Datei abgelehnt, Programm läuft weiter",
+      not ok and w.doc is not None and any("beendet" in m[1] or "Absturz" in m[1] for m in MSGS),
+      [m[1][:80] for m in MSGS[-1:]])
+check("…Dienst neu gestartet, letzter Stand wiederhergestellt",
+      w.svc.running and w.checkpoint == cp_gut and w.page_info(0) is not None)
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_service.py")
+real_cmd = sandbox.service_command
+sandbox.service_command = lambda: [sys.executable, "-I", FAKE, ROOT, "haengt"]
+hc = client.ServiceClient()
 t = time.time()
 try:
-    sec.probe_pdf(good.tobytes(), timeout=2)
-    hung = False
-except sec.SecurityError as ex:
-    hung = "zu lange" in str(ex)
-check("Hänger im Prüfprozess: nach Zeitgrenze abgebrochen", hung and time.time() - t < 10, "%.1f s" % (time.time() - t))
-sec.probe_command = lambda: ["/nicht/vorhanden/pdf-editor"]
+    hc.start()                                  # Sandbox echt eingerichtet und bestätigt
+    started = True
+    try:
+        hc.call("font_missing", timeout=2, spec={"family": "sans"}, text="x")
+        hung = False
+    except client.ServiceCrashed:
+        hung = not hc.running
+except sandbox.SandboxError as ex:
+    started, hung = str(ex), False
+finally:
+    hc.kill()
+check("Hänger im PDF-Dienst: nach Zeitgrenze abgebrochen und beendet", started is True and hung
+      and time.time() - t < 30, "%s, %.1f s" % (started, time.time() - t))
+sandbox.service_command = lambda: ["/nicht/vorhanden/pdf-editor", "--pdf-service"]
+nc = client.ServiceClient()
 try:
-    sec.probe_pdf(good.tobytes())
+    nc.start()
     failclosed = False
-except sec.SecurityError:
+except sandbox.SandboxError:
     failclosed = True
-check("Prüfprozess nicht startbar: PDF wird NICHT geöffnet (fail-closed)", failclosed)
-sec.probe_command = orig_cmd
-# Speichergrenze des Prüfprozesses wirkt
-r = subprocess.run([sys.executable, "-E", "-s", "-c",
-                    "import sys; sys.path.insert(0, %r); import security\n"
-                    "security._limit_own_process(300, 20)\n"
-                    "try:\n    x = bytearray(800*1024*1024); print('kein Limit')\n"
-                    "except MemoryError:\n    print('begrenzt')" % ROOT], stdout=subprocess.PIPE, timeout=60)
-check("Speichergrenze des Prüfprozesses wirkt (800 MB bei Grenze 300 MB)", b"begrenzt" in r.stdout, r.stdout.strip())
+finally:
+    nc.kill()
+check("PDF-Dienst nicht startbar: nichts wird verarbeitet (fail-closed)", failclosed)
+sandbox.service_command = real_cmd
+# Speichergrenze des Dienstes (von aussen am laufenden Prozess geprüft)
+if sys.platform.startswith("linux"):
+    lim = open("/proc/%d/limits" % w.svc.proc.pid).read()
+    as_line = next((ln for ln in lim.splitlines() if ln.startswith("Max address space")), "")
+    fs_line = next((ln for ln in lim.splitlines() if ln.startswith("Max file size")), "")
+    check("Speichergrenze des PDF-Dienstes aktiv (%d MB)" % sandbox.LINUX_MEMORY_MB,
+          str(sandbox.LINUX_MEMORY_MB * 1024 * 1024) in as_line, as_line)
+    check("Dienst darf keine Dateien schreiben (Dateigrösse 0)", fs_line.split()[3:5] == ["0", "0"], fs_line)
+else:
+    check("Speicher-/Prozessgrenze des PDF-Dienstes (Job-Objekt) von aussen bestätigt",
+          any(c[0].startswith("Job") and c[1] for c in w.svc.outer_report), w.svc.outer_report)
 
 # Formularfeld mit riesigem Wert, kaputte Metadaten
 d = fz.open()
@@ -233,14 +275,14 @@ d = fz.open()
 d.new_page()
 for i in range(5):
     d.embfile_add("f%d.txt" % i, b"x")
-old = sec.MAX_EMBEDDED_FILES
-sec.MAX_EMBEDDED_FILES = 3
+old = eng.MAX_EMBEDDED_FILES
+eng.MAX_EMBEDDED_FILES = 3
 try:
-    sec.check_embedded(d)
+    eng.check_embedded(d)
     emb_limited = False
 except sec.SecurityError:
     emb_limited = True
-sec.MAX_EMBEDDED_FILES = old
+eng.MAX_EMBEDDED_FILES = old
 check("Grenze für eingebettete Dateien", emb_limited)
 
 # =========================================================================
@@ -267,8 +309,12 @@ def active_pdf(name):
 ap = active_pdf("aktiv.pdf")
 MSGS.clear()
 opened = w.open_file(ap)
-pdoc = fz._as_pdf_document(w.doc)
-check("PDF mit JavaScript öffnet – JavaScript nachweislich aus", opened and not fz.mupdf.pdf_js_supported(pdoc))
+jd = eng.open_pdf_bytes(open(ap, "rb").read())
+pdoc = fz._as_pdf_document(jd)
+check("PDF mit JavaScript öffnet – JavaScript nachweislich aus (je Dokument im Dienst)",
+      opened and not fz.mupdf.pdf_js_supported(pdoc))
+check("Gehärtete Engine: PDF-JavaScript gar nicht eingebaut", not w.svc.engine["js_compiled"]
+      or os.environ.get("PDFEDITOR_ALLOW_JS_ENGINE") == "1", w.svc.engine)
 ai = w.active_info
 check("Aktive Inhalte erkannt (JavaScript, Programmstart, Aktion beim Öffnen, Anhang)",
       ai.get("JavaScript", 0) >= 2 and ai.get("Dokument-JavaScript", 0) == 1 and ai.get("Programmstart (Launch)", 0) >= 1
@@ -278,7 +324,7 @@ check("Sicherheitshinweis in der Statusleiste", "Sicherheitshinweis" in w.status
 orig = fz.mupdf.pdf_js_supported
 fz.mupdf.pdf_js_supported = lambda *_a: 1
 try:
-    sec.open_pdf_bytes(open(ap, "rb").read())
+    eng.open_pdf_bytes(open(ap, "rb").read())
     js_abort = False
 except sec.SecurityError:
     js_abort = True
@@ -287,7 +333,7 @@ check("JavaScript-Abschaltung nicht bestätigt -> PDF wird nicht geöffnet", js_
 orig = fz.mupdf.pdf_disable_js
 fz.mupdf.pdf_disable_js = lambda *_a: (_ for _ in ()).throw(RuntimeError("x"))
 try:
-    sec.open_pdf_bytes(open(ap, "rb").read())
+    eng.open_pdf_bytes(open(ap, "rb").read())
     js_abort2 = False
 except sec.SecurityError:
     js_abort2 = True
@@ -304,7 +350,10 @@ w.click_in_view(0, fz.Point(100, 260))
 w.click_in_view(0, fz.Point(100, 210))
 check("Klick auf Web-Link/Programmstart-Link öffnet nichts", opened_urls == [], opened_urls)
 src = "".join(open(os.path.join(ROOT, f), encoding="utf-8").read()
-              for f in ("pdf_editor.py", "dialogs.py", "security.py", "boxes.py", "textengine.py", "theme.py"))
+              for f in ("pdf_editor.py", "dialogs.py", "security.py", "boxes.py", "textengine.py", "theme.py",
+                        "service.py", "client.py", "ipc.py", "protocol.py", "sandbox.py", "engine.py", "fonts.py",
+                        "geom.py", "formats.py", "textblocks.py", "formula.py", "limits.py", "pdfstreams.py",
+                        "dllguard.py", "clipimg.py", "secstate.py"))
 check("Quelltext: kein Öffnen von Links/Dateien (openUrl, webbrowser, startfile, shell)",
       not re.search(r"openUrl\(|webbrowser\.(open|get)\w*\(|startfile|shell=True|os\.system\(|ShellExecute",
                     src))
@@ -327,7 +376,7 @@ check("Bereinigen: Web-Link bleibt (Option «Links» aus), Text bleibt",
 # Option «Anhänge behalten»
 w.open_file(ap)
 rep2 = w._run_sanitize(dict(sec.SANITIZE_DEFAULTS, embedded=False))
-check("Bereinigen-Option «Anhänge behalten» wird respektiert", w.doc.embfile_count() == 1, rep2)
+check("Bereinigen-Option «Anhänge behalten» wird respektiert", D().embfile_count() == 1, rep2)
 
 # =========================================================================
 print("\n== Schwärzung ==")
@@ -350,7 +399,7 @@ def redaction_pdf(name):
 
 rp = redaction_pdf("red.pdf")
 w.open_file(rp)
-hit = w.doc[0].search_for(SECRET)[0]
+hit = D()[0].search_for(SECRET)[0]
 w.redact_rect(0, hit + (-1, -1, 1, 1))
 w.redact_rect(0, fz.Rect(100, 320, 180, 380))         # Teil des Bildes
 w.redact_rect(0, fz.Rect(70, 480, 300, 520))          # Notiz
@@ -385,35 +434,49 @@ rp = redaction_pdf("red2.pdf")
 w.open_file(rp)
 pe.TextDialog.exec = lambda self: (self.edit.setPlainText("Box " + SECRET), QDialog.Accepted)[1]
 w.add_text_at(0, fz.Point(72, 600))
-before = w.doc.tobytes()
+# a) Im Dienst (Einheit im Prüfstand): Fehler beim Entfernen der Textfeld-Daten -> Fehler, Stand unverändert
+U = service_mod.Service()
+r0, cp0, _ = H("load_state", w.checkpoint)
 orig_strip = bx.strip_data
 bx.strip_data = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("defekt"))
-MSGS.clear()
-n_undo = len(w.undo_stack)
-w.redact_rect(0, fz.Rect(60, 590, 400, 630))
+r1, cp1, _ = H("redact_rect", pno=0, rect=[60, 590, 400, 630])
 bx.strip_data = orig_strip
-check("Fehler beim Entfernen der Textfeld-Daten: Schwärzung abgebrochen",
-      any("Textfelds" in m[1] or "nichts geschwärzt" in m[1] for m in MSGS) and not w.redaction_regions
-      and "Box " + SECRET in w.doc[0].get_text(), MSGS[-1:] if MSGS else "")
-check("…und kein falscher Erfolg (Dokument unverändert, kein Rückgängig-Schritt)",
-      len(w.undo_stack) == n_undo and fz.open(stream=before)[0].get_text() == w.doc[0].get_text()
-      and len(w.boxes(0)) == 1)
-# Prüfung nach dem Schwärzen schlägt fehl -> rückgängig, Meldung
-orig_verify = sec.verify_redaction
-sec.verify_redaction = lambda page, rects, digests=None: ["Text in der geschwärzten Fläche gefunden"]
-MSGS.clear()
-w.redact_rect(0, fz.Rect(60, 90, 400, 110))
-sec.verify_redaction = orig_verify
-check("Prüfung nach dem Schwärzen fehlgeschlagen: keine Erfolgsmeldung, nichts geändert",
-      any("nicht bestätigt" in m[1] for m in MSGS) and SECRET in w.doc[0].get_text() and not w.redaction_regions)
+check("Dienst: Fehler beim Entfernen der Textfeld-Daten -> Schwärzung abgebrochen, Stand unverändert",
+      r0["ok"] and not r1["ok"] and cp1 == b"" and U.checkpoint == w.checkpoint
+      and "Box " + SECRET in U.doc[0].get_text(), r1.get("error"))
+orig_verify = eng.verify_redaction
+eng.verify_redaction = lambda page, rects, digests=None: ["Text in der geschwärzten Fläche gefunden"]
+r2, cp2, _ = H("redact_rect", pno=0, rect=[60, 90, 400, 110])
+eng.verify_redaction = orig_verify
+check("Dienst: Prüfung nach dem Schwärzen fehlgeschlagen -> Fehler «redaction», nichts geändert",
+      not r2["ok"] and r2["error"]["code"] == "redaction" and "nicht bestätigt" in r2["error"]["message"]
+      and cp2 == b"" and SECRET in U.doc[0].get_text(), r2.get("error"))
+# b) In der Oberfläche: Fehler des Dienstes -> Meldung, kein falscher Erfolg, kein Rückgängig-Schritt
+_real_call = w.svc.call
+for err in (r1["error"], r2["error"]):
+    def failing(op, payload=b"", timeout=None, _e=err, **a):
+        if op == "redact_rect":
+            raise client.ServiceError(_e["code"], _e["message"])
+        return _real_call(op, payload, timeout, **a)
+    w.svc.call = failing
+    before = w.checkpoint
+    n_undo = len(w.undo_stack)
+    MSGS.clear()
+    w.redact_rect(0, fz.Rect(60, 590, 400, 630))
+    w.svc.call = _real_call
+    check("Oberfläche: «%s…» gemeldet, kein Erfolg, Dokument unverändert" % err["message"][:30],
+          any(err["message"][:30] in m[1] for m in MSGS) and not w.redaction_regions
+          and w.checkpoint == before and len(w.undo_stack) == n_undo and len(w.boxes(0)) == 1,
+          MSGS[-1:] if MSGS else "")
 # Textfeld-Daten werden zuverlässig entfernt
 w.redact_rect(0, fz.Rect(60, 590, 400, 630))
-leak = [x for x in bx.all_data_xrefs(w.doc) if SECRET in bx.data_text(w.doc, x)]
+dd = D()
+leak = [x for x in bx.all_data_xrefs(dd) if SECRET in bx.data_text(dd, x)]
 check("Textfeld-Daten im Bereich zuverlässig entfernt", not leak and w.redaction_regions)
 
 # Unvollständige Schwärzung: Nutzer lehnt Entfernen ab -> nicht gespeichert
 w.open_file(redaction_pdf("red3.pdf"))
-w.redact_rect(0, w.doc[0].search_for(SECRET)[0] + (-1, -1, 1, 1))
+w.redact_rect(0, D()[0].search_for(SECRET)[0] + (-1, -1, 1, 1))
 ANSWERS[:] = [QMessageBox.No, QMessageBox.No]          # Reste nicht entfernen, nicht trotzdem speichern
 w.path, w.disk_fp = path("red3_out.pdf"), None
 w._sanitized = True
@@ -422,11 +485,20 @@ check("Unvollständige Schwärzung + «Nicht speichern»: keine Datei, kein Erfo
 # Prüfung der gespeicherten Datei schlägt an -> Original unverändert
 open(path("red3_out.pdf"), "wb").write(b"%PDF-1.4 ORIGINAL")
 ANSWERS[:] = [QMessageBox.Yes]
-real_copy = w._prepared_copy
-w._prepared_copy = lambda: fz.open(path("red3.pdf"))        # simuliert: ungeschwärzter Inhalt würde gespeichert
+_real_call = w.svc.call
+
+
+def unredacted_export(op, payload=b"", timeout=None, **a):
+    res_, data_ = _real_call(op, payload, timeout, **a)
+    if op == "export":                          # simuliert: ungeschwärzter Inhalt würde gespeichert
+        data_ = open(path("red3.pdf"), "rb").read()
+    return res_, data_
+
+
+w.svc.call = unredacted_export
 MSGS.clear()
 res = w.save()
-w._prepared_copy = real_copy
+w.svc.call = _real_call
 check("Gespeicherte Datei enthielte Reste: Speichern abgebrochen, Original unverändert",
       res is False and open(path("red3_out.pdf"), "rb").read() == b"%PDF-1.4 ORIGINAL"
       and any("NICHT gespeichert" in m[1] for m in MSGS), MSGS[-1:] if MSGS else "")
@@ -445,7 +517,7 @@ d.set_metadata({"title": SECRET})
 d.set_toc([[1, SECRET, 1]])
 d.embfile_add("e.txt", b"x", filename=SECRET + ".txt")
 d = fz.open(stream=d.tobytes())          # wie eine geöffnete Datei
-found, unchecked = sec.redaction_audit(d, hidden_terms=[SECRET])
+found, unchecked = eng.redaction_audit(d, hidden_terms=[SECRET])
 places = set(found.get(SECRET, {}))
 check("Restprüfung: Metadaten, Lesezeichen, Kommentare, Felder, Links, Anhang-Namen",
       {"Dokumenteigenschaften", "Lesezeichen", "Kommentare/Notizen", "Formularfelder", "Links",
@@ -456,14 +528,14 @@ d2.new_page().insert_text((72, 72), "x")
 d2.embfile_add("t.txt", ("Inhalt " + SECRET).encode())
 d2.embfile_add("b.bin", b"\x00\x01\x02" + os.urandom(64))
 d2 = fz.open(stream=d2.tobytes())
-found2, unchecked2 = sec.redaction_audit(d2, hidden_terms=[SECRET])
+found2, unchecked2 = eng.redaction_audit(d2, hidden_terms=[SECRET])
 check("Restprüfung: Anhang-Inhalt (Text) wird durchsucht", "Eingebettete Datei" in found2.get(SECRET, {}),
       found2)
 check("Restprüfung: nicht durchsuchbarer Anhang als «nicht geprüft» gemeldet",
       any("Binärformat" in u for u in unchecked2), unchecked2)
 orig_toc = fz.Document.get_toc
 fz.Document.get_toc = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("kaputt"))
-found2, unchecked2 = sec.redaction_audit(d, hidden_terms=[SECRET])
+found2, unchecked2 = eng.redaction_audit(d, hidden_terms=[SECRET])
 fz.Document.get_toc = orig_toc
 check("Restprüfung: Prüffehler werden gemeldet statt verschluckt", any("Lesezeichen" in u for u in unchecked2),
       unchecked2)
@@ -490,7 +562,11 @@ for f in (sec.TEMP_PREFIX + "neu12345.tmp", sec.TEMP_PREFIX + "fremd123.tmp", se
     os.remove(path(f))
 iss = open(os.path.join(ROOT, "installer", "setup.iss"), encoding="utf-8").read()
 check("Installer: kein Autostart, keine Dienste, keine geplanten Aufgaben",
-      not re.search(r"CurrentVersion\\Run|RunOnce|schtasks|sc(\.exe)? create|CreateService|Startup", iss, re.I))
+      # RunOnce\b: Registry-Schlüssel RunOnce; «RunOnceId» ist die Inno-Kennung eines Deinstallationsschritts
+      not re.search(r"CurrentVersion\\Run|RunOnce\b|schtasks|sc(\.exe)? create|CreateService|Startup", iss, re.I))
+check("Installer: Lese-/Ausführrecht für den PDF-Dienst (AppContainer), keine Schreibrechte, Profil wird entfernt",
+      re.search(r"icacls\.exe.*\*S-1-15-2-1:\(OI\)\(CI\)\(RX\)", iss) is not None
+      and not re.search(r"S-1-15-2-1:\([^)]*\)\([^)]*\)\((F|M|W)", iss) and "--remove-sandbox-profile" in iss)
 check("Installer: «Nur für mich» ohne Adminrechte möglich, Programmstart ohne Adminrechte",
       "PrivilegesRequiredOverridesAllowed=dialog" in iss and "runasoriginaluser" in iss)
 bp = open(os.path.join(ROOT, "build.py"), encoding="utf-8").read()
@@ -504,7 +580,7 @@ sys.excepthook(ValueError, ValueError("Fehler mit " + SECRET), None)
 check("Fehlermeldung zeigt keine Dokumentinhalte", MSGS and SECRET not in MSGS[-1][1], MSGS[-1:] if MSGS else "")
 appdata = sec.app_data_dir()
 files = [f for f in (os.listdir(appdata) if appdata and os.path.isdir(appdata) else [])
-         if not (f.startswith("check_") and f.endswith(".svg"))]
+         if not (f.startswith("check_") and f.endswith((".svg", ".png")))]
 check("Keine Log- oder sonstigen Dateien im Programmdaten-Ordner", files == [], files)
 # Zwischenablage wird beim Rechtsklick nicht gelesen
 reads = []
@@ -580,7 +656,7 @@ check("Formel mit 5000 Verschachtelungen: sauber abgelehnt", deep_ok)
 t = time.time()
 for pat in ("a" * 50000, "(" * 2000, "\\" * 3000):
     try:
-        sec.purge_term(fz.open(path("gut.pdf")), pat)
+        eng.purge_term(fz.open(path("gut.pdf")), pat)
     except Exception:
         pass
 check("Reguläre Ausdrücke mit Benutzereingaben: kein Hänger", time.time() - t < 10, "%.1f s" % (time.time() - t))
@@ -589,6 +665,6 @@ check("Reguläre Ausdrücke mit Benutzereingaben: kein Hänger", time.time() - t
 after = NET_EVENTS[NET_BASE:]
 check("Öffnen/Bearbeiten/Schwärzen/Speichern: kein einziger Netzwerkversuch", after == [], after[:5])
 
-ok = sum(1 for _, c in RESULTS if c)
-print("\n%d/%d Tests bestanden" % (ok, len(RESULTS)))
-sys.exit(0 if ok == len(RESULTS) else 1)
+w.modified = False
+w.svc.shutdown()
+sys.exit(ts.finish())

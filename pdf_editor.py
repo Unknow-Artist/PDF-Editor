@@ -2,7 +2,14 @@
 """
 PDF Editor – PDFs lesen, bearbeiten, kommentieren, unterschreiben und verwalten.
 
-Abhängigkeiten:  pip install -r requirements.txt
+Architektur ab 2.0: Diese Oberfläche verarbeitet KEINE PDF-Daten selbst. Öffnen, Darstellen, Text lesen,
+Bearbeiten, Schwärzen, Prüfen und Speichern übernimmt ein isolierter PDF-Dienst (service.py) in einer
+Windows-Sandbox (sandbox.py: AppContainer ohne Fähigkeiten, eingeschränktes Token, Job-Objekt,
+Prozessmitigationen). Die Oberfläche erhält nur geprüfte Daten (protocol.py): Seitengeometrie, Texte,
+Rechtecke, Bildpunkte und PDF-Bytes, die sie sicher speichert (security.atomic_write) – nach einer
+unabhängigen Prüfung der gespeicherten Datei in einem frischen Dienst-Prozess.
+
+Abhängigkeiten:  pip install -r requirements.txt  (PDF-Engine: tools/build_pymupdf.py)
 Start:           python pdf_editor.py [datei.pdf]
 """
 import datetime
@@ -10,310 +17,137 @@ import os
 import re
 import sys
 
-if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--pdf-probe":
-    # Prüfprozess (siehe security.probe_pdf): nur PDF-Engine, kein Qt, kein Fenster
-    import security as _sec
-    sys.exit(_sec.probe_main())
+if not getattr(sys, "frozen", False):
+    # Entwicklung: Start mit «python -I» (isoliert, ohne Skriptordner im Suchpfad) – den eigenen, bekannten
+    # Programmordner ausdrücklich voranstellen (kein aktueller Ordner, keine Umgebungsvariablen).
+    _HERE = os.path.dirname(os.path.abspath(__file__))
+    if _HERE not in sys.path:
+        sys.path.insert(0, _HERE)
 
-if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--selftest-security":
-    # Selbsttest des fertigen Programms (build.py): Netzwerksperre und geladene Module – ohne Fenster
+import dllguard as _dg_guard                              # noqa: E402  (ohne Qt, ohne PDF-Engine)
+# ab 2.0.1: ERSTE Massnahme – sichere DLL-Suchreihenfolge (Programmordner, System32, ausdrücklich hinzugefügte
+# Ordner; NICHT PATH und nicht das aktuelle Verzeichnis, z. B. «Downloads» beim Doppelklick auf eine PDF)
+_DLL_SEARCH = _dg_guard.harden_dll_search()
+
+if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--pdf-service":
+    # Ab 2.0 ist der PDF-Dienst eine eigene Programmdatei (pdf_service.py / PDF-Editor-Dienst.exe). Die Oberfläche
+    # enthält keine PDF-Engine und übernimmt diese Rolle nie (kein Rückfall).
+    sys.exit(2)
+
+if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--remove-sandbox-profile":
+    # Deinstallation: AppContainer-Profil des PDF-Dienstes entfernen
+    import sandbox as _sb
+    sys.exit(0 if _sb.remove_appcontainer_profile() or sys.platform != "win32" else 1)
+
+import security as sec                                    # noqa: E402  (ohne PDF-Engine)
+sec.install_gui_import_guard()                            # ab hier kann die Oberfläche die PDF-Engine nicht laden
+
+if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--selftest-security", "--sandbox-diagnose"):
+    # Selbsttest des fertigen Programms (build.py) bzw. Diagnose der Sandbox (Windows-Test, siehe Dokumentation).
+    # Ohne Fenster. Ausgabe: eine JSON-Zeile.
     import json as _json
     import importlib.util as _ilu
-    import security as _sec
-    _fail = _sec.block_network()
-    import pymupdf as _fz
-    import PySide6.QtWidgets as _qtw
+    import client as _cl
+    import sandbox as _sb
+    _fail = sec.block_network()
+    import PySide6.QtWidgets as _qtw                     # noqa: F401 – wie im echten Programm laden
     import PySide6.QtCore as _qtc
-    import boxes as _bx
-    import dialogs as _dg
-    import textengine as _te
-    import formula as _fm
-    _app_modules = (_fz, _qtw, _bx, _dg, _te, _fm)       # wie im echten Programm laden
-    _bad_loaded = sorted(m for m in sys.modules if m in ("ssl", "_ssl", "http.client", "urllib.request",
-                                                          "ftplib", "smtplib", "PySide6.QtNetwork"))
+    import dialogs as _dg                                # noqa: F401
+    import theme as _th                                  # noqa: F401
+    import fonts as _fo
+    _gui_modules = (_qtw, _dg, _th)                      # wie im echten Programm geladen
 
     def _spec(m):
         try:
             return _ilu.find_spec(m) is not None
         except (ImportError, ValueError):
             return False
-    _importable = sorted(m for m in ("PySide6.QtNetwork", "http.client", "urllib.request", "ftplib", "smtplib",
-                                     "ssl", "_ssl") if _spec(m))
-    try:                                                  # CVE-2026-112036: Signier-Funktionen gesperrt?
-        _fz.mupdf.pdf_sign_signature(None, None, None)
-        _sign_blocked = False
-    except _sec.SecurityError:
-        _sign_blocked = True
-    except Exception:
-        _sign_blocked = False
-    try:                                                  # 1.9.4: welche Qt-Bildleser sind im Programm?
+    _bad_loaded = sorted(m for m in sys.modules if m in ("ssl", "_ssl", "http.client", "urllib.request",
+                                                          "ftplib", "smtplib", "PySide6.QtNetwork"))
+    _out = {"network_failures": _fail, "forbidden_loaded": _bad_loaded, "engine_in_gui": sec.engine_loaded(),
+            "qt_modules": sorted(m for m in sys.modules if m.startswith("PySide6.Qt")),
+            "importable": sorted(m for m in ("PySide6.QtNetwork", "http.client", "urllib.request", "ftplib",
+                                             "smtplib", "ssl", "_ssl", "PySide6.QtSvg", "PySide6.QtXml")
+                                 if m not in sys.builtin_module_names and _spec(m)),
+            # fest in den Python-Interpreter übersetzt (nicht entfernbar); unter Windows (python.org) leer
+            "builtin_network": sorted(m for m in ("_ssl", "_socket") if m in sys.builtin_module_names),
+            "frozen": bool(getattr(sys, "frozen", False)), "qt": _qtc.qVersion()}
+    try:
         from PySide6.QtGui import QImageReader as _qir
-        _img_formats = sorted(bytes(x).decode("ascii", "replace") for x in _qir.supportedImageFormats())
+        _out["image_formats"] = sorted(bytes(x).decode("ascii", "replace") for x in _qir.supportedImageFormats())
     except Exception as _ex:
-        _img_formats = ["FEHLER: %s" % _ex]
-    _out = _json.dumps({"network_failures": _fail, "forbidden_loaded": _bad_loaded,
-                        "image_formats": _img_formats, "qt_modules": sorted(m for m in sys.modules
-                                                                            if m.startswith("PySide6.Qt")),
-                        "importable": _importable, "frozen": bool(getattr(sys, "frozen", False)),
-                        "signing_blocked": _sign_blocked, "mupdf": _fz.VersionFitz,
-                        "qt": _qtc.qVersion()})
-    os.write(1, (_out + "\n").encode("utf-8"))
-    sys.exit(0 if not _fail and not _bad_loaded and _sign_blocked else 4)
+        _out["image_formats"] = ["FEHLER: %s" % _ex]
+    # ab 2.0.1: Die Diagnose startet den Dienst NUR mit allen Schutzmassnahmen (keine abgeschwächten Varianten
+    # mehr im Programm); sie zeigt die Einzelergebnisse der Prüfungen von aussen und innen.
+    _out["dll_search"] = list(_DLL_SEARCH)
+    _g_ok, _g_bad, _g_n = _dg_guard.default_guard().check()
+    _out["dll_gui"] = {"ok": _g_ok, "violations": _g_bad[:50], "modules": _g_n,
+                       "manifest": _dg_guard.load_manifest(_dg_guard.default_guard().app_root) is not None}
+    import limits as _limits
+    _out["limits_problems"] = _limits.consistency_problems()
+    _out["service"] = []
+    _ok = False
+    _c = _cl.ServiceClient(font_catalog=_fo.catalog()[:50])
+    try:
+        _c.start()
+        _ok = True
+        _out["service"].append({"variant": "voll", "ok": True, "engine": _c.engine,
+                                "level": _c.sandbox_report["level"],
+                                "inner": _c.sandbox_report["checks"], "outer": _c.outer_report})
+    except Exception as _ex:
+        _out["service"].append({"variant": "voll", "ok": False, "error": "%s: %s" % (type(_ex).__name__, _ex)})
+    finally:
+        _c.shutdown()
+    _out["engine_in_gui_after"] = sec.engine_loaded()
+    os.write(1, (_json.dumps(_out, ensure_ascii=False) + "\n").encode("utf-8"))
+    sys.exit(0 if (not _fail and not _bad_loaded and not _out["engine_in_gui"] and not _out["engine_in_gui_after"]
+                   and _ok and _DLL_SEARCH[0] and _g_ok and not _out["limits_problems"]) else 4)
 
-import pymupdf as fz
-from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRectF,
+import html                                                # noqa: E402
+from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRectF,  # noqa: E402
                             QSettings, QSize, QTimer, QTranslator, Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QIcon, QImage,
+from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QIcon, QImage,  # noqa: E402
                            QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
                            QTransform, QGuiApplication)
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,  # noqa: E402
                                QGraphicsView, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
                                QFrame, QHBoxLayout, QPushButton)
 
-import boxes as bx
-import security as sec
-import textengine as te
-from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, SanitizeDialog, ShortcutsDialog,
+import client as svcmod                                    # noqa: E402
+import fonts                                               # noqa: E402
+import geom                                                # noqa: E402
+import sandbox                                             # noqa: E402
+import secstate                                            # noqa: E402
+import clipimg                                             # noqa: E402
+from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, SanitizeDialog, ShortcutsDialog,  # noqa: E402
                      PageNumberDialog,
                      PasswordDialog, PrivacyDialog, SignatureDialog, TextDialog, WatermarkDialog,
                      make_stamp_png, png_bytes, swatch_icon)
-from theme import apply_theme
+from theme import apply_theme                              # noqa: E402
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "1.9.4"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "2.0.1"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
 ORG = "Timo"
 OPEN_WINDOWS = []        # alle offenen Fenster (mehrere PDFs gleichzeitig)
+BOX_PAD = 3.0            # Innenabstand der Textfelder (wie boxes.PAD im Dienst)
+
+# Anmerkungs- und Feldtypen (Zahlenwerte der PDF-Engine; die Oberfläche lädt die Engine nicht)
+A_TEXT, A_FREE_TEXT, A_LINE, A_SQUARE, A_CIRCLE, A_POLYGON, A_POLY_LINE = 0, 2, 3, 4, 5, 6, 7
+A_HIGHLIGHT, A_UNDERLINE, A_SQUIGGLY, A_STRIKE_OUT, A_REDACT, A_STAMP = 8, 9, 10, 11, 12, 13
+A_CARET, A_INK, A_POPUP, A_FILE_ATTACHMENT = 14, 15, 16, 17
+W_CHECKBOX, W_COMBOBOX, W_LISTBOX, W_RADIOBUTTON, W_TEXT = 2, 3, 4, 5, 7
 
 
-def author_name():
-    """Windows-Benutzername – wird nur verwendet, wenn der Benutzer «Stempel mit Name» wählt."""
-    try:
-        import getpass
-        return getpass.getuser()
-    except Exception:
-        return ""
-
-
-def guess_family(fontname):
-    n = (fontname or "").lower()
-    if any(k in n for k in ("courier", "mono", "consol", "typewriter")):
-        return "mono"
-    if any(k in n for k in ("times", "serif", "roman", "georgia", "garamond",
-                            "cambria", "book", "minion", "palatino")) and "sans" not in n:
-        return "serif"
-    return "sans"
-
-
-# --------------------------------------------------------------------------
-# Textblöcke erkennen (Absätze statt Einzelteile)
-# --------------------------------------------------------------------------
-LIST_MARK = re.compile(r"^\s*(\(?[a-zA-Z0-9]{1,3}[\).]|[•·▪◦‣\-–—*])\s")
-
-
-def _span_bold(s):
-    f = s["font"].lower()
-    return bool(s["flags"] & 16) or "bold" in f or "black" in f or "heavy" in f
-
-
-def _span_italic(s):
-    f = s["font"].lower()
-    return bool(s["flags"] & 2) or "italic" in f or "oblique" in f
-
-
-def group_blocks(page_dict):
-    """
-    Fasst die Textteile einer Seite zu Absätzen zusammen. PDF-Programme zerlegen Text oft in viele
-    Einzelteile (z. B. bei Formeln, Hoch-/Tiefzahlen, Schriftwechseln) – hier werden sie wieder zu
-    Zeilen und die Zeilen zu Blöcken verbunden.
-    """
-    spans = []
-    for b in page_dict.get("blocks", []):
-        for line in b.get("lines", []):
-            if abs(line.get("dir", (1, 0))[1]) > 0.01:
-                continue            # gedrehten Text nicht bearbeiten
-            for s in line["spans"]:
-                if s["text"].strip():
-                    s = dict(s)
-                    s["bbox"] = fz.Rect(s["bbox"])
-                    spans.append(s)
-    if not spans:
-        return []
-    # 1) Zeilen: Teile mit gemeinsamer Höhe und kleinem Abstand
-    spans.sort(key=lambda s: (s["bbox"].x0))
-    lines = []
-    for s in spans:
-        r, best = s["bbox"], None
-        for ln in lines:
-            lr = ln["rect"]
-            ov = min(r.y1, lr.y1) - max(r.y0, lr.y0)
-            gap = max(r.x0 - lr.x1, lr.x0 - r.x1)       # negativ = liegt horizontal innerhalb der Zeile
-            if ov >= 0.5 * min(r.height, lr.height) and gap < 2.5 * max(s["size"], ln["size"]):
-                if best is None or abs(gap) < abs(best[1]):
-                    best = (ln, gap)
-        if best:
-            ln = best[0]
-            ln["spans"].append(s)
-            ln["rect"] = ln["rect"] | r
-            ln["size"] = max(ln["size"], s["size"])
-        else:
-            lines.append({"spans": [s], "rect": fz.Rect(r), "size": s["size"]})
-    # Einzelne Symbole (z. B. Wurzelzeichen, grosse Klammern) der passenden Textzeile zuordnen
-    for ln in [x for x in lines if len(x["spans"]) == 1 and len(x["spans"][0]["text"].strip()) <= 2
-               and not x["spans"][0]["text"].strip().isalnum()]:
-        r, best = ln["rect"], None
-        for o in lines:
-            if o is ln or o.get("merged"):
-                continue
-            orr = o["rect"]
-            hgap = max(r.x0 - orr.x1, orr.x0 - r.x1)
-            vgap = max(r.y0 - orr.y1, orr.y0 - r.y1)
-            if hgap < o["size"] and vgap < 0.6 * o["size"]:
-                score = (vgap, hgap)
-                if best is None or score < best[0]:
-                    best = (score, o)
-        if best:
-            o = best[1]
-            o["spans"].append(ln["spans"][0])
-            o["rect"] = o["rect"] | r
-            ln["merged"] = True
-    lines = [x for x in lines if not x.get("merged")]
-    for ln in lines:
-        main = max(ln["spans"], key=lambda s: (s["size"], len(s["text"])))
-        ln["base"] = main["origin"][1]
-        ln["text"] = "".join(s["text"] for s in ln["spans"])
-        core = [s["bbox"] for s in ln["spans"] if s["size"] >= 0.88 * ln["size"] and len(s["text"].strip()) > 1]
-        ln["core"] = fz.Rect(core[0]) if core else fz.Rect(ln["rect"])
-        for c in core[1:]:
-            ln["core"] |= c
-    # 2) Blöcke: untereinanderliegende Zeilen gleicher Schriftgrösse
-    lines.sort(key=lambda ln: (round(ln["rect"].y0, 1), ln["rect"].x0))
-    blocks = []
-    for ln in lines:
-        r, best = ln["rect"], None
-        for b in blocks:
-            last = b["lines"][-1]
-            br = b["rect"]
-            gap = ln["core"].y0 - last["core"].y1      # ohne Wurzelzeichen, Hoch-/Tiefzahlen
-            hov = min(r.x1, br.x1) - max(r.x0, br.x0)
-            ratio = ln["size"] / max(b["size"], 0.1)
-            if -0.3 * ln["size"] < gap < 0.75 * b["size"] and hov > 0 and 0.75 < ratio < 1.33 \
-                    and not LIST_MARK.match(ln["text"]):
-                best = b
-        if best:
-            best["lines"].append(ln)
-            best["rect"] = best["rect"] | r
-        else:
-            blocks.append({"lines": [ln], "rect": fz.Rect(r), "size": ln["size"]})
-    for b in blocks:
-        b["spans"] = [s for ln in b["lines"] for s in ln["spans"]]
-    return blocks
-
-
-def extract_block(block):
-    """Textblock -> (segs, schriftgrösse, schriftart, fett, kursiv, farbe) für den Bearbeiten-Dialog."""
-    weight = {}
-    for s in block["spans"]:
-        weight[round(s["size"], 1)] = weight.get(round(s["size"], 1), 0) + len(s["text"])
-    main = max(weight, key=weight.get)
-    dom = max(block["spans"], key=lambda s: len(s["text"]) * (abs(s["size"] - main) < 0.2))
-    segs = []
-
-    def add(text, b, i, sc):
-        if segs and sc == segs[-1][3] and not any(c.isalpha() for c in text):
-            b, i = segs[-1][1], segs[-1][2]     # Satzzeichen/Ziffern übernehmen das Format davor
-        if segs and segs[-1][1:] == [b, i, sc]:
-            segs[-1][0] += text
-        else:
-            segs.append([text, b, i, sc])
-
-    width = block["rect"].width
-    for li, ln in enumerate(block["lines"]):
-        prev = None
-        for s in sorted(ln["spans"], key=lambda s: s["bbox"].x0):
-            sc = 0
-            if s["size"] < 0.88 * main or s["flags"] & 1:
-                oy = s["origin"][1]
-                if oy < ln["base"] - 0.15 * main:
-                    sc = 1
-                elif oy > ln["base"] + 0.05 * main:
-                    sc = -1
-            text = s["text"]
-            if prev is not None and s["bbox"].x0 - prev["bbox"].x1 > 0.22 * main \
-                    and not prev["text"].endswith(" ") and not text.startswith(" "):
-                add(" ", False, False, 0)
-            add(text, _span_bold(s), _span_italic(s), sc)
-            prev = s
-        if li + 1 < len(block["lines"]):
-            nxt = block["lines"][li + 1]
-            cur = segs[-1][0] if segs else ""
-            if cur.endswith("-"):
-                continue
-            if ln["rect"].x1 < block["rect"].x0 + 0.88 * width or LIST_MARK.match(nxt["text"]):
-                add("\n", False, False, 0)
-            elif not cur.endswith(" "):
-                add(" ", False, False, 0)
-    # Leerzeichen am Rand entfernen
-    if segs:
-        segs[0][0] = segs[0][0].lstrip()
-        segs[-1][0] = segs[-1][0].rstrip()
-    segs = [s for s in segs if s[0]]
-    # ursprünglicher Zeilenabstand (damit der geänderte Block gleich aussieht)
-    bases = [ln["base"] for ln in block["lines"]]
-    gap = 1.25
-    if len(bases) > 1:
-        gap = min(max((bases[-1] - bases[0]) / (len(bases) - 1) / main, 0.9), 2.5)
-    return dict(segs=segs, size=main, font=dom["font"], color=dom["color"], line_gap=gap)
-
-
-def scaled_box_data(d, new_size):
-    """Textfeld-Daten für eine neue Schriftgrösse: Breite/Höhe wachsen bzw. schrumpfen im gleichen Verhältnis."""
-    d = dict(d)
-    old = float(d.get("size") or 12)
-    f = new_size / max(old, 0.1)
-    d["size"] = new_size
-    if d.get("kind") == "text" and d.get("wrap"):
-        pad = bx.PAD + (d.get("border_width", 1) if d.get("border") else 0)
-        d["w"] = max(12.0, (float(d.get("w", 100)) - 2 * pad) * f + 2 * pad)
-        if d.get("h", 1) > 1:
-            d["h"] = max(8.0, (float(d["h"]) - 2 * pad) * f + 2 * pad)
-    return d
-
-
-class Obj:
-    """Auswählbares Objekt auf einer Seite: Textfeld/Formel ('box') oder Bild/Stempel/Unterschrift ('img')."""
-    __slots__ = ("kind", "key", "rect", "box")
-
-    def __init__(self, kind, key, rect, box=None):
-        self.kind, self.key, self.rect, self.box = kind, key, fz.Rect(rect), box
-
-    @property
-    def label(self):
-        if self.kind == "img":
-            return "Bild"
-        k = self.box.data["kind"]
-        if k == "image":
-            return self.box.data.get("label", "Bild")
-        return "Formel" if k == "formula" else "Textfeld"
-
-    @property
-    def is_image(self):
-        return self.kind == "img" or self.box.data["kind"] == "image"
-
-    @property
-    def editable(self):
-        """Per Doppelklick bearbeitbar (Text oder Formel)."""
-        return self.kind == "box" and self.box.data["kind"] in ("text", "formula")
-
-
-class Snap(bytes):
-    """Rückgängig-Schritt: PDF-Daten + Schwärzungs-Zustand (welche Flächen/Begriffe geschwärzt sind)."""
-    meta = None
+def plain(s):
+    """Fremden Text gefahrlos in Qt-Beschriftungen zeigen: keine Rich-Text-Auswertung (Qt erkennt Rich Text
+    automatisch an «<…>»; damit könnten z. B. Kommentare aus einer PDF Bilder/Ressourcen nachladen)."""
+    return str(s).replace("<", "‹").replace(">", "›")
 
 
 def _setting_float(settings, key, default, lo, hi):
@@ -328,11 +162,6 @@ def _setting_float(settings, key, default, lo, hi):
 def _setting_color(settings, key, default):
     v = settings.value(key, default)
     return v if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
-
-
-def unrotated_rect(page):
-    """Seitenfläche in ungedrehten Koordinaten (wie Text-/Anmerkungskoordinaten)."""
-    return (page.rect * page.derotation_matrix).normalize()
 
 
 def qcolor_to_pdf(c):
@@ -363,6 +192,145 @@ def app_icon():
     p.drawLine(16, 46, 40, 46)
     p.end()
     return QIcon(pm)
+
+
+
+
+class BoxRef:
+    """Textfeld/Formel/Bild-Objekt einer Seite – Daten vom PDF-Dienst (geprüft nach protocol.BOXDATA)."""
+    __slots__ = ("name", "rect", "data")
+
+    def __init__(self, name, rect, data):
+        self.name, self.rect, self.data = name, geom.Rect(rect), data
+
+
+class Obj:
+    """Auswählbares Objekt auf einer Seite: Textfeld/Formel ('box') oder Bild/Stempel/Unterschrift ('img')."""
+    __slots__ = ("kind", "key", "rect", "box")
+
+    def __init__(self, kind, key, rect, box=None):
+        self.kind, self.key, self.rect, self.box = kind, key, geom.Rect(rect), box
+
+    @property
+    def label(self):
+        if self.kind == "img":
+            return "Bild"
+        k = self.box.data["kind"]
+        if k == "image":
+            return self.box.data.get("label", "Bild")
+        return "Formel" if k == "formula" else "Textfeld"
+
+    @property
+    def is_image(self):
+        return self.kind == "img" or self.box.data["kind"] == "image"
+
+    @property
+    def editable(self):
+        """Per Doppelklick bearbeitbar (Text oder Formel)."""
+        return self.kind == "box" and self.box.data["kind"] in ("text", "formula")
+
+
+class DocModel:
+    """Was die Oberfläche über das offene Dokument weiss: nur die Seitengeometrie (vom PDF-Dienst)."""
+
+    def __init__(self, pages):
+        self.pages = [geom.PageGeom(p) for p in pages]
+
+    @property
+    def page_count(self):
+        return len(self.pages)
+
+    def __getitem__(self, i):
+        return self.pages[i]
+
+    def __iter__(self):
+        return iter(self.pages)
+
+    def __len__(self):
+        return len(self.pages)
+
+    def __bool__(self):
+        return True
+
+
+class PageInfo:
+    """Gelesene Inhalte einer Seite (Wörter, Textblöcke, Objekte, Anmerkungen, Felder, Markierungen)."""
+    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head")
+
+    def __init__(self, r):
+        self.words = r["words"]
+        self.blocks = [{"rect": geom.Rect(b["rect"]), "span_rects": [geom.Rect(x) for x in b["span_rects"]],
+                        "n_lines": b["n_lines"], "info": b["info"]} for b in r["blocks"]]
+        self.objects = []
+        for o in r["objects"]:
+            if o["kind"] == "box" and isinstance(o["key"], str) and o.get("data"):
+                self.objects.append(Obj("box", o["key"], o["rect"], BoxRef(o["key"], o["rect"], o["data"])))
+            elif o["kind"] == "img" and isinstance(o["key"], int):
+                self.objects.append(Obj("img", o["key"], o["rect"]))
+        self.annots = [dict(a, rect=geom.Rect(a["rect"])) for a in r["annots"]]
+        self.widgets = [dict(w, rect=geom.Rect(w["rect"])) for w in r["widgets"]]
+        self.marks = [geom.Rect(m) for m in r["marks"]]
+        self.text_head = r["text_head"]
+
+
+def author_name():
+    """Windows-Benutzername – wird nur verwendet, wenn der Benutzer «Stempel mit Name» wählt."""
+    try:
+        import getpass
+        return getpass.getuser()
+    except Exception:
+        return ""
+
+
+def guess_family(fontname):
+    n = (fontname or "").lower()
+    if any(k in n for k in ("courier", "mono", "consol", "typewriter")):
+        return "mono"
+    if any(k in n for k in ("times", "serif", "roman", "georgia", "garamond",
+                            "cambria", "book", "minion", "palatino")) and "sans" not in n:
+        return "serif"
+    return "sans"
+
+
+def scaled_box_data(d, new_size):
+    """Textfeld-Daten für eine neue Schriftgrösse: Breite/Höhe wachsen bzw. schrumpfen im gleichen Verhältnis."""
+    d = dict(d)
+    old = float(d.get("size") or 12)
+    f = new_size / max(old, 0.1)
+    d["size"] = new_size
+    if d.get("kind") == "text" and d.get("wrap"):
+        pad = BOX_PAD + (d.get("border_width", 1) if d.get("border") else 0)
+        d["w"] = max(12.0, (float(d.get("w", 100)) - 2 * pad) * f + 2 * pad)
+        if d.get("h", 1) > 1:
+            d["h"] = max(8.0, (float(d["h"]) - 2 * pad) * f + 2 * pad)
+    return d
+
+
+def box_data_for_service(d):
+    """Textfeld-Daten ohne Lage (die setzt der Dienst) – nur Schlüssel des Protokolls."""
+    keep = ("v", "kind", "segs", "tex", "font", "size", "color", "align", "wrap", "autofit", "border",
+            "border_width", "fill", "w", "h", "line_gap", "label", "irot")
+    return {k: d[k] for k in keep if k in d}
+
+
+class Snap(bytes):
+    """Rückgängig-Schritt: PDF-Daten (vom PDF-Dienst, für die Oberfläche nur Bytes) + Schwärzungs-Zustand."""
+    meta = None
+
+
+def rgb_image(res, data):
+    """QImage aus RGB-Bildpunkten des Dienstes (Grösse geprüft) – kein Bild-Parser in der Oberfläche."""
+    w, h, stride = res["w"], res["h"], res["stride"]
+    if w <= 0 or h <= 0 or stride < 3 * w or len(data) < stride * h or w * h > sec.MAX_RENDER_PIXELS:
+        return None
+    return QImage(data, w, h, stride, QImage.Format_RGB888).copy()
+
+
+def rgba_image(w, h, data):
+    if w <= 0 or h <= 0 or len(data) != 4 * w * h:
+        return None
+    return QImage(data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+
 
 
 # --------------------------------------------------------------------------
@@ -439,13 +407,10 @@ PEN_COLORS = [("Rot", "#d32f2f"), ("Blau", "#1a4fd6"), ("Schwarz", "#000000"),
               ("Grün", "#2e7d32"), ("Orange", "#ef6c00"), ("Violett", "#7b1fa2")]
 
 ANNOT_NAMES = {
-    fz.PDF_ANNOT_HIGHLIGHT: "Markierung", fz.PDF_ANNOT_UNDERLINE: "Unterstrichen",
-    fz.PDF_ANNOT_STRIKE_OUT: "Durchgestrichen", fz.PDF_ANNOT_SQUIGGLY: "Wellenlinie",
-    fz.PDF_ANNOT_TEXT: "Notiz", fz.PDF_ANNOT_FREE_TEXT: "Textkommentar",
-    fz.PDF_ANNOT_INK: "Freihand", fz.PDF_ANNOT_SQUARE: "Rechteck", fz.PDF_ANNOT_CIRCLE: "Ellipse",
-    fz.PDF_ANNOT_LINE: "Linie", fz.PDF_ANNOT_STAMP: "Stempel / Bild",
-    fz.PDF_ANNOT_POLYGON: "Polygon", fz.PDF_ANNOT_POLY_LINE: "Polylinie",
-    fz.PDF_ANNOT_FILE_ATTACHMENT: "Dateianhang", fz.PDF_ANNOT_CARET: "Einfügemarke",
+    A_HIGHLIGHT: "Markierung", A_UNDERLINE: "Unterstrichen", A_STRIKE_OUT: "Durchgestrichen",
+    A_SQUIGGLY: "Wellenlinie", A_TEXT: "Notiz", A_FREE_TEXT: "Textkommentar", A_INK: "Freihand",
+    A_SQUARE: "Rechteck", A_CIRCLE: "Ellipse", A_LINE: "Linie", A_STAMP: "Stempel / Bild",
+    A_POLYGON: "Polygon", A_POLY_LINE: "Polylinie", A_FILE_ATTACHMENT: "Dateianhang", A_CARET: "Einfügemarke",
 }
 
 
@@ -546,26 +511,24 @@ class PdfView(QGraphicsView):
                 del self.rendered[i]
 
     def render_page(self, pno):
+        """Seite im PDF-Dienst darstellen lassen (Bildpunkte, Grösse dort begrenzt) und anzeigen."""
         self.rendered[pno] = self.zoom        # auch bei Fehler nicht endlos neu versuchen
-        try:
-            page = self.doc[pno]
-            dpr = self.devicePixelRatioF()
-            want = self.zoom * dpr
-            scale = sec.safe_scale(page.rect, want)      # Speicherschutz bei riesigen Seiten
-            if scale <= 0:
-                return
-            pix = page.get_pixmap(matrix=fz.Matrix(scale, scale), alpha=False, annots=True)
-            if self.win.night_pages:
-                pix.invert_irect(pix.irect)
-            img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
-            qp = QPixmap.fromImage(img)
-            qp.setDevicePixelRatio(dpr * scale / want)   # gleiche Anzeigegrösse, ggf. geringere Schärfe
-            self.items[pno].setPixmap(qp)
-            self.draw_marks(pno)
-        except Exception:
+        if not self.doc or not (0 <= pno < len(self.items)):
+            return
+        dpr = self.devicePixelRatioF()
+        want = self.zoom * dpr
+        img, scale = self.win.render_image(pno, want, invert=self.win.night_pages)
+        if pno >= len(self.items):                   # Dienst wurde während der Darstellung neu gestartet
+            return
+        if img is None or scale <= 0:
             self.items[pno].setPixmap(QPixmap())
             self.win.statusBar().showMessage("Seite %d konnte nicht angezeigt werden (beschädigter Inhalt)."
                                              % (pno + 1), 6000)
+            return
+        qp = QPixmap.fromImage(img)
+        qp.setDevicePixelRatio(dpr * scale / want)   # gleiche Anzeigegrösse, ggf. geringere Schärfe
+        self.items[pno].setPixmap(qp)
+        self.draw_marks(pno)
 
     def draw_marks(self, pno):
         """Schwärzungs-Markierungen (Vorschau) deutlich hervorheben: dunkel schraffiert, rot gestrichelt."""
@@ -600,16 +563,16 @@ class PdfView(QGraphicsView):
     def to_pdf(self, pno, scene_pt):
         """Szenenpunkt -> (unrotierter) PDF-Punkt."""
         r = self.rects[pno]
-        p = fz.Point((scene_pt.x() - r.x()) / self.zoom, (scene_pt.y() - r.y()) / self.zoom)
+        p = geom.Point((scene_pt.x() - r.x()) / self.zoom, (scene_pt.y() - r.y()) / self.zoom)
         return p * self.doc[pno].derotation_matrix
 
     def to_scene(self, pno, rect):
-        rr = (fz.Rect(rect) * self.doc[pno].rotation_matrix).normalize()
+        rr = (geom.Rect(rect) * self.doc[pno].rotation_matrix).normalize()
         o, z = self.rects[pno], self.zoom
         return QRectF(o.x() + rr.x0 * z, o.y() + rr.y0 * z, rr.width * z, rr.height * z)
 
     def pt_to_scene(self, pno, pt):
-        p = fz.Point(pt) * self.doc[pno].rotation_matrix
+        p = geom.Point(pt) * self.doc[pno].rotation_matrix
         o = self.rects[pno]
         return QPointF(o.x() + p.x * self.zoom, o.y() + p.y * self.zoom)
 
@@ -801,7 +764,7 @@ class PdfView(QGraphicsView):
     def scene_to_view_rect(self, pno, r):
         """Szenen-Rechteck -> Rechteck in Ansichtskoordinaten der Seite (PDF-Punkte, gedrehte Seite)."""
         o, z = self.rects[pno], self.zoom
-        return fz.Rect((r.left() - o.x()) / z, (r.top() - o.y()) / z,
+        return geom.Rect((r.left() - o.x()) / z, (r.top() - o.y()) / z,
                        (r.right() - o.x()) / z, (r.bottom() - o.y()) / z)
 
     def draw_box_frame(self, r, active=False, handles=True, persist=False):
@@ -1006,7 +969,7 @@ class PdfView(QGraphicsView):
             if moved:
                 self.win.add_line(pno, start, end, arrow=(t == T_ARROW))
         elif t in RECT_TOOLS:
-            r = fz.Rect(start, end).normalize() & unrotated_rect(self.doc[pno])
+            r = geom.Rect(start, end).normalize() & self.doc[pno].unrotated_rect()
             self.win.finish_rect(t, pno, r if moved else None, start)
 
 
@@ -1159,11 +1122,10 @@ class MainWindow(QMainWindow):
         self.doc = None
         self.path = None
         self.modified = False
-        self.needs_subset = False
+        self.checkpoint = b""                 # letzter bestätigter Stand (PDF-Bytes vom Dienst, nur gespeichert)
         self.open_password = None
         self.undo_stack, self.redo_stack = [], []
-        self.words_cache, self.spans_cache, self.boxes_cache, self.objs_cache = {}, {}, {}, {}
-        self.chars_cache = {}
+        self.page_info_cache, self.chars_cache = {}, {}
         self.mark_color = _setting_color(self.settings, "mark_color", MARK_COLORS[0][1])
         self.pen_color = _setting_color(self.settings, "pen_color", PEN_COLORS[0][1])
         self.pen_width = _setting_float(self.settings, "pen_width", 2.0, 1, 40)
@@ -1194,6 +1156,12 @@ class MainWindow(QMainWindow):
         self._thumb_queue = []
         self._comments_dirty = True
         self.colors = {}
+        self._sanitized = False
+        self._accepted_unchecked = set()
+        self._accepted_residue = set()
+        self._overwrite_confirmed = False
+        self._final_check = None
+        self.svc = self._make_service()       # isolierter PDF-Dienst (startet beim ersten Dokument)
 
         self.setWindowIcon(app_icon())
         self.resize(1320, 880)
@@ -1785,14 +1753,154 @@ class MainWindow(QMainWindow):
             self.settings.setValue("pen_width", self.pen_width)
 
     # ======================================================================
+    # PDF-Dienst (isoliert, in der Sandbox)
+    # ======================================================================
+    def _make_service(self):
+        return svcmod.ServiceClient(font_catalog=fonts.catalog())
+
+    def _service_failed(self, ex):
+        """Sandbox nicht eingerichtet/bestätigt: KEINE PDF-Verarbeitung (fail-closed, kein Rückfall)."""
+        QMessageBox.critical(
+            self, APP_NAME, "Der geschützte PDF-Dienst konnte nicht sicher gestartet werden.\n\n%s\n\n"
+            "Aus Sicherheitsgründen werden keine PDFs verarbeitet. Bitte das Programm neu starten; tritt der Fehler "
+            "weiter auf, das Setup erneut ausführen (Dokumentation: «Sandbox-Diagnose»)." % plain(ex))
+
+    def _service_crashed(self, ex):
+        """Dienst abgestürzt/hängt/Protokollfehler: neu starten und den letzten bestätigten Stand laden."""
+        self.svc.kill()
+        self.page_info_cache.clear()
+        self._update_security_state()
+        if not self.doc or not self.checkpoint:
+            QMessageBox.warning(self, APP_NAME, "%s\n\nDer PDF-Dienst wurde beendet." % plain(ex))
+            return
+        try:
+            self.svc.start()
+            res, _ = self.svc.call("load_state", payload=self.checkpoint)
+        except (svcmod.ServiceError, sandbox.SandboxError) as ex2:
+            self._close_document()
+            QMessageBox.critical(self, APP_NAME, "%s\n\nDer PDF-Dienst konnte nicht neu gestartet werden (%s). "
+                                 "Das Dokument wurde geschlossen; die Datei auf der Festplatte ist unverändert."
+                                 % (plain(ex), plain(getattr(ex2, "message", ex2))))
+            return
+        self.doc = DocModel(res["doc"]["pages"])
+        self._structure_changed(modified=self.modified)
+        self._update_security_state()
+        QMessageBox.warning(self, APP_NAME, "%s\n\nDer PDF-Dienst wurde neu gestartet. Die letzte Aktion wurde nicht "
+                            "ausgeführt; der vorherige Stand ist wiederhergestellt." % plain(ex))
+
+    def call(self, op, payload=b"", quiet=False, title=None, **args):
+        """Operation im PDF-Dienst. Rückgabe (ergebnis, binärteil) oder None (Meldung wurde angezeigt)."""
+        try:
+            return self.svc.call(op, payload, **args)
+        except svcmod.ServiceCrashed as ex:
+            self._service_crashed(ex.message)
+        except svcmod.ServiceError as ex:
+            if not quiet:
+                QMessageBox.warning(self, title or APP_NAME, plain(ex.message))
+        except sandbox.SandboxError as ex:
+            self._service_failed(ex)
+        return None
+
+    def mutate(self, op, payload=b"", msg=None, quiet=False, title=None, push_undo=True, **args):
+        """
+        Ändernde Operation: der Dienst arbeitet transaktional. Bei Erfolg: alter Stand -> Rückgängig,
+        neuer Stand = Wiederherstellungspunkt (self.checkpoint), betroffene Seiten neu laden.
+        Rückgabe: Ergebnis oder None.
+        """
+        if not self.doc and op not in ("new_document",):
+            return None
+        before = Snap(self.checkpoint or b"")
+        before.meta = self._redaction_state()
+        r = self.call(op, payload, quiet=quiet, title=title, **args)
+        if r is None:
+            return None
+        res, out = r
+        if out:
+            if push_undo and len(before):
+                self.undo_stack.append(before)
+                self.redo_stack.clear()
+                self._trim_undo()
+            self.checkpoint = out
+        st = res["doc"]
+        if out or st["structure"]:
+            if st["structure"] or "pages" in st:
+                self.doc = DocModel(st["pages"])
+                self._structure_changed(select=res.get("select") or None)
+            else:
+                for p in st["changed"]:
+                    self._page_changed(p)
+        if msg:
+            self.statusBar().showMessage(msg, 5000)
+        return res
+
+    def _missing_chars(self, spec, text):
+        self._ensure_font(spec)
+        r = self.call("font_missing", quiet=True, spec=spec, text=text[:60_000])
+        return r[0]["missing"] if r else []
+
+    def _ensure_font(self, spec):
+        try:
+            self.svc.ensure()
+            self.svc.ensure_font(spec, fonts.read_font)
+        except (svcmod.ServiceError, sandbox.SandboxError):
+            pass
+
+    def _render_formula(self, tex, spec, size, color):
+        self._ensure_font(spec)
+        r = self.call("formula_render", quiet=True, tex=tex[:2000], spec=spec, size=float(size),
+                      color=list(color), zoom=2.0)
+        if r is None:
+            return None, "Die Vorschau ist nicht verfügbar."
+        res, data = r
+        if not res["ok"]:
+            return None, res["error"]
+        return rgb_image(res, data), ""
+
+    def _import_image_file(self, path):
+        """Bilddatei: Bytes lesen (ohne Interpretation), prüfen und dekodieren im Dienst.
+        Rückgabe (einzufügende_bytes, breite, höhe)."""
+        return self._import_image_bytes(sec.read_file_bounded(path, sec.MAX_IMAGE_BYTES, "Das Bild"))
+
+    def _import_image_bytes(self, data):
+        """Kodierte Bildbytes (Datei oder Zwischenablage) im Dienst prüfen und dekodieren."""
+        try:
+            res, out = self.svc.call("image_import", payload=data)
+        except svcmod.ServiceCrashed as ex:
+            self._service_crashed(ex.message)
+            raise sec.SecurityError("Das Bild konnte nicht verarbeitet werden.")
+        except svcmod.ServiceError as ex:
+            raise sec.SecurityError(ex.message)
+        except sandbox.SandboxError as ex:
+            self._service_failed(ex)
+            raise sec.SecurityError("Der PDF-Dienst ist nicht verfügbar.")
+        return out, res["w"], res["h"]
+
+    def _load_signature_image(self, path):
+        """Unterschrift aus Bilddatei: dekodiert im Dienst, zurück nur als Bildpunkte (RGBA)."""
+        data = sec.read_file_bounded(path, sec.MAX_IMAGE_BYTES, "Das Bild")
+        try:
+            res, out = self.svc.call("image_preview", payload=data, max_w=2000, max_h=1000)
+        except svcmod.ServiceError as ex:
+            raise sec.SecurityError(ex.message)
+        except sandbox.SandboxError:
+            raise sec.SecurityError("Der PDF-Dienst ist nicht verfügbar.")
+        return rgba_image(res["w"], res["h"], out)
+
+    # ======================================================================
     # Datei
     # ======================================================================
     def new_document(self):
         if not self.maybe_save():
             return
-        doc = fz.open()
-        doc.new_page(width=595, height=842)
-        self._load_doc(doc, None)
+        try:
+            self.svc.ensure()
+        except sandbox.SandboxError as ex:
+            return self._service_failed(ex)
+        r = self.call("new_document", width=595, height=842)
+        if r is None:
+            return
+        res, out = r
+        self._load_doc(DocModel(res["doc"]["pages"]), None, checkpoint=out)
         self.statusBar().showMessage("Neues Dokument (A4). Speichern mit Strg+S.", 5000)
 
     def open_dialog(self):
@@ -1808,10 +1916,11 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setWindowTitle("PDF öffnen")
         box.setIcon(QMessageBox.Question)
+        box.setTextFormat(Qt.PlainText)
         box.setText("«%s» öffnen – wo?" % os.path.basename(path))
         box.setInformativeText("In diesem Fenster: «%s» wird geschlossen%s.\n"
                                "In neuem Fenster: beide PDFs bleiben offen."
-                               % (os.path.basename(self.path or "Unbenannt"),
+                               % (plain(os.path.basename(self.path or "Unbenannt")),
                                   " (vorher Frage zum Speichern der Änderungen)" if self.modified else ""))
         b_here = box.addButton("In diesem Fenster", QMessageBox.AcceptRole)
         b_new = box.addButton("In neuem Fenster", QMessageBox.ActionRole)
@@ -1829,82 +1938,109 @@ class MainWindow(QMainWindow):
             return self.open_file(path)
         return False
 
-    def _safe_open(self, path):
-        """Öffnet eine PDF mit allen Prüfungen. Gibt (doc, passwort, repariert, fingerabdruck) zurück oder wirft SecurityError."""
-        data = sec.read_pdf_bytes(path)          # Grösse + Format prüfen, Datei danach nicht gesperrt
-        fp = sec.file_fingerprint(path, data)
-        # Die fremde PDF wird NUR im Prüfprozess (eigener Prozess mit bestätigter Zeit-/Speichergrenze)
-        # interpretiert: dort jede Seite dargestellt, geprüft und neu geschrieben. Der Hauptprozess öffnet
-        # ausschliesslich diese neu geschriebene Fassung – auch bei passwortgeschützten PDFs (entsperrt
-        # wird im Prüfprozess).
+    def _open_bytes(self, op, data, label, **args):
+        """open/insert_pdf mit Passwortabfrage. Rückgabe (ergebnis, binärteil, passwort) oder None."""
         password = None
-        info, clean = self._probe(data)
-        while info.get("encrypted") and not info.get("auth"):
-            pw, ok = QInputDialog.getText(self, "Passwort", "«%s» ist geschützt. Passwort:"
-                                          % os.path.basename(path), QLineEdit.Password)
+        while True:
+            try:
+                QApplication.setOverrideCursor(Qt.WaitCursor)
+                try:
+                    res, out = self.svc.call(op, payload=data, password=password, **args)
+                finally:
+                    QApplication.restoreOverrideCursor()
+            except svcmod.ServiceCrashed as ex:
+                self._service_crashed(ex.message)
+                raise sec.SecurityError(ex.message)
+            except svcmod.ServiceError as ex:
+                raise sec.SecurityError(ex.message)
+            if res["status"] == "confirm":
+                # Standardgrenzen überschritten (harte Höchstgrenzen gelten weiter): nur nach ausdrücklicher Bestätigung
+                if args.get("extended") or not self._confirm_extended(label, res.get("reason", "")):
+                    return None
+                args = dict(args, extended=True)
+                continue
+            if res["status"] != "password":
+                self._last_open_extended = bool(args.get("extended"))
+                return res, out, password
+            pw, ok = QInputDialog.getText(self, "Passwort", "«%s» ist geschützt. Passwort:" % plain(label),
+                                          QLineEdit.Password)
             if not ok:
-                return None, None, False, fp
-            info, clean = self._probe(data, pw)
-            if info.get("auth"):
-                password = pw
-        del data
-        doc = sec.open_pdf_bytes(clean)
-        sec.check_limits(doc)
-        self._last_probe = info
-        return doc, password, bool(info.get("repaired")), fp
+                return None
+            password = pw
 
-    def _probe(self, data, password=None):
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            return sec.probe_document(data, password)
-        finally:
-            QApplication.restoreOverrideCursor()
+    def _confirm_extended(self, label, reason):
+        """Warnung + ausdrückliche Bestätigung für erweiterte Ressourcengrenzen (Vorgabe: Nein)."""
+        r = QMessageBox.warning(
+            self, "Sehr grosse PDF",
+            "«%s» überschreitet die Standardgrenzen:\n\n%s\n\nPrüfen und Bearbeiten brauchen deutlich mehr Zeit "
+            "und Arbeitsspeicher. Die festen Höchstgrenzen, die Sandbox und alle Prüfungen bleiben unverändert "
+            "aktiv.\n\nMit erweiterten Grenzen öffnen?" % (plain(label), plain(reason)),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return r == QMessageBox.Yes
 
     def open_file(self, path):
+        """Fremde PDF öffnen: Bytes lesen (Grösse/Kennung), alles Weitere im isolierten Dienst (dort: Grenzen,
+        jede Seite darstellen, aktive Inhalte erkennen, neu schreiben)."""
         try:
-            doc, password, repaired, fp = self._safe_open(path)
+            data = sec.read_pdf_bytes(path)
+            fp = sec.file_fingerprint(path, data)
         except sec.SecurityError as ex:
-            QMessageBox.warning(self, APP_NAME, "«%s» kann nicht geöffnet werden.\n\n%s" % (os.path.basename(path), ex))
+            QMessageBox.warning(self, APP_NAME, "«%s» kann nicht geöffnet werden.\n\n%s"
+                                % (plain(os.path.basename(path)), plain(ex)))
             return False
-        except Exception:
-            QMessageBox.warning(self, APP_NAME, "«%s» kann nicht geöffnet werden.\n\nDie Datei ist beschädigt "
-                                "oder ungültig." % os.path.basename(path))
-            return False
-        if doc is None:
-            return False
-        keep = ("doc", "path", "open_password", "disk_fp", "modified", "undo_stack", "redo_stack",
-                "redacted", "redacted_terms", "redacted_full_terms", "redaction_regions", "pending_terms",
-                "redacted_image_digests", "source_path", "needs_subset")
-        prev = {k: getattr(self, k, None) for k in keep}
         try:
-            self._load_doc(doc, path, password)
-        except Exception:
-            for k, v in prev.items():          # vorheriges Dokument unverändert wiederherstellen
-                setattr(self, k, v)
-            self._invalidate_caches()
-            self.view.rebuild(keep_position=False)
-            self._build_thumbs()
-            self._update_title()
-            self._update_enabled()
-            QMessageBox.warning(self, APP_NAME, "«%s» kann nicht angezeigt werden (beschädigter Inhalt)."
-                                % os.path.basename(path))
+            self.svc.ensure()
+        except sandbox.SandboxError as ex:
+            self._service_failed(ex)
             return False
+        try:
+            r = self._open_bytes("open", data, os.path.basename(path))
+        except sec.SecurityError as ex:
+            QMessageBox.warning(self, APP_NAME, "«%s» kann nicht geöffnet werden.\n\n%s"
+                                % (plain(os.path.basename(path)), plain(ex)))
+            return False
+        del data
+        if r is None:
+            return False
+        res, out, password = r
+        self._load_doc(DocModel(res["doc"]["pages"]), path, password, checkpoint=out)
         self.disk_fp = fp
         self._add_recent(path)
         sec.cleanup_stale_temp(os.path.dirname(os.path.abspath(path)))
-        self.active_info = dict((getattr(self, "_last_probe", None) or {}).get("active") or {})
+        self.active_info = {k: v for k, v in res.get("active", [])}
+        self.open_info = {"pages": res["doc"]["page_count"], "pages_checked": res.get("pages_checked", 0),
+                          "embedded": res.get("embedded", 0), "extended": getattr(self, "_last_open_extended", False)}
+        self.redaction_state = None
+        self.clean_unverified = False
+        self._update_security_state()
         self._show_active_info()
-        if repaired:
+        if res.get("repaired"):
             self.statusBar().showMessage("Hinweis: Die Datei war beschädigt und wurde beim Öffnen repariert. "
                                          "Inhalt bitte prüfen.", 10000)
         return True
 
-    def _load_doc(self, doc, path, password=None):
+    def _close_document(self):
+        self.doc = None
+        self.open_info, self.redaction_state, self._clean_left = {}, None, []
+        self.checkpoint = b""
+        self.path = None
+        self.modified = False
+        self.undo_stack, self.redo_stack = [], []
+        self._invalidate_caches()
+        self.view.rebuild(keep_position=False)
+        self._build_thumbs()
+        self.refresh_bookmarks()
+        self.comments.clear()
+        self._update_title()
+        self._update_enabled()
+        self._update_security_state()
+
+    def _load_doc(self, doc, path, password=None, checkpoint=b""):
         self.doc = doc
+        self.checkpoint = checkpoint
         self.path = path
         self.open_password = password
         self.modified = False
-        self.needs_subset = False
         self.redacted = False
         self._sanitized = False
         self.redacted_terms = set()
@@ -1930,9 +2066,33 @@ class MainWindow(QMainWindow):
         self.refresh_comments()
         self._update_title()
         self._update_enabled()
+        self.open_info, self.redaction_state, self._clean_left = {}, None, []
+        self._update_security_state()
         self.set_tool(T_VIEW)
         if self.search_edit.text():
             self.run_search()
+
+    def _update_security_state(self):
+        """Ständige Anzeige des Sicherheitszustands (Statusleiste). Nie grün, wenn Prüfungen übersprungen wurden."""
+        lab = getattr(self, "sec_label", None)
+        if lab is None:
+            lab = self.sec_label = QLabel()
+            lab.setObjectName("SecurityState")
+            self.statusBar().addPermanentWidget(lab)
+        if not self.doc:
+            lab.setText("")
+            lab.setToolTip("")
+            return
+        info = dict(getattr(self, "open_info", {}) or {})
+        info.update(active=self.active_info, service_alive=bool(self.svc and self.svc.running),
+                    redaction=getattr(self, "redaction_state", None),
+                    clean_unverified=bool(getattr(self, "_clean_left", None)))
+        states = secstate.document_states(info)
+        text, tone = secstate.summary(states)
+        color = {"ok": "#1b7f3b", "info": "#555", "warn": "#9a6700", "bad": "#b42318"}[tone]
+        lab.setText("🛡 " + text)
+        lab.setStyleSheet("color:%s; padding:0 6px;" % color)
+        lab.setToolTip("Sicherheitszustand des Dokuments:\n" + "\n".join("• " + st[1] for st in states))
 
     def _show_active_info(self):
         """Sicherheitshinweis, wenn die PDF aktive Inhalte enthält (werden nie ausgeführt)."""
@@ -1966,87 +2126,35 @@ class MainWindow(QMainWindow):
             return
         for i, p in enumerate(rec):
             a = self.recent_menu.addAction("&%d  %s" % (i + 1, os.path.basename(p)))
-            a.setToolTip(p)
+            a.setToolTip(html.escape(p))
             a.triggered.connect(lambda _=False, p=p: self.open_path(p))
         self.recent_menu.addSeparator()
         self.recent_menu.addAction("Liste leeren").triggered.connect(lambda: self.settings.setValue("recent", []))
 
-    def _prepared_copy(self):
-        """
-        Dokument für das Speichern – immer eine Kopie: Das Aufräumen beim Speichern (garbage) nummeriert
-        Objekte um; direkt am offenen Dokument kann das die Anzeige stören.
-        """
-        try:
-            out = sec.reopen(self.doc.tobytes())
-        except Exception:
-            return self.doc
-        if self.needs_subset:
-            # Schriften reduzieren NUR im begrenzten Prüfprozess (MuPDF-Subsetter verarbeitet auch fremde
-            # Schriften; siehe CVE-2026-7233). Scheitert das, wird ohne Reduktion gespeichert.
-            try:
-                data, _notes = sec.probe_optimize(out.tobytes(), subset=True)
-                opt = sec.reopen(data)
-                if opt.page_count == out.page_count:
-                    out = opt
-            except Exception:
-                pass
-        return out
-
-    def _save_kwargs(self):
+    def _save_options(self, extra=None):
         """Immer vollständig neu schreiben (nie inkrementell). Nach Schwärzen: alte Objekte restlos entfernen."""
-        if self.redacted:
-            return dict(garbage=4, deflate=True, clean=True)
-        return dict(garbage=3, deflate=True)
-
-    def _write(self, path, doc=None, **extra):
-        kw = self._save_kwargs()
-        password = None
-        if self.open_password and "encryption" not in extra:
-            kw.update(encryption=fz.PDF_ENCRYPT_AES_256, user_pw=self.open_password,
-                      owner_pw=self.open_password)
-            password = self.open_password
-        if "encryption" in extra:
-            password = extra.get("user_pw") or extra.get("owner_pw")
-        kw.update(extra)
-        sec.cleanup_stale_temp(os.path.dirname(os.path.abspath(path)))
-        verify = self._redaction_verifier() if self.secret_redacted else None
-        sec.atomic_save(doc if doc is not None else self._prepared_copy(), path, password=password,
-                        verify=verify, **kw)
+        opts = dict(garbage=4, deflate=True, clean=True) if self.redacted else dict(garbage=3, deflate=True,
+                                                                                   clean=False)
+        if self.open_password and not (extra and "encryption" in extra):
+            opts["encryption"] = {"user_pw": self.open_password, "owner_pw": self.open_password}
+        opts.update(extra or {})
+        return opts
 
     def _regions_now(self):
-        """
-        Geschwärzte Flächen [(seite, rect)] mit aktueller Seitennummer (Seiten können verschoben/gelöscht
-        worden sein). JEDE Fläche wird geprüft – nachträglich gesetzte eigene Textfelder sind nur innerhalb
-        der Fläche ausgenommen, die sie tatsächlich überlappen (siehe security.region_words).
-        """
+        """Geschwärzte Flächen [(seite, rect)] mit aktueller Seitennummer (Seiten können verschoben/gelöscht
+        worden sein). Zuordnung über die Seiten-Objektnummer (xref), die der Dienst liefert."""
         idx = {self.doc[i].xref: i for i in range(self.doc.page_count)}
-        return [(idx[pxref], fz.Rect(r)) for pxref, r in self.redaction_regions if pxref in idx]
+        return [(idx[pxref], geom.Rect(r)) for pxref, r in self.redaction_regions if pxref in idx]
 
-    @staticmethod
-    def _merge_residues(found, residues, place):
-        for t, n in residues.items():
-            found.setdefault(t, {})[place] = found.get(t, {}).get(place, 0) + n
-
-    def _full_check(self, doc, regions, path=None):
-        """
-        Gesamtprüfung (vor dem Speichern am Dokument, danach an der gespeicherten Datei):
-        Flächen, Begriffe in allen bekannten Bereichen, Anhang-Inhalte (im Prüfprozess) und alle weiteren
-        PDF-Objekte/Datenströme – für «Alle Treffer»-Begriffe UND für Wörter aus geschwärzten Flächen.
-        Rückgabe (funde, nicht_geprüft).
-        """
-        full, hidden = sorted(self.redacted_full_terms), sorted(self.redacted_terms)
-        found, unchecked = sec.redaction_audit(doc, regions, full, hidden)
-        res, unc = sec.pdf_residues(doc, full, True, path)
-        self._merge_residues(found, res, "PDF-Objekte/Rohdaten")
-        unchecked += unc
-        res, unc = sec.pdf_residues(doc, [t for t in hidden if t not in full], False)
-        self._merge_residues(found, res, "Weitere PDF-Objekte")
-        unchecked += unc
-        return found, sorted(set(unchecked))
-
-    def _audit(self, doc=None):
-        doc = doc or self.doc
-        return self._full_check(doc, self._regions_now())
+    def _audit(self):
+        """Gesamtprüfung des bearbeiteten Dokuments im Dienst (vor dem Speichern)."""
+        r = self.call("audit", quiet=True, regions=[[x, list(r)] for x, r in self.redaction_regions],
+                      full_terms=sorted(self.redacted_full_terms), hidden_terms=sorted(self.redacted_terms),
+                      digests=sorted(self.redacted_image_digests))
+        if r is None:
+            return {}, ["Gesamtprüfung (PDF-Dienst nicht verfügbar)"]
+        res = r[0]
+        return {t: dict(pl) for t, pl in res["found"]}, list(res["unchecked"])
 
     def _confirm_unchecked(self, items, saving=True):
         """Ausdrückliche Ausnahme für NICHT prüfbare Inhalte (Vorgabe: Nein). Rückgabe True = akzeptiert."""
@@ -2054,7 +2162,7 @@ class MainWindow(QMainWindow):
             self, "Prüfung unvollständig",
             "Folgende Inhalte konnten NICHT geprüft werden – ob sie geschwärzte Informationen enthalten, ist "
             "unbekannt:\n\n%s\n\nEmpfohlen: «Nein» und die Inhalte mit «Datei → Dokument bereinigen…» "
-            "entfernen.\n\nTrotzdem %s?" % ("\n".join("• " + u for u in items[:12]),
+            "entfernen.\n\nTrotzdem %s?" % (plain("\n".join("• " + u for u in items[:12])),
                                               "speichern" if saving else "fortfahren"),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if r == QMessageBox.Yes:
@@ -2062,61 +2170,93 @@ class MainWindow(QMainWindow):
             return True
         return False
 
-    def _redaction_verifier(self, regions=None):
+    def _verify_saved_file(self, raw, password, expected_pages, regions):
         """
-        Prüfung der gespeicherten Zwischendatei, bevor sie die Zieldatei ersetzt. Reste, die nicht
-        ausdrücklich akzeptiert wurden, brechen ab; nicht prüfbare Inhalte brechen ab, ausser der Benutzer
-        akzeptiert sie ausdrücklich (getrennt von den Resten gespeichert).
+        Unabhängige Prüfung der GESPEICHERTEN Datei (zurückgelesen von der Festplatte) in einem FRISCHEN
+        PDF-Dienst, der das bearbeitete Dokument nie gesehen hat. Rückgabe dict oder SecurityError.
         """
-        accepted = set(getattr(self, "_accepted_residue", set()))
-        regions = self._regions_now() if regions is None else regions
-        digests = set(self.redacted_image_digests)
+        redaction = self.secret_redacted
+        extra = {"clean": dict(self._sanitize_opts)} if getattr(self, "_sanitized", False) and \
+            getattr(self, "_sanitize_opts", None) else {}
+        v = self._make_service()
+        try:
+            res, _ = v.call("verify_saved", payload=raw, password=password, expected_pages=expected_pages,
+                            redaction=redaction, regions=[[p, list(r)] for p, r in regions],
+                            full_terms=sorted(self.redacted_full_terms), hidden_terms=sorted(self.redacted_terms),
+                            digests=sorted(self.redacted_image_digests), **extra)
+        except svcmod.ServiceError as ex:
+            raise sec.SecurityError("Prüfung der gespeicherten Datei: %s" % ex.message)
+        except sandbox.SandboxError as ex:
+            raise sec.SecurityError("Die Prüfung der gespeicherten Datei ist nicht möglich (Sandbox: %s)." % ex)
+        finally:
+            v.shutdown()
+        return res
 
-        def verify(chk):
-            found, unchecked = self._full_check(chk, regions, chk.name)
-            problems = self._file_problems(chk, regions, digests)
+    def _verifier(self, password, expected_pages, regions=None, accepted=None):
+        """Prüfung der Zwischendatei, bevor sie die Zieldatei ersetzt. Reste, die nicht ausdrücklich akzeptiert
+        wurden, und Strukturprobleme brechen ab; nicht prüfbare Inhalte nur mit ausdrücklicher Bestätigung."""
+        regions = self._regions_now() if regions is None else regions
+        accepted = set(getattr(self, "_accepted_residue", set())) if accepted is None else accepted
+
+        def verify(raw):
+            res = self._verify_saved_file(raw, password, expected_pages, regions)
+            self._clean_left = list(res.get("clean_left") or [])
+            if self._clean_left:
+                r = QMessageBox.question(
+                    self, "Bereinigung nicht bestätigt",
+                    "Die gespeicherte Datei enthält noch Inhalte, die beim Bereinigen entfernt werden sollten:\n\n%s"
+                    "\n\nTrotzdem speichern? (Die Datei gilt dann NICHT als bereinigt.)"
+                    % plain("\n".join("• " + c for c in self._clean_left[:12])),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if r != QMessageBox.Yes:
+                    raise sec.SecurityError("Die Bereinigung der gespeicherten Datei ist nicht bestätigt. Sie wurde "
+                                            "NICHT gespeichert; die vorhandene Datei ist unverändert.")
+            if not self.secret_redacted:
+                return
+            found = {t: dict(pl) for t, pl in res["found"]}
             new = {k: v for k, v in found.items() if k not in accepted}
-            new.update(problems)
+            for pr in res["problems"]:
+                new[pr] = {"Datei": 1}
             if new:
                 raise sec.RedactionError(
                     "Die gespeicherte Datei enthält noch geschwärzte Inhalte (%s). Sie wurde NICHT gespeichert; "
                     "die vorhandene Datei ist unverändert." % ", ".join(sorted(new)[:5]))
+            unchecked = list(res["unchecked"])
             open_items = [u for u in unchecked if u not in getattr(self, "_accepted_unchecked", set())]
             if open_items and not self._confirm_unchecked(open_items):
                 raise sec.RedactionError(
                     "Die gespeicherte Datei konnte nicht vollständig geprüft werden (%s). Sie wurde NICHT "
                     "gespeichert; die vorhandene Datei ist unverändert." % "; ".join(open_items[:3]))
-            self._final_check = ({k: v for k, v in found.items() if k in accepted}, list(unchecked))
+            self._final_check = ({k: v for k, v in found.items() if k in accepted}, unchecked)
         return verify
 
-    @staticmethod
-    def _file_problems(chk, regions, digests):
-        """
-        Prüfungen an der gespeicherten Datei selbst, die NICHT als Ausnahme akzeptiert werden können:
-        genau eine Fassung (keine alten Revisionen), keine nicht referenzierten Objekte, keine Originalbilder
-        mehr in den geschwärzten Flächen.
-        """
-        out = {}
-        for pr in sec.file_structure_problems(chk.name, chk):
-            out["Dateistruktur: %s" % pr] = {"Datei": 1}
-        if digests:
-            for pno, r in regions:
-                if pno < chk.page_count and sec._image_digests(chk[pno], [r]) & digests:
-                    out["Originalbild in der Fläche auf Seite %d" % (pno + 1)] = {"Bild": 1}
-        return out
+    def _write(self, path, pages=None, regions=None, accepted=None, **extra):
+        """PDF im Dienst erzeugen, sicher schreiben und die geschriebene Datei unabhängig prüfen."""
+        opts = self._save_options(extra)
+        if pages:
+            opts["pages"] = pages
+        enc = opts.get("encryption")
+        password = (enc.get("user_pw") or enc.get("owner_pw")) if enc else None
+        res, data = self.svc.call("export", **opts)
+        sec.cleanup_stale_temp(os.path.dirname(os.path.abspath(path)))
+        sec.atomic_write(path, data, verify=self._verifier(password, res["page_count"], regions, accepted))
+        return res
 
     def _format_found(self, found):
         lines = ["• «%s»: %s" % (t, ", ".join("%s (%d)" % kv for kv in p.items()))
                  for t, p in list(sorted(found.items()))[:12]]
         if len(found) > 12:
             lines.append("… und %d weitere" % (len(found) - 12))
-        return "\n".join(lines)
+        return plain("\n".join(lines))
+
+    def _active_content(self):
+        r = self.call("active_content", quiet=True)
+        return dict(r[0]["active"]) if r else {}
 
     def _offer_sanitize(self):
         """
         Vor dem Speichern eines geschwärzten Dokuments:
-        1. Gesamtprüfung (Flächen, Begriffe, Metadaten, Lesezeichen, Kommentare, Felder, Links, Textfeld-Daten,
-           Anhänge) und Angebot, Reste zu entfernen,
+        1. Gesamtprüfung (im Dienst) und Angebot, Reste zu entfernen,
         2. Angebot, versteckte Daten/aktive Inhalte zu entfernen,
         3. ist die Schwärzung danach nicht vollständig bestätigt: ausdrückliche Rückfrage.
         Rückgabe False = nicht speichern.
@@ -2126,45 +2266,26 @@ class MainWindow(QMainWindow):
         self._final_check = None
         if not self.secret_redacted:
             return True
-        try:
-            found, unchecked = self._audit()
-        except Exception as ex:
-            found, unchecked = {}, ["Gesamtprüfung (%s)" % type(ex).__name__]
-        purgeable = {t: p for t, p in found.items() if not t.startswith("Geschwärzte Fläche")}
+        found, unchecked = self._audit()
+        purgeable = {t: p for t, p in found.items() if not t.startswith(("Geschwärzte Fläche", "Originalbild"))}
         if purgeable:
             r = QMessageBox.question(
                 self, "Geschwärzte Inhalte", "Geschwärzte Begriffe kommen noch vor:\n\n%s\n\n"
                 "Dort ebenfalls entfernen? (empfohlen)" % self._format_found(purgeable),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
             if r == QMessageBox.Yes:
-                self._snapshot()
-                try:
-                    for t in purgeable:
-                        sec.purge_term(self.doc, t)
-                        if any(pl == "Seitentext" for pl in purgeable[t]):
-                            for page in self.doc:
-                                hits = page.search_for(t)
-                                if hits:
-                                    sec.redact_rects(page, hits)
-                except Exception as ex:
-                    self.doc = sec.reopen(self.undo_stack.pop())
-                    QMessageBox.warning(self, APP_NAME, "Die Begriffe konnten nicht überall entfernt werden "
-                                        "(%s). Es wurde nichts geändert." % type(ex).__name__)
-                self._structure_changed()
-                try:
-                    found, unchecked = self._audit()
-                except Exception as ex:
-                    found, unchecked = {}, ["Gesamtprüfung (%s)" % type(ex).__name__]
+                terms = [t for t in purgeable if len(t) <= 200]
+                self.mutate("purge_terms", quiet=True, terms=terms,
+                            page_text_terms=[t for t in terms if "Seitentext" in purgeable[t]]) \
+                    or QMessageBox.warning(self, APP_NAME, "Die Begriffe konnten nicht überall entfernt werden. "
+                                           "Es wurde nichts geändert.")
+                found, unchecked = self._audit()
         if not getattr(self, "_sanitized", False):
             dlg = SanitizeDialog(self, intro="Das Dokument enthält Schwärzungen. Vor der Weitergabe sollten "
-                                 "auch versteckte Daten entfernt werden:",
-                                 found={k: v for k, v in sec.active_content(self.doc).items()})
+                                 "auch versteckte Daten entfernt werden:", found=self._active_content())
             if dlg.exec() == QDialog.Accepted:
                 self._run_sanitize(dlg.options())
-                try:
-                    found, unchecked = self._audit()
-                except Exception as ex:
-                    found, unchecked = {}, ["Gesamtprüfung (%s)" % type(ex).__name__]
+                found, unchecked = self._audit()
         if found:
             r = QMessageBox.question(
                 self, "Schwärzung unvollständig",
@@ -2181,29 +2302,25 @@ class MainWindow(QMainWindow):
         return True
 
     def _run_sanitize(self, options):
-        self._snapshot()
-        try:
-            report = sec.sanitize(self.doc, options)
-            self._sanitized = True
-        except Exception as ex:
-            self.doc = sec.reopen(self.undo_stack.pop())
-            self._structure_changed()
-            QMessageBox.warning(self, APP_NAME, "Das Dokument konnte nicht bereinigt werden (%s). "
-                                "Es wurde nichts geändert." % type(ex).__name__)
+        opts = {k: bool(options.get(k)) for k in ("metadata", "javascript", "embedded", "thumbnails", "links",
+                                                  "hidden_text")}
+        res = self.mutate("sanitize", quiet=True, **opts)
+        if res is None:
+            QMessageBox.warning(self, APP_NAME, "Das Dokument konnte nicht bereinigt werden. Es wurde nichts geändert.")
             return None
+        self._sanitized = True
+        self._sanitize_opts = opts        # die gespeicherte Datei wird darauf erneut geprüft (verify_saved)
         self.redacted = True              # gründlich neu schreiben (alte Objekte entfernen)
         self.active_info = {}
-        self._structure_changed()
-        return report
+        return {"entfernt": res["entfernt"], "rest": res["rest"]}
 
     def sanitize_dialog(self):
         """Datei → Dokument bereinigen…: versteckte Daten und aktive Inhalte entfernen (jederzeit)."""
         if not self.doc:
             return
-        found = sec.active_content(self.doc)
         dlg = SanitizeDialog(self, intro="Entfernt versteckte Informationen und aktive Inhalte aus dem "
                              "Dokument (wirksam nach dem Speichern, Strg+Z macht es bis dahin rückgängig).",
-                             found=found)
+                             found=self._active_content())
         if dlg.exec() != QDialog.Accepted:
             return
         report = self._run_sanitize(dlg.options())
@@ -2212,49 +2329,25 @@ class MainWindow(QMainWindow):
         msg = "Entfernt:\n" + "\n".join("✓ " + x for x in report["entfernt"])
         if report["rest"]:
             msg += "\n\nNICHT bestätigt:\n" + "\n".join("⚠ " + x for x in report["rest"])
-        QMessageBox.information(self, "Dokument bereinigen", msg)
+        QMessageBox.information(self, "Dokument bereinigen", plain(msg))
 
     def _after_redacted_save(self, path):
         """Bericht nach dem Speichern eines geschwärzten Dokuments; Rückgängig-Daten mit Originalinhalt löschen."""
         if not self.secret_redacted:
             return
         found, unchecked = getattr(self, "_final_check", None) or ({}, ["Abschlussprüfung (Ergebnis fehlt)"])
-        n_regions = len(self.redaction_regions)
-        lines = ["✓ Datei vollständig neu geschrieben: genau eine Fassung, keine früheren Revisionen, "
-                 "keine nicht referenzierten Objekte (geprüft)"]
-        if unchecked:
-            lines.append("⚠ Prüfung der gespeicherten Datei UNVOLLSTÄNDIG – einzelne Inhalte konnten nicht "
-                         "geprüft werden (siehe unten). Für diese Inhalte gibt es keine Aussage.")
-        else:
-            lines.append("✓ Gespeicherte Datei vor dem Ersetzen geprüft (Text, Bilder, Anmerkungen, Felder, "
-                         "Metadaten, Alternativtexte, Anhänge, weitere PDF-Objekte)")
-        if self.redacted_image_digests:
-            lines.append("✓ Originalbilder in den geschwärzten Flächen nicht mehr in der Datei")
-        if n_regions:
-            lines.append("✓ %d geschwärzte Fläche(n): kein Text mehr vorhanden" % n_regions)
-        if self.redacted_full_terms:
-            lines.append("✓ Begriff(e) %s: nicht mehr im Seitentext, in Metadaten, Lesezeichen, Kommentaren, "
-                         "Feldern, Links oder Textfeld-Daten" % ", ".join("«%s»" % t for t in
-                                                                          sorted(self.redacted_full_terms)[:5]))
-            if not any(t in found for t in self.redacted_full_terms):
-                lines.append("✓ Rohdaten und durchsuchbare Datenströme: Begriff(e) nicht gefunden")
-        if found:
-            lines.append("")
-            lines.append("GEFUNDENE RESTE (bewusst so gespeichert):")
-            lines += ["⚠ %s: %s" % (k, ", ".join(sorted(v))) for k, v in sorted(found.items())]
-        if unchecked:
-            lines.append("")
-            lines.append("NICHT GEPRÜFT (bewusst akzeptiert):")
-            lines += ["⚠ %s" % u for u in unchecked]
-        lines.append("ℹ Inhalte in Bildern (z. B. eingescannter Text) werden nur in den geschwärzten Flächen "
-                     "entfernt – nicht per Textsuche gefunden.")
+        verdict, lines = secstate.redaction_report_lines(
+            found, unchecked, len(self.redaction_regions), set(self.redacted_full_terms),
+            len(self.redacted_image_digests), "Originalbild aus geschwärzter Fläche")
+        self.redaction_state = {"ok": "ok", "unverified": "unverified", "residue": "residue"}[verdict]
+        self._update_security_state()
         if self.undo_stack or self.redo_stack:
             self.undo_stack.clear()
             self.redo_stack.clear()
             self._update_enabled()
             lines.append("✓ Rückgängig-Verlauf gelöscht (enthielt den ungeschwärzten Inhalt)")
-        QMessageBox.information(self, "Schwärzungsbericht", "Gespeichert: %s\n\n%s"
-                                % (os.path.basename(path), "\n".join(lines)))
+        QMessageBox.information(self, "Schwärzungsbericht", plain("Gespeichert: %s\n\n%s"
+                                % (os.path.basename(path), "\n".join(lines))))
 
     def save(self):
         if not self.doc:
@@ -2266,7 +2359,7 @@ class MainWindow(QMainWindow):
             r = QMessageBox.question(
                 self, APP_NAME, "«%s» wurde seit dem Öffnen ausserhalb des PDF Editors geändert.\n\n"
                 "Trotzdem überschreiben? (Mit «Nein» kannst du unter einem anderen Namen speichern.)"
-                % os.path.basename(self.path), QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                % plain(os.path.basename(self.path)), QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if r != QMessageBox.Yes:
                 return self.save_as()
         if not self._resolve_pending_marks():
@@ -2277,7 +2370,7 @@ class MainWindow(QMainWindow):
                 self, "Geschwärztes Dokument speichern",
                 "Das Dokument enthält Schwärzungen.\n\nEmpfohlen: als NEUE Datei speichern – das Original "
                 "«%s» bleibt unverändert.\n\nJa = als neue Datei speichern…\nNein = Original überschreiben\n"
-                "Abbrechen = nicht speichern" % os.path.basename(self.path),
+                "Abbrechen = nicht speichern" % plain(os.path.basename(self.path)),
                 QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
             if r == QMessageBox.Yes:
                 return self.save_as(suffix="_geschwaerzt")
@@ -2299,15 +2392,24 @@ class MainWindow(QMainWindow):
         self._after_redacted_save(self.path)
         return True
 
-    def _write_reported(self, path, doc=None, **extra):
+    def _write_reported(self, path, **kw):
         """Speichert mit verständlichen Fehlermeldungen. Original bleibt bei Fehlern unverändert."""
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self._write(path, doc=doc, **extra)
+            self._write(path, **kw)
             return True
         except PermissionError:
             msg = ("Speichern nicht möglich – keine Schreibrechte oder die Datei ist in einem anderen "
                    "Programm geöffnet.\nBitte «Speichern unter…» verwenden.")
+        except svcmod.ServiceCrashed as ex:
+            QApplication.restoreOverrideCursor()
+            self._service_crashed(ex.message)
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            msg = "Speichern abgebrochen: Der PDF-Dienst wurde beendet."
+        except svcmod.ServiceError as ex:
+            msg = "Speichern abgebrochen: %s" % ex.message
+        except sandbox.SandboxError as ex:
+            msg = "Speichern abgebrochen: Der geschützte PDF-Dienst ist nicht verfügbar (%s)." % ex
         except sec.SecurityError as ex:
             msg = "Speichern abgebrochen: %s" % ex
         except OSError as ex:
@@ -2316,7 +2418,7 @@ class MainWindow(QMainWindow):
             msg = "Fehler beim Speichern (%s)." % type(ex).__name__
         finally:
             QApplication.restoreOverrideCursor()
-        QMessageBox.warning(self, APP_NAME, msg + "\n\nDie vorhandene Datei wurde nicht verändert.")
+        QMessageBox.warning(self, APP_NAME, plain(msg) + "\n\nDie vorhandene Datei wurde nicht verändert.")
         return False
 
     def _ask_save_path(self, title, suffix="", default_name=None):
@@ -2359,38 +2461,32 @@ class MainWindow(QMainWindow):
             return
         if not self._offer_sanitize():
             return
+        before = len(self.checkpoint)
+        # Bilder und Schriften (auch aus fremden PDFs) werden nur im isolierten Dienst verarbeitet
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            data = self.doc.tobytes()
-            before = len(data)
-            notes = []
-            # Bilder und Schriften (auch aus fremden PDFs) nur im begrenzten Prüfprozess verarbeiten (ab 1.9.3)
-            try:
-                opt, step_notes = sec.probe_optimize(data, subset=True, images=dict(
-                    dpi_threshold=dpi + 20, dpi_target=dpi, quality=quality))
-                out = sec.reopen(opt)
-                if out.page_count != self.doc.page_count:
-                    raise sec.SecurityError("Seitenzahl stimmt nicht")
-                if any(n.startswith("images:") for n in step_notes):
-                    notes.append("Bilder konnten nicht komprimiert werden.")
-                if any(n.startswith("fonts:") for n in step_notes):
-                    notes.append("Schriften konnten nicht reduziert werden.")
-            except sec.SecurityError as ex:
-                out = sec.reopen(data)
-                notes.append("Bilder und Schriften wurden nicht verkleinert (Prüfprozess: %s)." % ex)
+            opts = dict(garbage=4, deflate=True, clean=True, deflate_images=True, deflate_fonts=True, subset=True,
+                        images=dict(dpi_threshold=dpi + 20, dpi_target=dpi, quality=quality))
+            res = self._write(path, **opts)
         except Exception as ex:
             QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, APP_NAME, "Fehler beim Vorbereiten: %s" % ex)
+            msg = getattr(ex, "message", None) or str(ex) or type(ex).__name__
+            if isinstance(ex, svcmod.ServiceCrashed):
+                self._service_crashed(ex.message)
+            QMessageBox.warning(self, APP_NAME, "Speichern abgebrochen: %s\n\nDie vorhandene Datei wurde nicht "
+                                "verändert." % plain(msg))
             return
         QApplication.restoreOverrideCursor()
-        if not self._write_reported(path, doc=out, garbage=4, deflate=True, deflate_images=True,
-                                    deflate_fonts=True, clean=True):
-            return
+        notes = []
+        if any(n.startswith("images:") for n in res["notes"]):
+            notes.append("Bilder konnten nicht komprimiert werden.")
+        if any(n.startswith("fonts:") for n in res["notes"]):
+            notes.append("Schriften konnten nicht reduziert werden.")
         after = os.path.getsize(path)
-        QMessageBox.information(self, APP_NAME, "Gespeichert: %s\n\nVorher: %.1f MB\nNachher: %.1f MB (%d %% kleiner)"
-                                % (os.path.basename(path), before / 1e6, after / 1e6,
-                                   max(0, round(100 - after * 100 / max(before, 1))))
-                                + ("\n\n" + "\n".join(notes) if notes else ""))
+        QMessageBox.information(self, APP_NAME, plain("Gespeichert: %s\n\nVorher: %.1f MB\nNachher: %.1f MB "
+                                "(%d %% kleiner)" % (os.path.basename(path), before / 1e6, after / 1e6,
+                                                     max(0, round(100 - after * 100 / max(before, 1))))
+                                + ("\n\n" + "\n".join(notes) if notes else "")))
 
     def protect_dialog(self):
         if not self.doc:
@@ -2404,17 +2500,12 @@ class MainWindow(QMainWindow):
         path = self._ask_save_path("Geschützte Kopie speichern", "_geschuetzt")
         if not path:
             return
-        perm = fz.PDF_PERM_ACCESSIBILITY
-        if v["allow_print"]:
-            perm |= fz.PDF_PERM_PRINT | fz.PDF_PERM_PRINT_HQ
-        if v["allow_copy"]:
-            perm |= fz.PDF_PERM_COPY
-        if v["allow_edit"]:
-            perm |= fz.PDF_PERM_MODIFY | fz.PDF_PERM_ANNOTATE | fz.PDF_PERM_FORM | fz.PDF_PERM_ASSEMBLE
         if not self._offer_sanitize():
             return
-        if not self._write_reported(path, encryption=fz.PDF_ENCRYPT_AES_256, user_pw=v["user"],
-                                    owner_pw=v["owner"], permissions=perm):
+        if not self._write_reported(path, encryption={"user_pw": v["user"], "owner_pw": v["owner"],
+                                                      "allow_print": bool(v["allow_print"]),
+                                                      "allow_copy": bool(v["allow_copy"]),
+                                                      "allow_edit": bool(v["allow_edit"])}):
             return
         self.statusBar().showMessage("Geschützte Kopie gespeichert: %s" % path, 6000)
 
@@ -2445,7 +2536,7 @@ class MainWindow(QMainWindow):
         existing = [t for _, t in targets if os.path.exists(t)]
         if existing and QMessageBox.question(
                 self, APP_NAME, "%d Datei(en) existieren bereits im Zielordner (z. B. «%s»).\n\nÜberschreiben?"
-                % (len(existing), os.path.basename(existing[0]))) != QMessageBox.Yes:
+                % (len(existing), plain(os.path.basename(existing[0])))) != QMessageBox.Yes:
             return
         prog = QProgressDialog("Exportiere Seiten…", "Abbrechen", 0, len(pages), self)
         prog.setWindowModality(Qt.WindowModal)
@@ -2454,14 +2545,15 @@ class MainWindow(QMainWindow):
             if prog.wasCanceled():
                 break
             prog.setValue(i)
+            r = self.call("export_png", quiet=True, pno=p, dpi=dpi)       # PNG erzeugt der Dienst
+            if r is None:
+                failed += 1
+                continue
             try:
-                page = self.doc[p]
-                scale = sec.safe_scale(page.rect, dpi / 72)
-                if scale < dpi / 72 - 1e-6:
-                    reduced += 1
-                page.get_pixmap(matrix=fz.Matrix(scale, scale), annots=True).save(target)
+                sec.atomic_write(target, r[1])
                 done += 1
-            except Exception:
+                reduced += 1 if r[0]["reduced"] else 0
+            except OSError:
                 failed += 1
         prog.setValue(len(pages))
         msg = "%d Bild(er) gespeichert in %s" % (done, folder)
@@ -2470,6 +2562,14 @@ class MainWindow(QMainWindow):
         if failed:
             msg += " – %d Seite(n) fehlerhaft, übersprungen" % failed
         self.statusBar().showMessage(msg, 8000)
+
+    def render_image(self, pno, scale, max_pixels=sec.MAX_RENDER_PIXELS, annots=True, invert=False, quiet=True):
+        """Seite im Dienst darstellen lassen -> QImage (oder None)."""
+        r = self.call("render", quiet=quiet, pno=pno, scale=max(scale, 0.0001), annots=annots, invert=invert,
+                      max_pixels=int(max_pixels))
+        if r is None or r[0]["w"] == 0:
+            return None, 0.0
+        return rgb_image(r[0], r[1]), r[0]["scale"]
 
     def print_dialog(self):
         if not self.doc:
@@ -2509,12 +2609,9 @@ class MainWindow(QMainWindow):
                 prog.setValue(i)
                 if i:
                     printer.newPage()
-                page = self.doc[p]
-                scale = sec.safe_scale(page.rect, dpi / 72)
-                if scale <= 0:
+                img, _sc = self.render_image(p, dpi / 72)
+                if img is None:
                     continue
-                pix = page.get_pixmap(matrix=fz.Matrix(scale, scale), annots=True, alpha=False)
-                img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
                 area = painter.viewport()
                 if (img.width() > img.height()) != (area.width() > area.height()):
                     img = img.transformed(QTransform().rotate(90))
@@ -2536,7 +2633,7 @@ class MainWindow(QMainWindow):
         r = QMessageBox.question(
             self, APP_NAME, "«%s» enthält ungespeicherte Änderungen.\n\nVorher speichern?\n\n"
             "Speichern = Änderungen sichern · Verwerfen = Änderungen gehen verloren · Abbrechen = zurück"
-            % os.path.basename(self.path or "Unbenannt"),
+            % plain(os.path.basename(self.path or "Unbenannt")),
             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Save:
             return self.save()
@@ -2549,6 +2646,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         if self.maybe_save():
             e.accept()
+            self.svc.shutdown()
             if self in OPEN_WINDOWS:
                 OPEN_WINDOWS.remove(self)
         else:
@@ -2584,6 +2682,7 @@ class MainWindow(QMainWindow):
             box = QMessageBox(self)
             box.setWindowTitle(APP_NAME)
             box.setIcon(QMessageBox.Question)
+            box.setTextFormat(Qt.PlainText)
             box.setText("Was soll mit %s geschehen?" % (
                 "«%s»" % os.path.basename(paths[0]) if len(paths) == 1 else "den %d PDFs" % len(paths)))
             b_app = box.addButton("Am Ende anhängen", QMessageBox.AcceptRole)
@@ -2611,6 +2710,7 @@ class MainWindow(QMainWindow):
     def _build_thumbs(self):
         self.thumbs.clear()
         if not self.doc:
+            self._thumb_timer.stop()
             return
         for i in range(self.doc.page_count):
             it = QListWidgetItem(self.thumbs.make_icon(None, i + 1), "")
@@ -2624,22 +2724,20 @@ class MainWindow(QMainWindow):
         if not self._thumb_queue or not self.doc:
             self._thumb_timer.stop()
             return
+        if self.svc.busy:
+            return
         self._render_thumb(self._thumb_queue.pop(0))
 
     def _render_thumb(self, pno):
-        if not self.doc or pno >= self.thumbs.count():
+        if not self.doc or pno >= self.thumbs.count() or not self.svc.running:
             return
-        try:
-            page = self.doc[pno]
-            if page.rect.width < 1 or page.rect.height < 1:
-                return
-            z = 2 * min(ThumbList.THUMB_W / page.rect.width, ThumbList.THUMB_H / page.rect.height)
-            z = sec.safe_scale(page.rect, z, max_pixels=1_000_000)
-            pix = page.get_pixmap(matrix=fz.Matrix(z, z), alpha=False)
-            img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
+        r = self.doc[pno].rect
+        if r.width < 1 or r.height < 1:
+            return
+        z = 2 * min(ThumbList.THUMB_W / r.width, ThumbList.THUMB_H / r.height)
+        img, _sc = self.render_image(pno, z, max_pixels=1_000_000, annots=False)
+        if img is not None and pno < self.thumbs.count():
             self.thumbs.item(pno).setIcon(self.thumbs.make_icon(img, pno + 1))
-        except Exception:
-            pass   # fehlerhafte Seite: Platzhalter bleibt
 
     # ======================================================================
     # Undo / Redo / Änderungen
@@ -2656,7 +2754,7 @@ class MainWindow(QMainWindow):
                 self.pending_terms, self.redacted_image_digests = set(meta[3]), set(meta[4])
 
     def _snap(self):
-        sn = Snap(self.doc.tobytes())
+        sn = Snap(self.checkpoint)
         sn.meta = self._redaction_state()
         return sn
 
@@ -2664,11 +2762,6 @@ class MainWindow(QMainWindow):
     def secret_redacted(self):
         """Wurde im Dokument (noch gültig) geschwärzt?"""
         return bool(self.redaction_regions or self.redacted_full_terms)
-
-    def _snapshot(self):
-        self.undo_stack.append(self._snap())
-        self.redo_stack.clear()
-        self._trim_undo()
 
     def _trim_undo(self):
         """Begrenzt Anzahl und Speicherverbrauch von Rückgängig/Wiederholen."""
@@ -2683,22 +2776,36 @@ class MainWindow(QMainWindow):
                                              "gespeichert, um Arbeitsspeicher zu sparen.", 8000)
 
     def _restore(self, data):
-        self.doc = sec.reopen(data)
+        """Stand aus dem Rückgängig-Speicher in den Dienst laden."""
+        r = self.call("load_state", payload=bytes(data))
+        if r is None:
+            return False
+        self.checkpoint = bytes(data)
+        self.doc = DocModel(r[0]["doc"]["pages"])
         self._structure_changed()
+        return True
 
     def undo(self):
         if self.undo_stack:
-            self.redo_stack.append(self._snap())
+            cur = self._snap()
             sn = self.undo_stack.pop()
-            self._restore(sn)
-            self._set_redaction_state(getattr(sn, "meta", None))
+            if self._restore(sn):
+                self.redo_stack.append(cur)
+                self._set_redaction_state(getattr(sn, "meta", None))
+            else:
+                self.undo_stack.append(sn)
+            self._update_enabled()
 
     def redo(self):
         if self.redo_stack:
-            self.undo_stack.append(self._snap())
+            cur = self._snap()
             sn = self.redo_stack.pop()
-            self._restore(sn)
-            self._set_redaction_state(getattr(sn, "meta", None))
+            if self._restore(sn):
+                self.undo_stack.append(cur)
+                self._set_redaction_state(getattr(sn, "meta", None))
+            else:
+                self.redo_stack.append(sn)
+            self._update_enabled()
 
     def _set_modified(self):
         self.modified = True
@@ -2706,12 +2813,9 @@ class MainWindow(QMainWindow):
         self._update_enabled()
 
     def _page_changed(self, pno):
+        self.page_info_cache.pop(pno, None)
         self.marks_cache.pop(pno, None)
-        self.words_cache.pop(pno, None)
         self.chars_cache.pop(pno, None)
-        self.spans_cache.pop(pno, None)
-        self.boxes_cache.pop(pno, None)
-        self.objs_cache.pop(pno, None)
         self.view.refresh_page(pno)
         self.view.draw_obj_selection()
         self._render_thumb(pno)
@@ -2721,48 +2825,12 @@ class MainWindow(QMainWindow):
             self.refresh_comments()
 
     def _invalidate_caches(self):
-        self.words_cache, self.spans_cache, self.boxes_cache, self.objs_cache = {}, {}, {}, {}
-        self.chars_cache = {}
-        self.marks_cache = {}
-
-    def _modify(self, pno, func):
-        """Änderung an einer Seite mit Undo-Punkt und Fehlerbehandlung."""
-        if not self.doc:
-            return False
-        self._snapshot()
-        try:
-            func(self.doc[pno])
-        except Exception as ex:
-            self.doc = sec.reopen(self.undo_stack.pop())
-            self._structure_changed()
-            QMessageBox.critical(self, APP_NAME, "Die Änderung konnte nicht ausgeführt werden:\n%s" % ex)
-            return False
-        self._page_changed(pno)
-        return True
-
-    def _modify_pages(self, pages, func, msg=None):
-        """Änderung an mehreren Seiten (ein Undo-Schritt)."""
-        if not self.doc:
-            return False
-        self._snapshot()
-        try:
-            for p in pages:
-                func(self.doc[p], p)
-        except Exception as ex:
-            self.doc = sec.reopen(self.undo_stack.pop())
-            self._structure_changed()
-            QMessageBox.critical(self, APP_NAME, "Die Änderung konnte nicht ausgeführt werden:\n%s" % ex)
-            return False
-        for p in pages:
-            self._page_changed(p)
-        if msg:
-            self.statusBar().showMessage(msg, 5000)
-        return True
+        self.page_info_cache, self.chars_cache, self.marks_cache = {}, {}, {}
 
     # ======================================================================
     # Seiten verwalten
     # ======================================================================
-    def _structure_changed(self, select=None):
+    def _structure_changed(self, select=None, modified=True):
         self._invalidate_caches()
         self.search_hits, self.search_idx = [], -1
         self.search_label.setText("")
@@ -2775,7 +2843,11 @@ class MainWindow(QMainWindow):
         self._comments_dirty = True
         if self.sidebar.currentIndex() == 2:
             self.refresh_comments()
-        self._set_modified()
+        if modified:
+            self._set_modified()
+        else:
+            self._update_title()
+            self._update_enabled()
         if select:
             select = [p for p in select if 0 <= p < n] or [n - 1]
             self.thumbs.clearSelection()
@@ -2784,72 +2856,55 @@ class MainWindow(QMainWindow):
             self.thumbs.setCurrentRow(select[0], QItemSelectionModel.NoUpdate)
             self.view.goto_page(select[0])
 
-    def _doc_op(self, func, msg=None):
-        if not self.doc:
-            return False
-        self._snapshot()
-        try:
-            select = func()
-        except Exception as ex:
-            self.doc = sec.reopen(self.undo_stack.pop())
-            self._structure_changed()
-            QMessageBox.critical(self, APP_NAME, "Die Aktion konnte nicht ausgeführt werden:\n%s" % ex)
-            return False
-        if select is None:
-            self.undo_stack.pop()
-            return False
-        self._structure_changed(select)
-        if msg:
-            self.statusBar().showMessage(msg, 4000)
-        return True
-
     def selected_pages(self):
         rows = sorted(self.thumbs.row(it) for it in self.thumbs.selectedItems())
         return rows or [self.view.current_page()]
 
     def insert_blank(self, after=True):
-        def op():
-            ref = self.selected_pages()[-1 if after else 0]
-            r = self.doc[ref].rect
-            at = ref + 1 if after else ref
-            self.doc.new_page(pno=at, width=r.width, height=r.height)
-            return [at]
-        self._doc_op(op, "Leere Seite eingefügt.")
-
-    def _open_source(self, path):
-        src, _pw, _rep, _fp = self._safe_open(path)
-        if src is not None and src.page_count + self.doc.page_count > sec.MAX_PAGES:
-            raise sec.SecurityError("Zusammen wären es mehr als %d Seiten." % sec.MAX_PAGES)
-        return src
+        if not self.doc:
+            return
+        ref = self.selected_pages()[-1 if after else 0]
+        r = self.doc[ref].rect
+        self.mutate("insert_blank", msg="Leere Seite eingefügt.", at=ref + 1 if after else ref,
+                    width=r.width, height=r.height)
 
     def insert_pdfs(self, paths, at):
         if not self.doc:
             if paths and self.open_file(paths[0]) and len(paths) > 1:
                 self.insert_pdfs(paths[1:], self.doc.page_count)
             return
-        sources = []
+        pos, total, first, pushed = max(0, min(at, self.doc.page_count)), 0, None, False
         for p in paths:
             try:
-                src = self._open_source(p)
+                data = sec.read_pdf_bytes(p)
             except sec.SecurityError as ex:
-                QMessageBox.warning(self, APP_NAME, "«%s» wird nicht eingefügt:\n%s" % (os.path.basename(p), ex))
+                QMessageBox.warning(self, APP_NAME, "«%s» wird nicht eingefügt:\n%s"
+                                    % (plain(os.path.basename(p)), plain(ex)))
                 continue
-            except Exception:
-                QMessageBox.warning(self, APP_NAME, "«%s» ist beschädigt und wird nicht eingefügt." % os.path.basename(p))
+            before = self._snap()
+            try:
+                r = self._open_bytes("insert_pdf", data, os.path.basename(p), at=pos)
+            except sec.SecurityError as ex:
+                QMessageBox.warning(self, APP_NAME, "«%s» wird nicht eingefügt:\n%s"
+                                    % (plain(os.path.basename(p)), plain(ex)))
                 continue
-            if src is not None and src.page_count:
-                sources.append(src)
-        if not sources:
-            return
-
-        def op():
-            pos = max(0, min(at, self.doc.page_count))
-            first = pos
-            for src in sources:
-                self.doc.insert_pdf(src, start_at=pos if pos < self.doc.page_count else -1)
-                pos += src.page_count
-            return list(range(first, pos))
-        self._doc_op(op, "%d Seite(n) eingefügt." % sum(s.page_count for s in sources))
+            if r is None:
+                continue
+            res, out, _pw = r
+            if out:
+                if not pushed:                    # alle eingefügten PDFs = ein Rückgängig-Schritt
+                    self.undo_stack.append(before)
+                    self.redo_stack.clear()
+                    self._trim_undo()
+                    pushed = True
+                self.checkpoint = out
+            self.doc = DocModel(res["doc"]["pages"])
+            first = pos if first is None else first
+            pos += res["inserted"]
+            total += res["inserted"]
+        if total:
+            self._structure_changed(list(range(first, first + total)))
+            self.statusBar().showMessage("%d Seite(n) eingefügt." % total, 4000)
 
     def insert_pdf_dialog(self, at_end=False):
         start = os.path.dirname(self.path) if self.path else os.path.expanduser("~")
@@ -2869,31 +2924,21 @@ class MainWindow(QMainWindow):
                                                 "Bilder (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff)")
         if not paths:
             return
-        sizes = {}
+        blobs = []
         for p in paths:
             try:
-                sizes[p] = sec.check_image_file(p)
+                data, _w, _h = self._import_image_file(p)     # Format/Grösse geprüft und dekodiert im Dienst
+                blobs.append(data)
             except sec.SecurityError as ex:
-                QMessageBox.warning(self, APP_NAME, "«%s» wird nicht eingefügt:\n%s" % (os.path.basename(p), ex))
-        paths = [p for p in paths if p in sizes]
-        if not paths:
+                QMessageBox.warning(self, APP_NAME, "«%s» wird nicht eingefügt:\n%s"
+                                    % (plain(os.path.basename(p)), plain(ex)))
+        if not blobs:
             return
-        at = self.selected_pages()[-1] + 1
-
-        def op():
-            pos = at
-            for p in paths:
-                iw, ih = sizes[p]
-                w, h = (842, 595) if iw > ih else (595, 842)
-                page = self.doc.new_page(pno=pos, width=w, height=h)
-                page.insert_image(page.rect + (20, 20, -20, -20), filename=p, keep_proportion=True)
-                pos += 1
-            return list(range(at, pos))
-        self._doc_op(op, "%d Bild(er) als Seiten eingefügt." % len(paths))
-
-    def _apply_order(self, order, select):
-        self.doc.select(order)
-        return select
+        if sum(map(len, blobs)) > sec.MAX_FILE_BYTES:
+            QMessageBox.warning(self, APP_NAME, "Die Bilder sind zusammen zu gross.")
+            return
+        self.mutate("insert_images", payload=b"".join(blobs), msg="%d Bild(er) als Seiten eingefügt." % len(blobs),
+                    at=self.selected_pages()[-1] + 1, sizes=[len(b) for b in blobs])
 
     def _thumbs_reordered(self):
         order = [self.thumbs.item(i).data(Qt.UserRole) for i in range(self.thumbs.count())]
@@ -2901,7 +2946,7 @@ class MainWindow(QMainWindow):
             self._build_thumbs()
             return
         moved = [i for i in range(self.thumbs.count()) if self.thumbs.item(i).isSelected()]
-        self._doc_op(lambda: self._apply_order(order, moved or [0]), "Seitenreihenfolge geändert.")
+        self.mutate("select_pages", msg="Seitenreihenfolge geändert.", order=order, select=moved or [0])
 
     def move_pages(self, delta):
         rows = self.selected_pages()
@@ -2911,26 +2956,15 @@ class MainWindow(QMainWindow):
         order = list(range(n))
         for r in (rows if delta < 0 else reversed(rows)):
             order[r], order[r + delta] = order[r + delta], order[r]
-        self._doc_op(lambda: self._apply_order(order, [r + delta for r in rows]))
+        self.mutate("select_pages", order=order, select=[r + delta for r in rows])
 
     def rotate_pages(self, angle):
         rows = self.selected_pages()
-
-        def op():
-            for r in rows:
-                page = self.doc[r]
-                page.set_rotation((page.rotation + angle) % 360)
-            return rows
-        self._doc_op(op, "%d Seite(n) gedreht." % len(rows))
+        self.mutate("rotate_pages", msg="%d Seite(n) gedreht." % len(rows), pages=rows, angle=angle)
 
     def duplicate_pages(self):
         rows = self.selected_pages()
-
-        def op():
-            for r in reversed(rows):
-                self.doc.fullcopy_page(r, r + 1)
-            return [r + i + 1 for i, r in enumerate(rows)]
-        self._doc_op(op, "%d Seite(n) dupliziert." % len(rows))
+        self.mutate("duplicate_pages", msg="%d Seite(n) dupliziert." % len(rows), pages=rows)
 
     def delete_pages(self):
         rows = self.selected_pages()
@@ -2942,7 +2976,7 @@ class MainWindow(QMainWindow):
         if QMessageBox.question(self, APP_NAME, "%s löschen?" % txt) != QMessageBox.Yes:
             return
         keep = [i for i in range(n) if i not in set(rows)]
-        self._doc_op(lambda: self._apply_order(keep, [min(rows[0], len(keep) - 1)]), "%s gelöscht." % txt)
+        self.mutate("select_pages", msg="%s gelöscht." % txt, order=keep, select=[min(rows[0], len(keep) - 1)])
 
     def extract_pages(self):
         if not self.doc:
@@ -2956,24 +2990,12 @@ class MainWindow(QMainWindow):
             folder, "%s_Seiten_%s.pdf" % (base, "-".join(str(r + 1) for r in rows[:6]))))
         if not path:
             return
-        try:
-            out = fz.open()
-            for r in rows:
-                out.insert_pdf(self.doc, from_page=r, to_page=r)
-            self._accepted_residue, self._accepted_unchecked = set(), set()   # Export: keine Reste akzeptiert
-            sec.atomic_save(out, path, garbage=4 if self.redacted else 3, deflate=True, clean=self.redacted,
-                            verify=self._redaction_verifier_for_pages(rows) if self.secret_redacted else None)
-        except Exception as ex:
-            QMessageBox.critical(self, APP_NAME, "Fehler beim Speichern – die Datei wurde nicht geschrieben.\n%s"
-                                 % (ex if isinstance(ex, sec.SecurityError) else type(ex).__name__))
+        pos = {p: i for i, p in enumerate(rows)}
+        regions = [(pos[pno], r) for pno, r in self._regions_now() if pno in pos]    # Flächen neu nummeriert
+        self._accepted_residue, self._accepted_unchecked = set(), set()               # Export: keine Ausnahmen
+        if not self._write_reported(path, pages=rows, regions=regions, accepted=set()):
             return
         self.statusBar().showMessage("%d Seite(n) gespeichert: %s" % (len(rows), path), 5000)
-
-    def _redaction_verifier_for_pages(self, rows):
-        """Prüfung für «Seiten als neue PDF»: Flächen-Seiten auf die neue Nummerierung umrechnen."""
-        pos = {p: i for i, p in enumerate(rows)}
-        regions = [(pos[pno], r) for pno, r in self._regions_now() if pno in pos]     # jede Fläche
-        return self._redaction_verifier(regions)
 
     def _thumb_context_menu(self, pos):
         if not self.doc:
@@ -2999,11 +3021,15 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # Lesezeichen
     # ======================================================================
+    def _toc(self):
+        r = self.call("toc", quiet=True)
+        return [list(e) for e in r[0]["toc"]] if r else []
+
     def refresh_bookmarks(self):
         self.bookmarks.clear()
         if not self.doc:
             return
-        toc = self.doc.get_toc(simple=True)
+        toc = self._toc()
         stack = [(0, self.bookmarks.invisibleRootItem())]
         for i, (lvl, title, page) in enumerate(toc):
             while stack and stack[-1][0] >= lvl:
@@ -3011,41 +3037,35 @@ class MainWindow(QMainWindow):
             parent = stack[-1][1] if stack else self.bookmarks.invisibleRootItem()
             it = QTreeWidgetItem(parent, ["%s" % title])
             it.setData(0, Qt.UserRole, i)
-            it.setToolTip(0, "%s – Seite %d" % (title, page))
+            it.setToolTip(0, html.escape("%s – Seite %d" % (title, page)))
             stack.append((lvl, it))
         self.bookmarks.expandAll()
 
     def _bookmark_clicked(self, item):
-        toc = self.doc.get_toc(simple=True)
+        toc = self._toc()
         i = item.data(0, Qt.UserRole)
         if i is not None and i < len(toc) and toc[i][2] > 0:
             self.view.goto_page(toc[i][2] - 1)
 
     def _toc_op(self, toc, msg):
-        self._snapshot()
-        try:
-            self.doc.set_toc(toc)
-        except Exception as ex:
-            self.doc = sec.reopen(self.undo_stack.pop())
-            self._structure_changed()
-            QMessageBox.critical(self, APP_NAME, "Lesezeichen konnten nicht gespeichert werden:\n%s" % ex)
+        if self.mutate("set_toc", title="Lesezeichen", toc=toc) is None:
             return
         self.refresh_bookmarks()
-        self._set_modified()
         self.statusBar().showMessage(msg, 4000)
 
     def add_bookmark(self):
         if not self.doc:
             return
         pno = self.view.current_page()
-        first = next((l.strip() for l in self.doc[pno].get_text().splitlines() if l.strip()), "")
+        pi = self.page_info(pno)
+        first = pi.text_head if pi else ""
         title, ok = QInputDialog.getText(self, "Lesezeichen", "Titel für Seite %d:" % (pno + 1),
                                          text=first[:60] or "Seite %d" % (pno + 1))
         if not ok or not title.strip():
             return
-        toc = self.doc.get_toc(simple=True)
+        toc = self._toc()
         idx = next((i for i, e in enumerate(toc) if e[0] == 1 and e[2] > pno + 1), len(toc))
-        toc.insert(idx, [1, title.strip(), pno + 1])
+        toc.insert(idx, [1, title.strip()[:4000], pno + 1])
         self._toc_op(toc, "Lesezeichen hinzugefügt.")
         self.sidebar.setCurrentIndex(1)
 
@@ -3057,17 +3077,21 @@ class MainWindow(QMainWindow):
         i = self._current_bookmark()
         if i is None:
             return
-        toc = self.doc.get_toc(simple=True)
+        toc = self._toc()
+        if i >= len(toc):
+            return
         title, ok = QInputDialog.getText(self, "Lesezeichen", "Neuer Titel:", text=toc[i][1])
         if ok and title.strip():
-            toc[i][1] = title.strip()
+            toc[i][1] = title.strip()[:4000]
             self._toc_op(toc, "Lesezeichen umbenannt.")
 
     def delete_bookmark(self):
         i = self._current_bookmark()
         if i is None:
             return
-        toc = self.doc.get_toc(simple=True)
+        toc = self._toc()
+        if i >= len(toc):
+            return
         lvl = toc[i][0]
         j = i + 1
         while j < len(toc) and toc[j][0] > lvl:
@@ -3085,30 +3109,18 @@ class MainWindow(QMainWindow):
         self.comments.clear()
         if not self.doc:
             return
-        count = 0
-        for pno in range(self.doc.page_count):
-            page = self.doc[pno]
-            for a in page.annots():
-                if a.type[0] in (fz.PDF_ANNOT_POPUP, fz.PDF_ANNOT_REDACT):
-                    continue
-                kind = ANNOT_NAMES.get(a.type[0], a.type[1])
-                content = (a.info.get("content") or "").strip()
-                if a.type[0] in (fz.PDF_ANNOT_HIGHLIGHT, fz.PDF_ANNOT_UNDERLINE, fz.PDF_ANNOT_STRIKE_OUT,
-                                 fz.PDF_ANNOT_SQUIGGLY):
-                    content = page.get_textbox(a.rect).strip().replace("\n", " ")
-                if content == "Image Stamp":
-                    content = ""
-                who = a.info.get("title") or ""
-                text = "S. %d · %s%s" % (pno + 1, kind, (" · " + who) if who else "")
-                if content:
-                    text += "\n" + (content[:160] + ("…" if len(content) > 160 else ""))
-                it = QListWidgetItem(text)
-                it.setData(Qt.UserRole, (pno, a.xref, tuple(a.rect)))
-                self.comments.addItem(it)
-                count += 1
-                if count >= 3000:
-                    return
-        if not count:
+        r = self.call("comments", quiet=True)
+        items = r[0]["items"] if r else []
+        for c in items:
+            kind = ANNOT_NAMES.get(c["type"], c["type_name"])
+            text = "S. %d · %s%s" % (c["pno"] + 1, kind, (" · " + c["who"]) if c["who"] else "")
+            content = c["content"]
+            if content:
+                text += "\n" + (content[:160] + ("…" if len(content) > 160 else ""))
+            it = QListWidgetItem(text)
+            it.setData(Qt.UserRole, (c["pno"], c["xref"], tuple(c["rect"])))
+            self.comments.addItem(it)
+        if not items:
             it = QListWidgetItem("Keine Kommentare oder Markierungen.")
             it.setFlags(Qt.NoItemFlags)
             self.comments.addItem(it)
@@ -3116,7 +3128,7 @@ class MainWindow(QMainWindow):
     def _comment_clicked(self, item):
         d = item.data(Qt.UserRole)
         if d:
-            self.view.goto_page(d[0], fz.Rect(d[2]))
+            self.view.goto_page(d[0], geom.Rect(d[2]))
 
     def _comment_double_clicked(self, item):
         d = item.data(Qt.UserRole)
@@ -3124,22 +3136,30 @@ class MainWindow(QMainWindow):
             self.edit_note(d[0], d[1])
 
     # ======================================================================
-    # Textanalyse
+    # Textanalyse (Daten vom PDF-Dienst, zwischengespeichert je Seite)
     # ======================================================================
+    def page_info(self, pno):
+        if not self.doc or not (0 <= pno < self.doc.page_count):
+            return None
+        if pno not in self.page_info_cache:
+            r = self.call("page_info", quiet=True, pno=pno)
+            if r is None:
+                return None
+            pi = PageInfo(r[0])
+            self.page_info_cache[pno] = pi
+            self.marks_cache[pno] = list(pi.marks)
+        return self.page_info_cache[pno]
+
     def words(self, pno):
-        if pno not in self.words_cache:
-            w = self.doc[pno].get_text("words")
-            w.sort(key=lambda x: (x[5], x[6], x[7]))
-            self.words_cache[pno] = w
-        return self.words_cache[pno]
+        pi = self.page_info(pno)
+        return pi.words if pi else []
 
     def chars(self, pno):
         """Alle Zeichen der Seite in Lesereihenfolge (für «Text schwärzen» auf Buchstabenebene)."""
         if pno not in self.chars_cache:
-            try:
-                self.chars_cache[pno] = sec.page_chars(self.doc[pno])
-            except Exception:
-                self.chars_cache[pno] = []
+            r = self.call("chars", quiet=True, pno=pno)
+            self.chars_cache[pno] = [(tuple(k), c, geom.Rect(rr), geom.Point(o)) for k, c, rr, o in r[0]["chars"]] \
+                if r else []
         return self.chars_cache[pno]
 
     def select_chars(self, pno, start, end):
@@ -3182,27 +3202,16 @@ class MainWindow(QMainWindow):
                 continue
             k = c[0][:2]
             if k not in lines:
-                lines[k] = fz.Rect(c[2])
+                lines[k] = geom.Rect(c[2])
                 order.append(k)
             else:
-                lines[k] |= c[2]
+                lines[k] = lines[k] | c[2]
         return [lines[k] for k in order]
 
     def blocks(self, pno):
-        """Textblöcke (Absätze) der Seite – ohne den Inhalt eigener Textfelder."""
-        if pno not in self.spans_cache:
-            try:
-                d = self.doc[pno].get_text("dict", flags=fz.TEXTFLAGS_DICT & ~fz.TEXT_PRESERVE_IMAGES)
-                blocks = group_blocks(d)
-            except Exception:
-                blocks = []
-            boxes = [b.rect for b in self.boxes(pno) if b.data["kind"] != "image"]
-            if boxes:   # Text in eigenen Textfeldern wird über das Feld bearbeitet
-                blocks = [b for b in blocks if not any(r.contains(fz.Point((b["rect"].x0 + b["rect"].x1) / 2,
-                                                                         (b["rect"].y0 + b["rect"].y1) / 2))
-                                                       for r in boxes)]
-            self.spans_cache[pno] = blocks
-        return self.spans_cache[pno]
+        """Textblöcke (Absätze) der Seite – ohne den Inhalt eigener Textfelder (erkannt im Dienst)."""
+        pi = self.page_info(pno)
+        return pi.blocks if pi else []
 
     def block_at(self, pno, pt):
         best = None
@@ -3212,32 +3221,19 @@ class MainWindow(QMainWindow):
                 best = b
         return best
 
-    def boxes(self, pno):
-        if pno not in self.boxes_cache:
-            try:
-                self.boxes_cache[pno] = bx.list_boxes(self.doc, pno)
-            except Exception:
-                self.boxes_cache[pno] = []
-        return self.boxes_cache[pno]
-
     def objects(self, pno):
         """Auswählbare Objekte der Seite: Textfelder/Formeln und Bilder/Stempel/Unterschriften."""
-        if pno not in self.objs_cache:
-            out = [Obj("box", b.name, b.rect, b) for b in self.boxes(pno)]
-            try:
-                for a in self.doc[pno].annots(types=[fz.PDF_ANNOT_STAMP]):
-                    out.append(Obj("img", a.xref, a.rect))
-            except Exception:
-                pass
-            self.objs_cache[pno] = out
-        return self.objs_cache[pno]
+        pi = self.page_info(pno)
+        return pi.objects if pi else []
+
+    def boxes(self, pno):
+        return [o.box for o in self.objects(pno) if o.kind == "box"]
 
     def on_obj_selection(self):
         pass
 
     def _select_after(self, pno, kind, key):
         """Nach einer Änderung das (neue) Objekt wieder auswählen."""
-        self.objs_cache.pop(pno, None)
         obj = next((o for o in self.objects(pno) if o.kind == kind and o.key == key), None)
         self.view.select_obj(pno, obj) if obj is not None else self.view.select_obj(None)
 
@@ -3263,32 +3259,20 @@ class MainWindow(QMainWindow):
 
     def restack_object(self, pno, obj, where):
         """Bild/Textfeld vor oder hinter andere Objekte bzw. hinter den Seitentext legen."""
-        out = []
         texts = {"front": "ganz nach vorne gelegt", "forward": "eine Ebene nach vorne gelegt",
                  "backward": "eine Ebene nach hinten gelegt", "back": "hinter den Text gelegt"}
-
-        def apply(page):
-            name = obj.key
-            if obj.kind == "img":        # Bild-Anmerkung (ältere Version) -> Bild im Seiteninhalt
-                name = bx.annot_to_image(self.doc, pno, obj.key)
-                if not name:
-                    raise RuntimeError("Dieses Bild kann nicht umgeordnet werden (Stempel liegen immer oben).")
-            bx.restack(self.doc, pno, name, where)
-            out.append(name)
-        if self._modify(pno, apply):
-            self._select_after(pno, "box", out[0])
+        res = self.mutate("restack", pno=pno, kind=obj.kind, key=obj.key, where=where)
+        if res is not None:
+            self._select_after(pno, "box", res["name"])
             self.statusBar().showMessage("%s %s." % (obj.label, texts[where]), 4000)
 
     def delete_object(self, pno, obj):
-        def apply(page):
-            if obj.kind == "box":
-                bx.remove(self.doc, pno, obj.key)
-            else:
-                a = next((x for x in page.annots() if x.xref == obj.key), None)
-                if a is not None:
-                    page.delete_annot(a)
         self.view.select_obj(None)
-        if self._modify(pno, apply):
+        if obj.kind == "box":
+            res = self.mutate("erase", pno=pno, kind="box", key=obj.key)
+        else:
+            res = self.mutate("erase", pno=pno, kind="annot", key=obj.key)
+        if res is not None:
             self.statusBar().showMessage("%s gelöscht (Strg+Z = rückgängig)." % obj.label, 4000)
 
     def edit_object(self, pno, obj):
@@ -3301,43 +3285,21 @@ class MainWindow(QMainWindow):
     def move_object(self, pno, obj, dx, dy):
         if obj.kind == "box":
             return self.move_box(pno, obj.box, dx, dy)
-        key = obj.key
-
-        def apply(page):
-            a = next((x for x in page.annots() if x.xref == key), None)
-            if a is None:
-                raise RuntimeError("Das Bild wurde nicht gefunden.")
-            m = page.derotation_matrix
-            d = fz.Point(dx, dy) * fz.Matrix(m.a, m.b, m.c, m.d, 0, 0)
-            a.set_rect(fz.Rect(a.rect) + (d.x, d.y, d.x, d.y))
-        if self._modify(pno, apply):
-            self._select_after(pno, "img", key)
+        if self.mutate("annot_move", pno=pno, xref=obj.key, dx=dx, dy=dy) is not None:
+            self._select_after(pno, "img", obj.key)
             self.statusBar().showMessage("Bild verschoben.", 2500)
 
     def resize_object(self, pno, obj, vrect, handle):
         if obj.kind == "box" and obj.box.data["kind"] == "image":
-            out = []
-
-            def apply_img(page):
-                n = bx.resize_image(self.doc, pno, obj.key, vrect)
-                if not n:
-                    raise RuntimeError("Das Bild wurde nicht gefunden.")
-                out.append(n)
-            if self._modify(pno, apply_img):
-                self._select_after(pno, "box", out[0])
+            res = self.mutate("image_resize", pno=pno, name=obj.key, vrect=list(vrect))
+            if res is not None:
+                self._select_after(pno, "box", res["name"])
                 self.statusBar().showMessage("Bildgrösse: %.0f × %.0f pt" % (vrect.width, vrect.height), 4000)
             return
         if obj.kind == "box":
             return self.resize_box(pno, obj.box, vrect, handle)
-        key = obj.key
-
-        def apply(page):
-            a = next((x for x in page.annots() if x.xref == key), None)
-            if a is None:
-                raise RuntimeError("Das Bild wurde nicht gefunden.")
-            a.set_rect(te.view_rect_to_page(page, vrect))
-        if self._modify(pno, apply):
-            self._select_after(pno, "img", key)
+        if self.mutate("annot_set_rect", pno=pno, xref=obj.key, vrect=list(vrect)) is not None:
+            self._select_after(pno, "img", obj.key)
             self.statusBar().showMessage("Bildgrösse: %.0f × %.0f pt" % (vrect.width, vrect.height), 4000)
 
     def scale_object(self, pno, obj, direction):
@@ -3347,12 +3309,11 @@ class MainWindow(QMainWindow):
             step = 1.0 if d["size"] < 24 else 2.0
             new = max(2.0, min(400.0, d["size"] + direction * step))
             return self.set_box_font_size(pno, obj.box, new)
-        page = self.doc[pno]
-        r = te.page_rect_to_view(page, obj.rect)
+        r = self.doc[pno].page_rect_to_view(obj.rect)
         f = 1.1 if direction > 0 else 1 / 1.1
-        c = fz.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
+        c = geom.Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
         w, h = r.width * f, r.height * f
-        self.resize_object(pno, obj, fz.Rect(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2), "br")
+        self.resize_object(pno, obj, geom.Rect(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2), "br")
 
     def set_box_font_size(self, pno, box, new_size):
         """Schriftgrösse eines Textfelds ändern – das Feld wird automatisch grösser bzw. kleiner."""
@@ -3361,15 +3322,10 @@ class MainWindow(QMainWindow):
         if abs(new_size - old) < 0.01:
             return
         d = scaled_box_data(d, new_size)
-        name = box.name
-        out = []
-
-        def apply(page):
-            tl = te.page_rect_to_view(page, box.rect).tl
-            bx.remove(self.doc, pno, name)
-            out.append(self._create_box(pno, tl, d))
-        if self._modify(pno, apply):
-            self._select_after(pno, "box", out[0])
+        self._ensure_font(d.get("font"))
+        res = self.mutate("box_replace", pno=pno, name=box.name, tl=None, data=box_data_for_service(d))
+        if res is not None and res["name"]:
+            self._select_after(pno, "box", res["name"])
             self.statusBar().showMessage("Schriftgrösse %.1f pt – Feld angepasst." % new_size, 3000)
 
     def box_at(self, pno, pt):
@@ -3389,7 +3345,7 @@ class MainWindow(QMainWindow):
         def nearest(p):
             best, bd = 0, None
             for i, w in enumerate(words):
-                r = fz.Rect(w[:4])
+                r = geom.Rect(w[:4])
                 if r.contains(p):
                     return i
                 dx = max(r.x0 - p.x, 0, p.x - r.x1)
@@ -3402,7 +3358,7 @@ class MainWindow(QMainWindow):
         a, b = nearest(start), nearest(end)
         if a > b:
             a, b = b, a
-        if a == b and fz.Rect(start, end).normalize().get_area() < 1 and not fz.Rect(words[a][:4]).contains(start):
+        if a == b and geom.Rect(start, end).normalize().get_area() < 1 and not geom.Rect(words[a][:4]).contains(start):
             return []
         return words[a:b + 1]
 
@@ -3410,7 +3366,7 @@ class MainWindow(QMainWindow):
         lines = {}
         for w in self.select_words(pno, start, end):
             key = (w[5], w[6])
-            r = fz.Rect(w[:4])
+            r = geom.Rect(w[:4])
             lines[key] = lines[key] | r if key in lines else r
         return list(lines.values())
 
@@ -3441,143 +3397,117 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Text kopiert (%d Zeichen)." % len(self.selected_text), 3000)
 
     def erasable_at(self, pno, pt):
-        """Anmerkung oder Formularfeld am Punkt -> ('annot'|'widget', rect, xref) oder None."""
-        page = self.doc[pno]
+        """Anmerkung oder Formularfeld am Punkt -> ('annot'|'widget'|'box', rect, schlüssel) oder None."""
+        pi = self.page_info(pno)
+        if pi is None:
+            return None
         hit = None
-        for a in page.annots():
-            if a.rect.contains(pt):
-                hit = ("annot", fz.Rect(a.rect), a.xref)
+        for a in pi.annots:
+            if a["rect"].contains(pt):
+                hit = ("annot", geom.Rect(a["rect"]), a["xref"])
         if hit is None:
-            for w in page.widgets():
-                if w.rect.contains(pt):
-                    hit = ("widget", fz.Rect(w.rect), w.xref)
+            for w in pi.widgets:
+                if w["rect"].contains(pt):
+                    hit = ("widget", geom.Rect(w["rect"]), w["xref"])
         if hit is None:
             b = self.box_at(pno, pt)
             if b is not None:
-                hit = ("box", fz.Rect(b.rect), b.name)
+                hit = ("box", geom.Rect(b.rect), b.name)
         return hit
 
     def annot_at(self, pno, pt, types=None):
-        page = self.doc[pno]
+        pi = self.page_info(pno)
         hit = None
-        for a in page.annots():
-            if a.rect.contains(pt) and (types is None or a.type[0] in types):
-                hit = (a.xref, fz.Rect(a.rect))
+        for a in (pi.annots if pi else []):
+            if a["rect"].contains(pt) and (types is None or a["type"] in types):
+                hit = (a["xref"], geom.Rect(a["rect"]))
         return hit
 
     def tooltip_at(self, pno, pt):
-        page = self.doc[pno]
+        pi = self.page_info(pno)
+        if pi is None:
+            return None
         if any(r.contains(pt) for r in self.marks(pno)):
             return ("<b>⬛ Zur Schwärzung markiert – noch NICHT geschwärzt</b><br>Der Inhalt ist noch vorhanden. "
                     "Endgültig: Bearbeiten → Markierte Bereiche endgültig schwärzen (Strg+Shift+Q).<br>"
                     "Markierung entfernen: Radierer oder Rechtsklick.")
-        for a in page.annots(types=[fz.PDF_ANNOT_TEXT, fz.PDF_ANNOT_FREE_TEXT]):
-            if a.rect.contains(pt):
-                c = a.info.get("content") or ""
-                who = a.info.get("title") or ""
+        for a in pi.annots:
+            if a["type"] in (A_TEXT, A_FREE_TEXT) and a["rect"].contains(pt):
+                # Inhalte aus der PDF werden escaped – der Tooltip ist Rich Text
+                c, who = html.escape(a["content"]), html.escape(a["title"])
                 return ("<b>%s</b><br>" % who if who else "") + c.replace("\n", "<br>")
-        for w in page.widgets():
-            if w.rect.contains(pt):
-                return "Formularfeld «%s» – klicken zum Ausfüllen" % w.field_name
+        for w in pi.widgets:
+            if w["rect"].contains(pt):
+                return "Formularfeld «%s» – klicken zum Ausfüllen" % html.escape(w["name"])
         return None
 
     # ======================================================================
     # Klick im Lesemodus: Formulare ausfüllen, Notizen öffnen
     # ======================================================================
     def click_in_view(self, pno, pt):
-        page = self.doc[pno]
-        for w in page.widgets():
-            if w.rect.contains(pt):
-                self.fill_widget(pno, w.xref)
+        pi = self.page_info(pno)
+        if pi is None:
+            return False
+        for w in pi.widgets:
+            if w["rect"].contains(pt):
+                self.fill_widget(pno, w["xref"])
                 return True
-        hit = self.annot_at(pno, pt, [fz.PDF_ANNOT_TEXT, fz.PDF_ANNOT_FREE_TEXT])
+        hit = self.annot_at(pno, pt, [A_TEXT, A_FREE_TEXT])
         if hit:
             self.edit_note(pno, hit[0])
             return True
         return False
 
     def fill_widget(self, pno, xref):
-        page = self.doc[pno]
-        w = next((x for x in page.widgets() if x.xref == xref), None)
+        pi = self.page_info(pno)
+        w = next((x for x in (pi.widgets if pi else []) if x["xref"] == xref), None)
         if w is None:
             return
-        t = w.field_type
-        name = w.field_label or w.field_name
-        if t == fz.PDF_WIDGET_TYPE_CHECKBOX:
-            new = not (w.field_value not in (False, "Off", "", None))
-            val = w.on_state() if new else "Off"
-        elif t == fz.PDF_WIDGET_TYPE_RADIOBUTTON:
-            val = w.on_state()
-        elif t in (fz.PDF_WIDGET_TYPE_COMBOBOX, fz.PDF_WIDGET_TYPE_LISTBOX):
-            items = [c if isinstance(c, str) else c[0] for c in (w.choice_values or [])]
+        t = w["type"]
+        name = plain(w["label"] or w["name"])
+        if t in (W_CHECKBOX, W_RADIOBUTTON):
+            self.mutate("fill_widget", pno=pno, xref=xref, action="toggle", value="")
+            return
+        if t in (W_COMBOBOX, W_LISTBOX):
+            items = list(w["choices"])
             if not items:
                 return
-            cur = items.index(w.field_value) if w.field_value in items else 0
+            cur = items.index(w["value"]) if w["value"] in items else 0
             val, ok = QInputDialog.getItem(self, "Formular", name, items, cur, False)
             if not ok:
                 return
-        elif t == fz.PDF_WIDGET_TYPE_TEXT:
-            if w.field_flags & fz.PDF_TX_FIELD_IS_MULTILINE:
-                val, ok = QInputDialog.getMultiLineText(self, "Formular", name, w.field_value or "")
+        elif t == W_TEXT:
+            if w["multiline"]:
+                val, ok = QInputDialog.getMultiLineText(self, "Formular", name, w["value"] or "")
             else:
-                val, ok = QInputDialog.getText(self, "Formular", name, text=w.field_value or "")
+                val, ok = QInputDialog.getText(self, "Formular", name, text=w["value"] or "")
             if not ok:
                 return
         else:
             self.statusBar().showMessage("Dieser Feldtyp kann hier nicht ausgefüllt werden.", 3000)
             return
-
-        def apply(page):
-            for x in page.widgets():
-                if x.xref == xref:
-                    x.field_value = val
-                    x.update()
-                    break
-        self._modify(pno, apply)
+        self.mutate("fill_widget", pno=pno, xref=xref, action="set", value=val[:1_000_000])
 
     def edit_note(self, pno, xref):
-        page = self.doc[pno]
-        a = next((x for x in page.annots() if x.xref == xref), None)
+        pi = self.page_info(pno)
+        a = next((x for x in (pi.annots if pi else []) if x["xref"] == xref), None)
         if a is None:
             return
-        if a.type[0] not in (fz.PDF_ANNOT_TEXT, fz.PDF_ANNOT_FREE_TEXT, fz.PDF_ANNOT_SQUARE,
-                             fz.PDF_ANNOT_CIRCLE, fz.PDF_ANNOT_HIGHLIGHT, fz.PDF_ANNOT_UNDERLINE,
-                             fz.PDF_ANNOT_STRIKE_OUT, fz.PDF_ANNOT_INK, fz.PDF_ANNOT_LINE):
+        if a["type"] not in (A_TEXT, A_FREE_TEXT, A_SQUARE, A_CIRCLE, A_HIGHLIGHT, A_UNDERLINE, A_STRIKE_OUT,
+                             A_INK, A_LINE):
             return
-        dlg = NoteDialog(self, a.info.get("content") or "", allow_delete=True,
-                         title="%s – Kommentar" % ANNOT_NAMES.get(a.type[0], "Anmerkung"))
+        dlg = NoteDialog(self, a["content"] or "", allow_delete=True,
+                         title="%s – Kommentar" % ANNOT_NAMES.get(a["type"], "Anmerkung"))
         if dlg.exec() != NoteDialog.Accepted:
             return
-        text, deleted = dlg.text(), dlg.deleted
-
-        def apply(page):
-            for x in page.annots():
-                if x.xref == xref:
-                    if deleted:
-                        page.delete_annot(x)
-                    else:
-                        x.set_info(content=text)
-                        x.update()
-                    break
-        self._modify(pno, apply)
+        self.mutate("edit_annot", pno=pno, xref=xref, delete=bool(dlg.deleted), content=dlg.text()[:100_000])
 
     # ======================================================================
-    # Bearbeitungen
+    # Bearbeitungen (ausgeführt im PDF-Dienst)
     # ======================================================================
-    def _style_annot(self, a, stroke=None, width=None, fill=None, content=None):
-        if stroke is not None or fill is not None:
-            a.set_colors(stroke=stroke, fill=fill)
-        if width is not None:
-            a.set_border(width=width)
-        # Datenschutz: kein Windows-Benutzername in Anmerkungen
-        if content is not None:
-            a.set_info(content=content)
-        a.set_flags(fz.PDF_ANNOT_IS_PRINT)
-        a.update()
-
     def _text_dialog(self, title, mode, **kw):
         kw.setdefault("font_spec", self.last_font)
-        dlg = TextDialog(self, title, mode=mode, **kw)
+        dlg = TextDialog(self, title, mode=mode, missing_fn=self._missing_chars, **kw)
         if dlg.exec() != TextDialog.Accepted:
             return None
         v = dlg.values()
@@ -3594,10 +3524,10 @@ class MainWindow(QMainWindow):
                 "border_width": v.get("border_width", 1), "fill": list(v["fill"]) if v.get("fill") else None,
                 "w": w or 100, "h": h or 1}
 
-    def _create_box(self, pno, top_left_view, data):
-        name = bx.create(self.doc, pno, top_left_view, data)
-        self.needs_subset = True
-        return name
+    def _create_box(self, pno, top_left_view, data, msg=None):
+        self._ensure_font(data.get("font"))
+        return self.mutate("box_create", msg=msg, pno=pno, tl=list(geom.Point(top_left_view)),
+                           data=box_data_for_service(data))
 
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
@@ -3605,35 +3535,22 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("An dieser Stelle wurde kein bearbeitbarer Text gefunden. "
                                          "(Gescannte PDFs enthalten Bilder statt Text.)", 5000)
             return
-        info = extract_block(blk)
+        info = blk["info"]
         v = self._text_dialog("Textblock bearbeiten", "edit", segs=info["segs"], size=info["size"],
                               font_spec={"family": guess_family(info["font"])},
-                              color=pdf_to_hex(fz.sRGB_to_pdf(info["color"])), allow_delete=True)
+                              color=pdf_to_hex(info["color"]), allow_delete=True)
         if v is None:
             return
-        rect = fz.Rect(blk["rect"])
-        span_rects = [fz.Rect(s["bbox"]) for s in blk["spans"]]
-
-        def apply(page):
-            vrect = te.page_rect_to_view(page, rect)
-            marks = sec.suspend_marks(page)          # Schwärzungs-Markierungen hier NICHT anwenden
-            for r in span_rects:
-                h = r.height
-                page.add_redact_annot(fz.Rect(r.x0 + 0.2, r.y0 + h * 0.2, r.x1 - 0.2, r.y1 - h * 0.2), fill=False)
-            page.apply_redactions(images=fz.PDF_REDACT_IMAGE_NONE, graphics=fz.PDF_REDACT_LINE_ART_NONE)
-            # Bruchstriche / Wurzelstriche des Blocks entfernen (nur Linien, die ganz im Block liegen)
-            page.add_redact_annot(rect + (-0.5, -0.5, 0.5, 0.5), fill=False)
-            page.apply_redactions(images=fz.PDF_REDACT_IMAGE_NONE,
-                                  graphics=fz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
-                                  text=fz.PDF_REDACT_TEXT_NONE)
-            sec.restore_marks(self.doc[pno], marks)
-            self.redacted = True
-            if v["text"].strip():
-                data = self._box_data(v, wrap=True, w=vrect.width * 1.05 + 2 * bx.PAD + 2)
-                data["line_gap"] = info["line_gap"]
-                self._create_box(pno, vrect.tl - (bx.PAD, bx.PAD), data)
-
-        if self._modify(pno, apply):
+        data = None
+        if v["text"].strip():
+            data = self._box_data(v, wrap=True)
+            data["line_gap"] = info["line_gap"]
+            self._ensure_font(data.get("font"))
+            data = box_data_for_service(data)
+        res = self.mutate("edit_block", pno=pno, rect=list(blk["rect"]),
+                          span_rects=[list(r) for r in blk["span_rects"]], data=data)
+        if res is not None:
+            self.redacted = True                   # Originaltext entfernt -> gründlich neu schreiben
             self.statusBar().showMessage(
                 "Textblock gelöscht." if not v["text"].strip() else
                 "Textblock geändert – er ist jetzt ein Textfeld und lässt sich verschieben.", 5000)
@@ -3642,39 +3559,34 @@ class MainWindow(QMainWindow):
         v = self._text_dialog("Text hinzufügen", "add")
         if v is None or not v["text"].strip():
             return
-
-        def apply(page):
-            self._create_box(pno, fz.Point(pt) * page.rotation_matrix, self._box_data(v))
-        if self._modify(pno, apply):
-            self.statusBar().showMessage("Text hinzugefügt – zum Verschieben einfach ziehen.", 4000)
+        self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(v),
+                         msg="Text hinzugefügt – zum Verschieben einfach ziehen.")
 
     def add_textbox(self, pno, rect, click_pt):
         page = self.doc[pno]
         if rect is None or rect.width < 10 or rect.height < 8:
-            vp = fz.Point(click_pt) * page.rotation_matrix
-            vrect = fz.Rect(vp.x, vp.y, vp.x + 220, vp.y + 80) & page.rect
+            vp = geom.Point(click_pt) * page.rotation_matrix
+            vrect = geom.Rect(vp.x, vp.y, vp.x + 220, vp.y + 80) & page.rect
         else:
-            vrect = te.page_rect_to_view(page, rect)
+            vrect = page.page_rect_to_view(rect)
         v = self._text_dialog("Textfeld", "box", box=self.last_box)
         if v is None or not v["text"].strip():
             return
         self.last_box = dict(align=v["align"], border=v["border_hex"], border_width=v["border_width"],
                              fill=v["fill_hex"], autofit=v["autofit"])
         data = self._box_data(v, wrap=True, w=vrect.width, h=vrect.height)
-        _, h, size, _ = bx.box_size(bx.clean_data(dict(data, prect=[0, 0, 0, 0])))
-
-        def apply(page):
-            self._create_box(pno, vrect.tl, data)
-        if self._modify(pno, apply):
-            msg = "Textfeld eingefügt (Schriftgrösse %.1f pt)." % size
-            if h > vrect.height + 0.5:
+        res = self._create_box(pno, vrect.tl, data)
+        if res is not None:
+            msg = "Textfeld eingefügt (Schriftgrösse %.1f pt)." % res["size"]
+            if res["h"] > vrect.height + 0.5:
                 msg = "Hinweis: Der Text ist länger als das Feld – das Feld wurde nach unten vergrössert."
             self.statusBar().showMessage(msg, 6000)
 
     def add_formula_at(self, pno, pt):
         if not self.doc:
             return
-        dlg = FormulaDialog(self, tex=self.last_formula, size=self.last_formula_size, font_spec=self.last_font)
+        dlg = FormulaDialog(self, tex=self.last_formula, size=self.last_formula_size, font_spec=self.last_font,
+                            render_fn=self._render_formula)
         if dlg.exec() != FormulaDialog.Accepted:
             return
         v = dlg.values()
@@ -3683,18 +3595,15 @@ class MainWindow(QMainWindow):
         self.last_formula, self.last_formula_size = v["tex"], v["size"]
         data = {"v": 1, "kind": "formula", "tex": v["tex"], "font": v["font"], "size": v["size"],
                 "color": list(v["color"]), "w": 100, "h": 1}
-
-        def apply(page):
-            self._create_box(pno, fz.Point(pt) * page.rotation_matrix, data)
-        if self._modify(pno, apply):
-            self.statusBar().showMessage("Formel eingefügt – ziehen = verschieben, Doppelklick = bearbeiten.", 5000)
+        self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, data,
+                         msg="Formel eingefügt – ziehen = verschieben, Doppelklick = bearbeiten.")
 
     def edit_box(self, pno, box):
         """Vorhandenes Textfeld / Formel bearbeiten (Inhalt, Schrift, Farbe …)."""
         d = box.data
         if d["kind"] == "formula":
-            dlg = FormulaDialog(self, tex=d["tex"], size=d["size"], font_spec=d["font"],
-                                color=pdf_to_hex(d["color"]))
+            dlg = FormulaDialog(self, tex=d.get("tex", ""), size=d.get("size", 16), font_spec=d.get("font"),
+                                color=pdf_to_hex(d.get("color", (0, 0, 0))), render_fn=self._render_formula)
             if dlg.exec() != FormulaDialog.Accepted:
                 return
             v = dlg.values()
@@ -3702,37 +3611,34 @@ class MainWindow(QMainWindow):
             if v["tex"].strip():
                 new = dict(d, tex=v["tex"], font=v["font"], size=v["size"], color=list(v["color"]))
         else:
-            framed = bool(d["border"] or d["fill"])
-            mode = "box" if framed else ("edit" if d["wrap"] else "add")
-            boxcfg = dict(align=d["align"], border=pdf_to_hex(d["border"]) if d["border"] else None,
-                          border_width=d["border_width"], fill=pdf_to_hex(d["fill"]) if d["fill"] else None,
-                          autofit=d["autofit"])
-            v = self._text_dialog("Textfeld bearbeiten", mode, segs=d["segs"], size=d["size"],
-                                  font_spec=d["font"], color=pdf_to_hex(d["color"]), allow_delete=True,
-                                  box=boxcfg)
+            framed = bool(d.get("border") or d.get("fill"))
+            mode = "box" if framed else ("edit" if d.get("wrap") else "add")
+            boxcfg = dict(align=d.get("align", 0), border=pdf_to_hex(d["border"]) if d.get("border") else None,
+                          border_width=d.get("border_width", 1), fill=pdf_to_hex(d["fill"]) if d.get("fill") else None,
+                          autofit=d.get("autofit", False))
+            v = self._text_dialog("Textfeld bearbeiten", mode, segs=d.get("segs", []), size=d.get("size", 12),
+                                  font_spec=d.get("font"), color=pdf_to_hex(d.get("color", (0, 0, 0))),
+                                  allow_delete=True, box=boxcfg)
             if v is None:
                 return
             new = None
             if v["text"].strip():
-                v.setdefault("border", d["border"] if mode != "box" else None)
-                v.setdefault("fill", d["fill"] if mode != "box" else None)
-                v.setdefault("border_width", d["border_width"])
-                v.setdefault("autofit", d["autofit"])
+                v.setdefault("border", d.get("border") if mode != "box" else None)
+                v.setdefault("fill", d.get("fill") if mode != "box" else None)
+                v.setdefault("border_width", d.get("border_width", 1))
+                v.setdefault("autofit", d.get("autofit", False))
                 # Schrift grösser/kleiner -> Feld wächst/schrumpft im gleichen Verhältnis
-                base = scaled_box_data(d, v["size"]) if abs(v["size"] - d["size"]) > 0.01 else d
-                new = self._box_data(v, wrap=d["wrap"], w=base["w"], h=base["h"] if d["wrap"] else 1)
-                new["line_gap"] = d["line_gap"]
-        name = box.name
-        out = []
-
-        def apply(page):
-            tl = te.page_rect_to_view(page, box.rect).tl
-            bx.remove(self.doc, pno, name)
-            if new is not None:
-                out.append(self._create_box(pno, tl, new))
-        if self._modify(pno, apply):
-            if out:
-                self._select_after(pno, "box", out[0])
+                base = scaled_box_data(d, v["size"]) if abs(v["size"] - d.get("size", 12)) > 0.01 else d
+                new = self._box_data(v, wrap=d.get("wrap", False), w=base.get("w", 100),
+                                     h=base.get("h", 1) if d.get("wrap") else 1)
+                new["line_gap"] = d.get("line_gap", 1.25)
+        if new is not None:
+            self._ensure_font(new.get("font"))
+        res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,
+                          data=box_data_for_service(new) if new is not None else None)
+        if res is not None:
+            if res["name"]:
+                self._select_after(pno, "box", res["name"])
             self.statusBar().showMessage("Textfeld gelöscht." if new is None else "Textfeld geändert.", 4000)
 
     def resize_box(self, pno, box, vrect, handle):
@@ -3742,8 +3648,7 @@ class MainWindow(QMainWindow):
         an). Formel: wird proportional vergrössert/verkleinert.
         """
         d = dict(box.data)
-        page = self.doc[pno]
-        old = te.page_rect_to_view(page, box.rect)
+        old = self.doc[pno].page_rect_to_view(box.rect)
         if d["kind"] == "formula":
             ratios = []
             if any(c in handle for c in "lr"):
@@ -3755,21 +3660,18 @@ class MainWindow(QMainWindow):
             d["wrap"] = True
             d["w"] = vrect.width
             d["h"] = vrect.height
-        clean = bx.clean_data(d)
-        if clean is None:
+        sd = box_data_for_service(d)
+        self._ensure_font(d.get("font"))
+        r = self.call("box_info", data=sd)                # Grösse berechnet der Dienst (Schriftmetrik)
+        if r is None:
             return
-        w, h, size, _ = bx.box_size(clean)
+        w, h, size = r[0]["w"], r[0]["h"], r[0]["size"]
         # gegenüberliegende Kante bleibt stehen
         x = vrect.x1 - w if "l" in handle else vrect.x0
         y = vrect.y1 - h if "t" in handle else vrect.y0
-        name = box.name
-        out = []
-
-        def apply(page):
-            bx.remove(self.doc, pno, name)
-            out.append(self._create_box(pno, fz.Point(x, y), d))
-        if self._modify(pno, apply):
-            self._select_after(pno, "box", out[0])
+        res = self.mutate("box_replace", pno=pno, name=box.name, tl=[x, y], data=sd)
+        if res is not None and res["name"]:
+            self._select_after(pno, "box", res["name"])
             if d["kind"] == "formula":
                 msg = "Formel skaliert (Schriftgrösse %.1f pt)." % size
             elif h > vrect.height + 0.5:
@@ -3780,44 +3682,25 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg, 5000)
 
     def move_box(self, pno, box, dx, dy):
-        out = []
-
-        def apply(page):
-            new = bx.move(self.doc, pno, box.name, dx, dy)
-            if not new:
-                raise RuntimeError("Das Textfeld wurde nicht gefunden.")
-            out.append(new)
-        if self._modify(pno, apply):
-            self._select_after(pno, "box", out[0])
+        res = self.mutate("box_move", pno=pno, name=box.name, dx=dx, dy=dy)
+        if res is not None:
+            self._select_after(pno, "box", res["name"])
             self.statusBar().showMessage("Textfeld verschoben.", 2500)
 
     def add_mark(self, pno, start, end, tool):
         rects = self.select_lines(pno, start, end)
         if not rects:
             return
-        color = qcolor_to_pdf(self.mark_color)
-
-        def apply(page):
-            if tool == T_HIGHLIGHT:
-                a = page.add_highlight_annot(quads=rects)
-            elif tool == T_UNDERLINE:
-                a = page.add_underline_annot(quads=rects)
-            else:
-                a = page.add_strikeout_annot(quads=rects)
-            self._style_annot(a, stroke=color)
-        self._modify(pno, apply)
+        kind = {T_HIGHLIGHT: "highlight", T_UNDERLINE: "underline"}.get(tool, "strikeout")
+        self.mutate("add_markup", pno=pno, kind=kind, quads=[list(r) for r in rects],
+                    color=list(qcolor_to_pdf(self.mark_color)))
 
     def add_note_at(self, pno, pt):
         dlg = NoteDialog(self)
         if dlg.exec() != NoteDialog.Accepted or not dlg.text().strip():
             return
-        text = dlg.text()
-
-        def apply(page):
-            a = page.add_text_annot(pt, text, icon="Comment")
-            self._style_annot(a, stroke=(1.0, 0.8, 0.1), content=text)
-        if self._modify(pno, apply):
-            self.statusBar().showMessage("Notiz hinzugefügt – im Lesemodus anklicken zum Öffnen.", 4000)
+        self.mutate("add_note", msg="Notiz hinzugefügt – im Lesemodus anklicken zum Öffnen.", pno=pno,
+                    point=list(geom.Point(pt)), text=dlg.text()[:100_000])
 
     def add_ink(self, pno, pts, highlighter=False):
         simp = [pts[0]]
@@ -3827,28 +3710,12 @@ class MainWindow(QMainWindow):
         if len(simp) < 2:
             return
         color = qcolor_to_pdf(self.mark_color if highlighter else self.pen_color)
-
-        def apply(page):
-            a = page.add_ink_annot([[(p.x, p.y) for p in simp]])
-            if highlighter:      # Leuchtstift: breit, durchscheinend, Text bleibt darunter lesbar
-                a.set_opacity(0.4)
-                try:
-                    a.set_blendmode(fz.PDF_BM_Multiply)
-                except Exception:
-                    pass
-                a.set_info(subject="Leuchtstift")
-            self._style_annot(a, stroke=color, width=self.hl_width if highlighter else self.pen_width)
-        self._modify(pno, apply)
+        self.mutate("add_ink", pno=pno, points=[[p.x, p.y] for p in simp][:200_000], color=list(color),
+                    width=self.hl_width if highlighter else self.pen_width, highlighter=bool(highlighter))
 
     def add_line(self, pno, a_pt, b_pt, arrow=False):
-        color = qcolor_to_pdf(self.pen_color)
-
-        def apply(page):
-            a = page.add_line_annot(a_pt, b_pt)
-            if arrow:
-                a.set_line_ends(fz.PDF_ANNOT_LE_NONE, fz.PDF_ANNOT_LE_CLOSED_ARROW)
-            self._style_annot(a, stroke=color, width=self.pen_width, fill=color if arrow else None)
-        self._modify(pno, apply)
+        self.mutate("add_line", pno=pno, a=list(a_pt), b=list(b_pt), arrow=bool(arrow),
+                    color=list(qcolor_to_pdf(self.pen_color)), width=self.pen_width)
 
     def finish_rect(self, tool, pno, rect, click_pt):
         page = self.doc[pno]
@@ -3857,12 +3724,8 @@ class MainWindow(QMainWindow):
         if tool in (T_RECT, T_ELLIPSE):
             if rect is None or rect.is_empty:
                 return
-            color = qcolor_to_pdf(self.pen_color)
-
-            def apply(page):
-                a = page.add_rect_annot(rect) if tool == T_RECT else page.add_circle_annot(rect)
-                self._style_annot(a, stroke=color, width=self.pen_width)
-            return self._modify(pno, apply)
+            return self.mutate("add_shape", pno=pno, shape="rect" if tool == T_RECT else "circle",
+                               rect=list(rect), color=list(qcolor_to_pdf(self.pen_color)), width=self.pen_width)
         if tool == T_REDACT:
             return self.mark_redaction(pno, rect)
         if tool == T_FORM:
@@ -3873,68 +3736,63 @@ class MainWindow(QMainWindow):
                 return
             png, aspect = data
             if rect is None or rect.width < 8 or rect.height < 8:
-                vp = fz.Point(click_pt) * page.rotation_matrix
+                vp = geom.Point(click_pt) * page.rotation_matrix
                 w = {T_IMAGE: 200, T_SIGN: 170, T_STAMP: 150}[tool]
                 h = w / aspect
-                vr = fz.Rect(vp.x, vp.y, vp.x + w, vp.y + h)
+                vr = geom.Rect(vp.x, vp.y, vp.x + w, vp.y + h)
                 if tool == T_SIGN:     # Unterschrift: Klickpunkt = Mitte links
                     vr = vr - (0, h / 2, 0, h / 2)
-                rect = te.view_rect_to_page(page, vr) & unrotated_rect(page)
+                rect = page.view_rect_to_page(vr) & page.unrotated_rect()
             self.place_image(pno, rect, png, tool)
 
     def place_image(self, pno, rect, png, tool):
         """Bild/Unterschrift: als Objekt im Seiteninhalt (vor/hinter Text anordenbar). Stempel: als Anmerkung."""
-        out = []
-
-        def apply(page):
-            if tool in (T_IMAGE, T_SIGN):
-                vrect = te.page_rect_to_view(page, rect)
-                out.append(bx.create_image(self.doc, pno, vrect, png=png,
-                                           label="Unterschrift" if tool == T_SIGN else "Bild"))
+        page = self.doc[pno]
+        if tool in (T_IMAGE, T_SIGN):
+            res = self.mutate("image_create", payload=png, pno=pno, vrect=list(page.page_rect_to_view(rect)),
+                              label="Unterschrift" if tool == T_SIGN else "Bild")
+            if res is None:
                 return
+            self.set_tool(T_VIEW)
+            self._select_after(pno, "box", res["name"])
+        else:
             data = png
-            if page.rotation:
+            if page.rotation:              # Stempel-PNG selbst erzeugt (make_stamp_png) – keine fremden Daten
                 img = QImage.fromData(png)
                 data = png_bytes(img.transformed(QTransform().rotate(-page.rotation)))
-            a = page.add_stamp_annot(rect, stamp=data)
-            self._style_annot(a, content="Stempel")
-        if self._modify(pno, apply):
-            if tool in (T_IMAGE, T_SIGN):
-                self.set_tool(T_VIEW)
-                self._select_after(pno, "box", out[0])
-            self.statusBar().showMessage({T_IMAGE: "Bild eingefügt – ziehen = verschieben, Ecke = Grösse, "
-                                                   "Entf = löschen.",
-                                          T_SIGN: "Unterschrift eingefügt – ziehen = verschieben, Ecke = Grösse.",
-                                          T_STAMP: "Stempel gesetzt – weiter klicken für mehr."}[tool], 6000)
+            if self.mutate("stamp_add", payload=data, pno=pno, rect=list(rect)) is None:
+                return
+        self.statusBar().showMessage({T_IMAGE: "Bild eingefügt – ziehen = verschieben, Ecke = Grösse, "
+                                               "Entf = löschen.",
+                                      T_SIGN: "Unterschrift eingefügt – ziehen = verschieben, Ecke = Grösse.",
+                                      T_STAMP: "Stempel gesetzt – weiter klicken für mehr."}[tool], 6000)
 
     def paste_clipboard(self):
-        """Strg+V: Bild aus der Zwischenablage (Screenshot, kopiertes Bild oder kopierte Bilddatei) einfügen."""
+        """Strg+V: Bild aus der Zwischenablage (Screenshot, kopiertes Bild oder kopierte Bilddatei) einfügen.
+        Ab 2.0.1 dekodiert die Oberfläche KEIN Zwischenablage-Bild mehr: Sie liest nur die kodierten Rohbytes
+        (PNG bzw. Bitmap, clipimg.py) und übergibt sie dem PDF-Dienst, der das Format am Inhalt erkennt, die
+        Grenzen prüft und dekodiert. Kopierte Bilddateien werden ebenso im Dienst geprüft."""
         if not self.doc:
             return
         md = QGuiApplication.clipboard().mimeData()
-        img = None
+        png = None
+        w = h = 0
         try:
-            if md is not None and md.hasImage():
-                img = QImage(md.imageData())
+            raw = clipimg.raw_image(md)       # ab 2.0.1: nur kodierte Rohbytes, KEINE Dekodierung in der Oberfläche
+            if raw:
+                png, w, h = self._import_image_bytes(raw)
             elif md is not None and md.hasUrls():
                 for u in md.urls():
                     f = u.toLocalFile()
                     if f.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff")):
-                        img = sec.read_image_file(f)
+                        png, w, h = self._import_image_file(f)
                         break
-        except sec.SecurityError as ex:
-            QMessageBox.warning(self, APP_NAME, str(ex))
+        except (sec.SecurityError, clipimg.ClipboardImageError) as ex:
+            QMessageBox.warning(self, APP_NAME, plain(ex))
             return
-        if img is None or img.isNull():
-            self.statusBar().showMessage("Die Zwischenablage enthält kein Bild.", 4000)
-            return
-        if img.width() * img.height() > sec.MAX_IMAGE_PIXELS:
-            QMessageBox.warning(self, APP_NAME, "Das Bild in der Zwischenablage ist zu gross "
-                                                "(%d × %d Pixel)." % (img.width(), img.height()))
-            return
-        png = png_bytes(img)
-        if len(png) > sec.MAX_IMAGE_BYTES:
-            QMessageBox.warning(self, APP_NAME, "Das Bild in der Zwischenablage ist zu gross.")
+        if not png:
+            self.statusBar().showMessage("Die Zwischenablage enthält kein Bild (oder nur in einem Format, das nicht "
+                                         "sicher übernommen werden kann).", 4000)
             return
         pno = self.view.current_page()
         page = self.doc[pno]
@@ -3943,15 +3801,15 @@ class MainWindow(QMainWindow):
         vis = self.view.mapToScene(self.view.viewport().rect()).boundingRect() & self.view.rects[pno]
         o, z = self.view.rects[pno], self.view.zoom
         if vis.isEmpty():
-            c = fz.Point(pr.width / 2, pr.height / 2)
+            c = geom.Point(pr.width / 2, pr.height / 2)
         else:
-            c = fz.Point((vis.center().x() - o.x()) / z, (vis.center().y() - o.y()) / z)
-        w, h = img.width() * 0.75, img.height() * 0.75          # 96 dpi -> pt
+            c = geom.Point((vis.center().x() - o.x()) / z, (vis.center().y() - o.y()) / z)
+        w, h = w * 0.75, h * 0.75          # 96 dpi -> pt
         f = min(1.0, pr.width * 0.6 / max(w, 1), pr.height * 0.6 / max(h, 1))
         w, h = max(w * f, 8), max(h * f, 8)
-        vr = fz.Rect(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2)
+        vr = geom.Rect(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2)
         vr = vr + (max(0, -vr.x0), max(0, -vr.y0), max(0, -vr.x0), max(0, -vr.y0))
-        rect = te.view_rect_to_page(page, vr) & unrotated_rect(page)
+        rect = page.view_rect_to_page(vr) & page.unrotated_rect()
         self.place_image(pno, rect, png, T_IMAGE)
 
     def prepare_image(self):
@@ -3963,29 +3821,22 @@ class MainWindow(QMainWindow):
             self.set_tool(self.view.tool)
             return
         try:
-            img = sec.read_image_file(path)
+            data, w, h = self._import_image_file(path)
         except sec.SecurityError as ex:
-            QMessageBox.warning(self, APP_NAME, str(ex))
+            QMessageBox.warning(self, APP_NAME, plain(ex))
             self.set_tool(self.view.tool)
             return
-        if img.isNull():
-            QMessageBox.warning(self, APP_NAME, "Das Bild konnte nicht gelesen werden.")
-            return
-        with open(path, "rb") as f:
-            data = f.read()
-        if not path.lower().endswith((".png", ".jpg", ".jpeg")):
-            data = png_bytes(img)
-        self.pending_image = (data, img.width() / max(1, img.height()))
+        self.pending_image = (data, w / max(1, h))
         self.set_tool(T_IMAGE)
 
     def prepare_signature(self):
         if not self.doc:
             return
-        dlg = SignatureDialog(self)
+        dlg = SignatureDialog(self, load_fn=self._load_signature_image)
         if dlg.exec() != SignatureDialog.Accepted or not dlg.result_png:
             self.set_tool(self.view.tool)
             return
-        img = QImage.fromData(dlg.result_png)
+        img = QImage.fromData(dlg.result_png)        # selbst erzeugtes PNG (Zeichnung bzw. Bildpunkte vom Dienst)
         self.pending_signature = (dlg.result_png, img.width() / max(1, img.height()))
         self.set_tool(T_SIGN)
 
@@ -4001,36 +3852,20 @@ class MainWindow(QMainWindow):
     def prepare_custom_stamp(self):
         text, ok = QInputDialog.getText(self, "Eigener Stempel", "Stempeltext:")
         if ok and text.strip():
-            self.prepare_stamp(text.strip().upper(), "#1a4fd6")
+            self.prepare_stamp(text.strip().upper()[:200], "#1a4fd6")
 
     # ---------- Schwärzen: markieren (Vorschau) -> ausdrücklich anwenden ----------
-    def _scan_marks(self, pno):
-        """Anzahl Schwärzungs-Markierungen einer Seite – schnell über die Objektliste (ohne Seite zu laden)."""
-        doc = self.doc
-        try:
-            pxref = doc.page_xref(pno)
-            t, v = doc.xref_get_key(pxref, "Annots")
-            if t == "xref":
-                v = doc.xref_object(int(v.split()[0]))
-            elif t != "array":
-                return 0
-            return sum(1 for m in re.finditer(r"(\d+) 0 R", v or "")
-                       if doc.xref_get_key(int(m.group(1)), "Subtype")[1] == "/Redact")
-        except Exception:
-            return 0
-
     def mark_count(self, pno=None):
         if not self.doc:
             return 0
         pages = range(self.doc.page_count) if pno is None else [pno]
-        n = 0
-        for i in pages:
-            if i not in self.marks_cache:
-                self.marks_cache[i] = None if self._scan_marks(i) else []
-            if self.marks_cache[i] is None:
-                self.marks_cache[i] = sec.redaction_marks(self.doc[i])
-            n += len(self.marks_cache[i])
-        return n
+        missing = [i for i in pages if i not in self.marks_cache]
+        if missing:
+            r = self.call("marks", quiet=True, pages=missing)
+            got = {p: [geom.Rect(x) for x in rects] for p, rects in (r[0]["marks"] if r else [])}
+            for i in missing:
+                self.marks_cache[i] = got.get(i, [])
+        return sum(len(self.marks_cache.get(i) or []) for i in pages)
 
     def marks(self, pno):
         self.mark_count(pno)
@@ -4065,45 +3900,42 @@ class MainWindow(QMainWindow):
         if rect is None or rect.width < 2 or rect.height < 2:
             return
         self._redaction_hint()
-        if self._modify(pno, lambda page: sec.add_mark(page, rect)):
+        if self.mutate("add_marks", pno=pno, rects=[list(rect)]) is not None:
             self._marked_status()
 
     def text_redaction_rects(self, pno, start, end):
         """Flächen für «Text schwärzen»: je ausgewählter Textzeile ein Rechteck um genau die ausgewählten
-        ZEICHEN – auch Teile eines Wortes (vorher an einer Kopie der Seite geprüft, siehe
-        security.text_redaction_rects)."""
+        ZEICHEN – auch Teile eines Wortes (im Dienst an einer Kopie der Seite geprüft). Wirft SecurityError."""
         sel = self.select_chars(pno, start, end)
-        keys = {c[0] for c in sel if c[1].strip()}
+        keys = sorted({c[0] for c in sel if c[1].strip()})
         if not keys:
             return []
-        return sec.text_redaction_rects(self.doc[pno], keys)
+        try:
+            res, _ = self.svc.call("text_redaction_rects", pno=pno, keys=[list(k) for k in keys])
+        except svcmod.ServiceCrashed as ex:
+            self._service_crashed(ex.message)
+            return []
+        except svcmod.ServiceError as ex:
+            raise sec.SecurityError(ex.message)
+        return [geom.Rect(r) for r in res["rects"]]
 
     def mark_text_redaction(self, pno, start, end):
         """Ausgewählten Text (wie beim Markieren) zur Schwärzung markieren – nur Vorschau."""
         try:
             rects = self.text_redaction_rects(pno, start, end)
         except sec.SecurityError as ex:
-            QMessageBox.warning(self, "Text schwärzen", "Nicht markiert.\n\n%s" % ex)
+            QMessageBox.warning(self, "Text schwärzen", "Nicht markiert.\n\n%s" % plain(ex))
             return
         if not rects:
             self.statusBar().showMessage("Kein Text ausgewählt – über den Text ziehen. Für Bilder, Grafiken oder "
                                          "Scans «Bereich schwärzen» (Q) verwenden.", 6000)
             return
         self._redaction_hint()
-
-        def apply(page):
-            for r in rects:
-                sec.add_mark(page, r)
-        if self._modify(pno, apply):
+        if self.mutate("add_marks", pno=pno, rects=[list(r) for r in rects]) is not None:
             self._marked_status()
 
     def remove_mark_at(self, pno, pt):
-        def apply(page):
-            for a in page.annots(types=[fz.PDF_ANNOT_REDACT]):
-                if a.rect.contains(pt):
-                    page.delete_annot(a)
-                    break
-        if self._modify(pno, apply):
+        if self.mutate("remove_mark_at", pno=pno, point=list(pt)) is not None:
             if not self.mark_count():
                 self.pending_terms = set()
             self._update_enabled()
@@ -4117,17 +3949,14 @@ class MainWindow(QMainWindow):
                                 "(Es wurde noch nichts geschwärzt.)" % sum(map(len, marks.values()))) \
                 != QMessageBox.Yes:
             return
-
-        def apply(page, pno):
-            sec.suspend_marks(page)
-        if self._modify_pages(sorted(marks), apply, "Schwärzungs-Markierungen entfernt."):
+        if self.mutate("clear_marks", msg="Schwärzungs-Markierungen entfernt.", pages=sorted(marks)) is not None:
             self.pending_terms = set()
             self._update_enabled()
 
     def apply_redaction_marks(self, confirm=True):
         """
-        Alle markierten Bereiche endgültig schwärzen (nach ausdrücklicher Bestätigung). Pro Seite wird
-        geschwärzt und geprüft; schlägt eine Seite fehl, wird ALLES zurückgenommen. Rückgabe True = erfolgreich.
+        Alle markierten Bereiche endgültig schwärzen (nach ausdrücklicher Bestätigung). Pro Seite wird im
+        Dienst geschwärzt und geprüft; schlägt eine Seite fehl, wird ALLES zurückgenommen. True = erfolgreich.
         """
         marks = self.all_marks()
         if not marks:
@@ -4146,72 +3975,53 @@ class MainWindow(QMainWindow):
                 "• Alternativtexte, Vorschaubild und private Daten der betroffenen Seiten%s\n\n"
                 "Danach wird jede Seite geprüft. In der Datei wird es beim Speichern endgültig (die Datei wird "
                 "vollständig neu geschrieben und nochmals geprüft); bis dahin ist Strg+Z möglich."
-                % (n, len(marks), "\n• Begriff(e) %s auch in Metadaten, Lesezeichen, Kommentaren, Feldern, "
-                   "Links und Anhängen" % ", ".join("«%s»" % t for t in sorted(self.pending_terms)[:5])
+                % (n, len(marks), plain("\n• Begriff(e) %s auch in Metadaten, Lesezeichen, Kommentaren, Feldern, "
+                                        "Links und Anhängen" % ", ".join("«%s»" % t for t in sorted(self.pending_terms)[:5]))
                    if self.pending_terms else ""),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             self.statusBar().showMessage("Nicht geschwärzt – die Markierungen bleiben bestehen.", 5000)
             return False
-        words, digests, results, stats = set(), set(), [], {}
-        terms = sorted(self.pending_terms)
-        last = max(marks)
-
-        def apply(page, pno):
-            rects = marks[pno]
-            for r in rects:
-                words.update(sec.words_in_rect(page, r))
-            digests.update(sec._image_digests(page, rects))
-            results.append(sec.redact_rects(self.doc[pno], rects))   # prüft selbst; Fehler -> alles zurück
-            if pno == last:
-                for t in terms:                 # Suchbegriffe auch ausserhalb des Seiteninhalts entfernen
-                    for k, v in sec.purge_term(self.doc, t).items():
-                        stats[k] = stats.get(k, 0) + v
+        terms = sorted(t for t in self.pending_terms if 0 < len(t) <= 200)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            ok = self._modify_pages(sorted(marks), apply)
+            res = self.mutate("apply_redactions", title="Schwärzen", terms=terms)
         finally:
             QApplication.restoreOverrideCursor()
-        if not ok:
+        if res is None:
             self._update_enabled()
             return False
         self.redacted = True
-        self.redacted_terms |= words
+        self.redacted_terms |= set(res["words"])
         self.redacted_full_terms |= set(terms)
         self.pending_terms = set()
-        self.redacted_image_digests |= digests
-        for pno, rects in marks.items():
-            for r in rects:
-                self.redaction_regions.append((self.doc[pno].xref, fz.Rect(r)))
-        if stats or terms:
-            self._structure_changed()
+        self.redacted_image_digests |= set(res["digests"])
+        for pxref, r in res["regions"]:
+            self.redaction_regions.append((pxref, geom.Rect(r)))
         self._update_enabled()
-        rest = sum(len(p.search_for(t)) for t in terms for p in self.doc)
-        lines = ["✓ %d Bereich(e) auf %d Seite(n) geschwärzt – Inhalt entfernt, nicht nur überdeckt" % (n, len(marks)),
+        lines = ["✓ %d Bereich(e) auf %d Seite(n) geschwärzt – Inhalt entfernt, nicht nur überdeckt"
+                 % (res["n_regions"], res["n_pages"]),
                  "✓ Geprüft: kein Text (auch kein unsichtbarer), keine Originalbildpixel, keine Grafiken, "
                  "Anmerkungen, Felder oder Links mehr in den Flächen"]
-        extra = sum(int(x) for x in results)
-        if extra:
-            lines.append("✓ %d Anmerkung(en)/Formularfeld(er)/Link(s) entfernt" % extra)
-        n_img = sum(x.images for x in results)
-        if n_img:
-            lines.append("✓ %d Bild(er): Pixel im Bereich entfernt" % n_img)
-        n_cx = sum(x.complex_removed for x in results)
-        if n_cx:
-            lines.append("✓ %d Vektorgrafik(en) ragten über die Fläche hinaus und wurden ganz entfernt" % n_cx)
-        n_alt = sum(x.alternatives for x in results)
-        if n_alt:
-            lines.append("✓ %d Alternativtext(e)/versteckte Daten der Seiten entfernt" % n_alt)
-        if stats:
+        if res["removed"]:
+            lines.append("✓ %d Anmerkung(en)/Formularfeld(er)/Link(s) entfernt" % res["removed"])
+        if res["images"]:
+            lines.append("✓ %d Bild(er): Pixel im Bereich entfernt" % res["images"])
+        if res["complex"]:
+            lines.append("✓ %d Vektorgrafik(en) ragten über die Fläche hinaus und wurden ganz entfernt" % res["complex"])
+        if res["alternatives"]:
+            lines.append("✓ %d Alternativtext(e)/versteckte Daten der Seiten entfernt" % res["alternatives"])
+        if res["stats"]:
             lines.append("✓ Ausserhalb des Seiteninhalts entfernt: %s"
-                         % ", ".join("%d in %s" % (v, k) for k, v in stats.items()))
-        if rest:
-            lines.append("⚠ %d Fundstelle(n) der Suchbegriffe sind noch im Seitentext – bitte prüfen!" % rest)
+                         % ", ".join("%d in %s" % (v, k) for k, v in res["stats"]))
+        if res["rest"]:
+            lines.append("⚠ %d Fundstelle(n) der Suchbegriffe sind noch im Seitentext – bitte prüfen!" % res["rest"])
         lines.append("")
         lines.append("Wichtig: Endgültig in der Datei wird die Schwärzung beim Speichern. Dabei wird die Datei "
                      "vollständig neu geschrieben (ohne frühere Fassungen) und nochmals geprüft. "
                      "Empfohlen: als neue Datei speichern – das Original bleibt unverändert.")
-        QMessageBox.information(self, "Schwärzung angewendet", "\n".join(lines))
-        self.statusBar().showMessage("%d Bereich(e) geschwärzt und geprüft – noch nicht gespeichert." % n, 8000)
+        QMessageBox.information(self, "Schwärzung angewendet", plain("\n".join(lines)))
+        self.statusBar().showMessage("%d Bereich(e) geschwärzt und geprüft – noch nicht gespeichert."
+                                     % res["n_regions"], 8000)
         return True
 
     def _resolve_pending_marks(self):
@@ -4235,18 +4045,13 @@ class MainWindow(QMainWindow):
         """Einen Bereich sofort schwärzen (intern/Tests; die Oberfläche markiert zuerst, siehe mark_redaction)."""
         if rect is None or rect.width < 2 or rect.height < 2:
             return
-        removed, words, digests = [], set(), set()
-
-        def apply(page):
-            words.update(sec.words_in_rect(page, rect))
-            digests.update(sec._image_digests(page, [rect]))
-            removed.append(sec.redact_rects(page, [rect]))      # prüft selbst; Fehler -> nichts geändert
-        if self._modify(pno, apply):
+        res = self.mutate("redact_rect", title="Schwärzen", pno=pno, rect=list(rect))
+        if res is not None:
             self.redacted = True
-            self.redacted_terms |= words
-            self.redacted_image_digests |= digests
-            self.redaction_regions.append((self.doc[pno].xref, fz.Rect(rect)))
-            extra = " (inkl. %d Anmerkung(en)/Feld(er))" % removed[0] if removed and removed[0] else ""
+            self.redacted_terms |= set(res["words"])
+            self.redacted_image_digests |= set(res["digests"])
+            self.redaction_regions.append((res["region"][0], geom.Rect(res["region"][1])))
+            extra = " (inkl. %d Anmerkung(en)/Feld(er))" % res["removed"] if res["removed"] else ""
             self.statusBar().showMessage("Bereich geschwärzt und geprüft%s." % extra, 5000)
 
     def redact_all_hits(self):
@@ -4257,18 +4062,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Keine Suchtreffer zum Schwärzen.", 3000)
             return
         term = self.search_edit.text().strip()
-        by_page = {}
-        for pno, r in self.search_hits:
-            by_page.setdefault(pno, []).append(fz.Rect(r))
         n = len(self.search_hits)
-
-        def mark(page, pno):
-            for r in by_page[pno]:
-                sec.add_mark(page, r)
-        if not self._modify_pages(sorted(by_page), mark):
+        if self.mutate("add_marks_multi", items=[[p, list(r)] for p, r in self.search_hits]) is None:
             return
         if term:
-            self.pending_terms.add(term)
+            self.pending_terms.add(term[:200])
         self.search_hits, self.search_idx = [], -1
         self.redraw_search_hits()
         self._update_enabled()
@@ -4277,7 +4075,7 @@ class MainWindow(QMainWindow):
                 self, "Schwärzen", "%d Treffer für «%s» sind jetzt zur Schwärzung markiert (Vorschau, dunkel "
                 "schraffiert).\n\nJetzt alle %d markierten Bereiche endgültig schwärzen? Der Inhalt wird "
                 "entfernt – auch aus Metadaten, Lesezeichen, Kommentaren, Formularfeldern, Links und Anhängen."
-                "\n\nNein = Markierungen zuerst prüfen (später: «⬛ Anwenden»)." % (n, term, total),
+                "\n\nNein = Markierungen zuerst prüfen (später: «⬛ Anwenden»)." % (n, plain(term), total),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             self.apply_redaction_marks(confirm=False)
         else:
@@ -4285,10 +4083,8 @@ class MainWindow(QMainWindow):
                                          "/ Strg+Shift+Q." % n, 8000)
 
     def _unique_field_name(self, base):
-        names = set()
-        for page in self.doc:
-            for w in page.widgets():
-                names.add(w.field_name)
+        r = self.call("field_names", quiet=True)
+        names = set(r[0]["names"]) if r else set()
         if base not in names:
             return base
         i = 2
@@ -4299,76 +4095,38 @@ class MainWindow(QMainWindow):
     def add_form_field(self, pno, rect, click_pt):
         page = self.doc[pno]
         if rect is None or rect.width < 6 or rect.height < 6:
-            vp = fz.Point(click_pt) * page.rotation_matrix
-            rect = te.view_rect_to_page(page, fz.Rect(vp.x, vp.y, vp.x + 180, vp.y + 22))
+            vp = geom.Point(click_pt) * page.rotation_matrix
+            rect = page.view_rect_to_page(geom.Rect(vp.x, vp.y, vp.x + 180, vp.y + 22))
         dlg = FormFieldDialog(self, self._unique_field_name("Feld"))
         if dlg.exec() != FormFieldDialog.Accepted:
             return
         v = dlg.values()
-        name = self._unique_field_name(v["name"])
-
-        def apply(page):
-            w = fz.Widget()
-            w.rect = rect
-            w.field_name = name
-            w.border_color = (0.25, 0.4, 0.75)
-            w.border_width = 1
-            w.fill_color = (0.94, 0.96, 1.0)
-            w.text_font = "Helv"
-            w.text_fontsize = v["size"]
-            if v["kind"] in (0, 1):
-                w.field_type = fz.PDF_WIDGET_TYPE_TEXT
-                w.field_value = v["value"]
-                if v["kind"] == 1:
-                    w.field_flags |= fz.PDF_TX_FIELD_IS_MULTILINE
-            elif v["kind"] == 2:
-                w.field_type = fz.PDF_WIDGET_TYPE_CHECKBOX
-                w.field_value = False
-            else:
-                w.field_type = fz.PDF_WIDGET_TYPE_COMBOBOX
-                w.choice_values = v["choices"] or ["Option 1", "Option 2"]
-                w.field_value = v["value"] if v["value"] in w.choice_values else w.choice_values[0]
-            page.add_widget(w)
-        if self._modify(pno, apply):
-            self.statusBar().showMessage("Formularfeld «%s» erstellt – im Lesemodus anklicken zum Ausfüllen." % name, 5000)
+        name = self._unique_field_name(v["name"])[:200] or "Feld"
+        if self.mutate("add_widget", pno=pno, rect=list(rect), name=name, kind=int(v["kind"]), size=float(v["size"]),
+                       value=str(v["value"] or "")[:100_000],
+                       choices=[str(c)[:2000] for c in (v["choices"] or [])][:1000]) is not None:
+            self.statusBar().showMessage("Formularfeld «%s» erstellt – im Lesemodus anklicken zum Ausfüllen." % name,
+                                         5000)
 
     def erase_at(self, pno, pt):
         hit = self.erasable_at(pno, pt)
         if hit is None:
             self.statusBar().showMessage("Hier gibt es nichts zu entfernen.", 3000)
             return
-        kind, _, xref = hit
-
-        def apply(page):
-            if kind == "box":
-                bx.remove(self.doc, pno, xref)
-            elif kind == "annot":
-                for an in page.annots():
-                    if an.xref == xref:
-                        page.delete_annot(an)
-                        break
-            else:
-                for w in page.widgets():
-                    if w.xref == xref:
-                        page.delete_widget(w)
-                        break
-        if self._modify(pno, apply):
+        kind, _, key = hit
+        if self.mutate("erase", pno=pno, kind=kind, key=key) is not None:
             self.statusBar().showMessage("Entfernt.", 3000)
 
     def clear_page_marks(self):
         if not self.doc:
             return
         pno = self.view.current_page()
-        kinds = (fz.PDF_ANNOT_HIGHLIGHT, fz.PDF_ANNOT_UNDERLINE, fz.PDF_ANNOT_STRIKE_OUT, fz.PDF_ANNOT_SQUIGGLY)
-        page = self.doc[pno]
-        if not any(a.type[0] in kinds for a in page.annots()):
+        pi = self.page_info(pno)
+        kinds = (A_HIGHLIGHT, A_UNDERLINE, A_STRIKE_OUT, A_SQUIGGLY)
+        if not pi or not any(a["type"] in kinds for a in pi.annots):
             self.statusBar().showMessage("Seite %d hat keine Markierungen." % (pno + 1), 3000)
             return
-
-        def apply(page):
-            for a in [a for a in page.annots() if a.type[0] in kinds]:
-                page.delete_annot(a)
-        self._modify(pno, apply)
+        self.mutate("clear_markups", pno=pno)
 
     # ---------- Wasserzeichen / Seitenzahlen ----------
     def add_watermark(self):
@@ -4381,17 +4139,10 @@ class MainWindow(QMainWindow):
         if not v["text"].strip():
             return
         pages = list(range(self.doc.page_count)) if v["all_pages"] else self.selected_pages()
-        fs = te.FontSet.from_spec(v["font"])
-
-        def apply(page, pno):
-            r = page.rect
-            c = fz.Point(r.width / 2, r.height / 2)
-            lines = v["text"].split("\n")
-            w, h = te.block_size(lines, fs, v["size"])
-            te.write_block(page, c - (w / 2, h / 2), lines, fs, v["size"], v["color"], align=1, box_width=w,
-                           opacity=v["opacity"], angle=v["angle"], pivot_view=c, overlay=not v["behind"])
-        self.needs_subset = True
-        self._modify_pages(pages, apply, "Wasserzeichen auf %d Seite(n) eingefügt." % len(pages))
+        self._ensure_font(v["font"])
+        self.mutate("watermark", msg="Wasserzeichen auf %d Seite(n) eingefügt." % len(pages), pages=pages,
+                    text=v["text"][:10_000], font=dict(v["font"]), size=float(v["size"]), color=list(v["color"]),
+                    opacity=float(v["opacity"]), angle=float(v["angle"]), behind=bool(v["behind"]))
 
     def add_page_numbers(self):
         if not self.doc:
@@ -4403,23 +4154,18 @@ class MainWindow(QMainWindow):
         pages = list(range(self.doc.page_count)) if v["all_pages"] else self.selected_pages()
         if v["skip_first"]:
             pages = [p for p in pages if p != 0]
-        fs = te.FontSet("sans")
+        if not pages:
+            return
         total = len(pages)
         datum = datetime.date.today().strftime("%d.%m.%Y")
         datei = os.path.basename(self.path or "Unbenannt.pdf")
-        numbers = {p: v["start"] + i for i, p in enumerate(pages)}
-
-        def apply(page, pno):
-            text = v["fmt"].replace("{n}", str(numbers[pno])).replace("{total}", str(total + v["start"] - 1)) \
+        items = []
+        for i, p in enumerate(pages):
+            text = v["fmt"].replace("{n}", str(v["start"] + i)).replace("{total}", str(total + v["start"] - 1)) \
                 .replace("{datum}", datum).replace("{datei}", datei)
-            r, m, size = page.rect, v["margin"], v["size"]
-            w, h = te.block_size([text], fs, size)
-            pos = v["pos"]
-            x = {0: (r.width - w) / 2, 1: r.width - m - w, 2: m}[pos % 3]
-            y = r.height - m - h if pos < 3 else m
-            te.write_block(page, fz.Point(x, y), [text], fs, size, v["color"])
-        self.needs_subset = True
-        self._modify_pages(pages, apply, "Seitenzahlen auf %d Seite(n) eingefügt." % len(pages))
+            items.append([p, text[:2000]])
+        self.mutate("page_numbers", msg="Seitenzahlen auf %d Seite(n) eingefügt." % len(pages), items=items,
+                    size=float(v["size"]), color=list(v["color"]), margin=float(v["margin"]), pos=int(v["pos"]))
 
     # ---------- Kontextmenü ----------
     def context_menu(self, pno, pt, gpos):
@@ -4434,9 +4180,8 @@ class MainWindow(QMainWindow):
                 lambda: self.remove_mark_at(pno, pt))
             m.addSeparator()
         hit = self.erasable_at(pno, pt)
-        note = self.annot_at(pno, pt, [fz.PDF_ANNOT_TEXT, fz.PDF_ANNOT_FREE_TEXT, fz.PDF_ANNOT_SQUARE,
-                                       fz.PDF_ANNOT_CIRCLE, fz.PDF_ANNOT_HIGHLIGHT, fz.PDF_ANNOT_INK,
-                                       fz.PDF_ANNOT_LINE, fz.PDF_ANNOT_UNDERLINE, fz.PDF_ANNOT_STRIKE_OUT])
+        note = self.annot_at(pno, pt, [A_TEXT, A_FREE_TEXT, A_SQUARE, A_CIRCLE, A_HIGHLIGHT, A_INK, A_LINE,
+                                       A_UNDERLINE, A_STRIKE_OUT])
         if note:
             m.addAction("Kommentar bearbeiten…").triggered.connect(lambda: self.edit_note(pno, note[0]))
         obj = self.obj_at(pno, pt)
@@ -4487,11 +4232,14 @@ class MainWindow(QMainWindow):
         if term and self.doc:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
-                for i, page in enumerate(self.doc):
-                    for r in page.search_for(term):
-                        self.search_hits.append((i, r))
+                r = self.call("search", quiet=True, term=term[:500])
             finally:
                 QApplication.restoreOverrideCursor()
+            if r:
+                self.search_hits = [(p, geom.Rect(rr)) for p, rr in r[0]["hits"]]
+                if r[0]["truncated"]:
+                    self.statusBar().showMessage("Sehr viele Treffer – nur die ersten %d werden angezeigt."
+                                                 % len(self.search_hits), 6000)
         self.redraw_search_hits()
 
     def search_next(self, step=1):
@@ -4519,6 +4267,8 @@ class MainWindow(QMainWindow):
         if not self.doc or not v.rects:
             return
         for k, (pno, r) in enumerate(self.search_hits):
+            if pno >= len(v.rects):
+                continue
             active = k == self.search_idx
             it = v.scene().addRect(v.to_scene(pno, r), QPen(QColor("#e8710a"), 2 if active else 1),
                                    QBrush(QColor(255, 140, 0, 110 if active else 55)))
@@ -4531,15 +4281,18 @@ class MainWindow(QMainWindow):
         if not self.search_hits:
             self.statusBar().showMessage("Keine Treffer zum Markieren.", 3000)
             return
-        color = qcolor_to_pdf(self.mark_color)
+        color = list(qcolor_to_pdf(self.mark_color))
         by_page = {}
         for pno, r in self.search_hits:
-            by_page.setdefault(pno, []).append(r)
-
-        def apply(page, pno):
-            for r in by_page[pno]:
-                self._style_annot(page.add_highlight_annot(r), stroke=color)
-        self._modify_pages(sorted(by_page), apply, "%d Treffer markiert." % len(self.search_hits))
+            by_page.setdefault(pno, []).append(list(r))
+        n = len(self.search_hits)
+        first = True
+        for pno in sorted(by_page):
+            if self.mutate("add_markup", push_undo=first, pno=pno, kind="highlight", quads=by_page[pno],
+                           color=color, separate=True) is None:
+                break
+            first = False
+        self.statusBar().showMessage("%d Treffer markiert." % n, 5000)
 
     # ======================================================================
     # Hilfe
@@ -4590,9 +4343,19 @@ class MainWindow(QMainWindow):
         ShortcutsDialog(self, rows).exec()
 
     def about(self):
+        eng = self.svc.engine if self.svc.running and self.svc.engine else None
+        if eng:
+            engine = "PyMuPDF %s / MuPDF %s (im isolierten PDF-Dienst%s)" % (
+                html.escape(eng["pymupdf"]), html.escape(eng["mupdf"]),
+                ", ohne PDF-JavaScript" if not eng["js_compiled"] else ", MIT PDF-JavaScript – nur Entwicklung")
+            sb = self.svc.sandbox_report or {}
+            engine += "<br>Sandbox: %s, %d Prüfungen bestanden" % (html.escape(str(sb.get("level", "?"))),
+                                                                   len(sb.get("checks", [])))
+        else:
+            engine = "PDF-Dienst noch nicht gestartet (startet beim ersten Öffnen eines Dokuments)."
         QMessageBox.about(self, APP_NAME,
                           "<b>%s %s</b><br><br>PDFs lesen, bearbeiten, kommentieren, unterschreiben "
-                          "und Seiten verwalten.<br><br>PDF-Engine: PyMuPDF %s" % (APP_NAME, APP_VERSION, fz.VersionBind))
+                          "und Seiten verwalten.<br><br>PDF-Engine: %s" % (APP_NAME, APP_VERSION, engine))
 
 
 # --------------------------------------------------------------------------
@@ -4631,11 +4394,6 @@ def main():
     net_failures = sec.block_network()      # keinerlei Netzwerkverbindungen aus dem Programm (+ Selbsttest)
     sec.harden_qt_environment()             # fertiges Programm: keine Qt-Diagnose-/Plugin-Variablen von aussen
     _install_excepthook()
-    try:
-        fz.TOOLS.mupdf_display_errors(False)  # Meldungen der PDF-Engine nicht auf die Konsole
-        fz.TOOLS.mupdf_display_warnings(False)
-    except Exception:
-        pass
     if sys.platform == "win32":
         try:   # eigenes Taskleisten-Symbol statt Python-Symbol
             import ctypes
@@ -4648,12 +4406,26 @@ def main():
     app.setOrganizationName(ORG)
     app.setApplicationVersion(APP_VERSION)
     app.setStyle("Fusion")
-    QImageReader.setAllocationLimit(512)    # MB – Schutz vor Bild-«Bomben»
+    # Die Oberfläche dekodiert keine fremden Bilder (auch keine Zwischenablage-Bilder, ab 2.0.1); Grenze als
+    # zusätzliche Absicherung für eigene Grafiken (Stempel, Unterschrift):
+    QImageReader.setAllocationLimit(256)    # MB
+    # ab 2.0.1: DLL-Positivliste der Oberfläche (fertiges Programm: fail-closed; Entwicklung: nur Hinweis)
+    g_ok, g_bad, _n = _dg_guard.default_guard().check()
+    if getattr(sys, "frozen", False) and (not g_ok or not _DLL_SEARCH[0]):
+        QMessageBox.critical(None, APP_NAME, "Der PDF Editor wurde nicht gestartet: Es ist eine nicht zugelassene "
+                             "oder veränderte Programmbibliothek geladen.\n\n%s\n\nBitte das Setup erneut "
+                             "ausführen. Ist die Datei Teil eines Sicherheitsprodukts, kann ein Administrator sie "
+                             "ausdrücklich zulassen (Dokumentation: «DLL-Positivliste»)."
+                             % plain("\n".join((g_bad or [_DLL_SEARCH[1]])[:5])))
+        sys.exit(6)
+    if not g_ok:
+        print("Hinweis (Entwicklung): DLL-Positivliste: %s" % "; ".join(g_bad[:5]), file=sys.stderr)
     translator = QTranslator(app)
     if translator.load(QLocale(QLocale.German), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
         app.installTranslator(translator)
     if "--selftest" in sys.argv:
-        print("selftest ok, version=%s, de=%s" % (APP_VERSION, not translator.isEmpty()))
+        print("selftest ok, version=%s, de=%s, engine_in_gui=%s" % (APP_VERSION, not translator.isEmpty(),
+                                                                    sec.engine_loaded()))
         return
     win = MainWindow()
     OPEN_WINDOWS.append(win)

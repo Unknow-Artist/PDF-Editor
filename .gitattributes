@@ -18,3 +18,8 @@
 *.jpg  binary
 *.pdf  binary
 *.exe  binary
+*.whl  binary
+*.dll  binary
+
+# Patches werden per SHA-256 geprüft (tools/build_pymupdf.py): Zeilenenden nie umwandeln
+*.patch -text

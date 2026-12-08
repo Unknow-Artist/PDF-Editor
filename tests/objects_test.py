@@ -1,23 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-Tests für v1.6.0: Objekte auswählen/verschieben/vergrössern/löschen (Textfelder, Formeln, Bilder),
-Bild aus der Zwischenablage, Schriftgrösse -> Feldgrösse, Leuchtstift, Tastenkürzel-Fenster,
-Speichern-Frage beim Öffnen eines anderen PDFs, zweites Fenster.
+Objekte auswählen/verschieben/vergrössern/löschen (Textfelder, Formeln, Bilder), Bild aus der Zwischenablage,
+Schriftgrösse -> Feldgrösse, Leuchtstift, Tastenkürzel-Fenster, Speichern-Frage beim Öffnen eines anderen
+PDFs, zweites Fenster – ab 2.0 über den isolierten PDF-Dienst.
 Offscreen, ohne Netzwerk. Aufruf: python tests/objects_test.py
 """
 import os
 import sys
-import tempfile
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-_WORK = tempfile.mkdtemp(prefix="pdfeditor-objtest-")
-os.chdir(_WORK)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+_WORK = ts.workdir("pdfeditor-objtest-")
+ts.allow_dev_engine()
 import security as sec  # noqa: E402
 sec.block_network()
-import pymupdf as fz  # noqa: E402
-fz.TOOLS.mupdf_display_errors(False)
 from PySide6.QtCore import QMimeData, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -25,13 +21,17 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  #
 
 import dialogs as dg  # noqa: E402
 import pdf_editor as pe  # noqa: E402
+fz = ts.engine()                     # Prüfstand
+check, RESULTS = ts.check, ts.RESULTS
 
-RESULTS = []
+
+def D():
+    return ts.snap(w)
 
 
-def check(name, cond, info=""):
-    RESULTS.append((name, bool(cond)))
-    print(("OK  " if cond else "FAIL"), name.ljust(52), info)
+def T(r):
+    """Rechteck der Oberfläche (geom) für PyMuPDF-Aufrufe im Prüfstand."""
+    return tuple(r)
 
 
 app = QApplication(sys.argv)
@@ -76,9 +76,27 @@ def imgs(pno=0):
 # 1) Bild aus der Zwischenablage
 img = QImage(200, 100, QImage.Format_RGB32)
 img.fill(QColor("#d32f2f"))
-QGuiApplication.clipboard().setImage(img)
+
+
+def clip_png(qimg):
+    """Zwischenablage wie von einem anderen Programm: kodierte PNG-Bytes (image/png). Ab 2.0.1 liest die
+    Oberfläche nur solche Rohbytes; dekodiert wird im PDF-Dienst."""
+    md_ = QMimeData()
+    md_.setData("image/png", pe.png_bytes(qimg))
+    _CLIPS.append(md_)                                  # Python-Objekt am Leben halten (wie «md» unten)
+    QGuiApplication.clipboard().setMimeData(md_)
+
+
+_CLIPS = []
+
+
+_orig_imgdata = QMimeData.imageData
+QMimeData.imageData = lambda self_: (_ for _ in ()).throw(AssertionError("Oberfläche dekodiert Zwischenablage-Bild"))
+clip_png(img)
 w.paste_clipboard()
-check("Strg+V: Bild aus Zwischenablage eingefügt", len(imgs()) == 1, str(len(imgs())))
+check("Strg+V: Bild aus Zwischenablage eingefügt (Rohbytes, Dekodierung im Dienst)", len(imgs()) == 1,
+      str(len(imgs())))
+QMimeData.imageData = _orig_imgdata
 o = imgs()[0] if imgs() else None
 check("Eingefügtes Bild ist ausgewählt", o is not None and v.obj_sel == (0, o.kind, o.key), str(v.obj_sel))
 check("Seitenverhältnis 2:1, Grösse 150 × 75 pt",
@@ -104,7 +122,7 @@ drag(vp(0, c.x, c.y), vp(0, c.x + 80, c.y + 60))
 o2 = imgs()[0]
 check("Bild verschieben (ziehen)", abs(o2.rect.x0 - o.rect.x0 - 80) < 1.5 and abs(o2.rect.y0 - o.rect.y0 - 60) < 1.5,
       "%s -> %s" % (o.rect, o2.rect))
-pix = w.doc[0].get_pixmap(dpi=36, clip=o2.rect)
+pix = D()[0].get_pixmap(dpi=36, clip=T(o2.rect))
 red = pix.pixel(pix.width // 2, pix.height // 2)
 check("Bild ist nach dem Verschieben sichtbar", red[0] > 180 and red[1] < 90, str(red))
 QTest.mouseClick(v.viewport(), Qt.LeftButton, Qt.NoModifier, vp(0, (o2.rect.x0 + o2.rect.x1) / 2, o2.rect.y1 - 5))
@@ -205,7 +223,7 @@ check("Esc hebt Auswahl auf", v.obj_sel is None)
 w.set_tool(pe.T_HLPEN)
 w.width_spin.setValue(18)
 drag(vp(0, 60, 95), vp(0, 260, 97))
-pg0 = w.doc[0]
+pg0 = D()[0]
 inks = [a for a in pg0.annots(types=[fz.PDF_ANNOT_INK])]
 ok_hl = bool(inks) and abs(inks[-1].opacity - 0.4) < 0.01 and inks[-1].blendmode == "Multiply" \
     and abs(inks[-1].border["width"] - 18) < 0.1
@@ -213,7 +231,7 @@ check("Leuchtstift: durchscheinend, Multiplizieren, Breite 18", ok_hl,
       str((inks[-1].opacity, inks[-1].blendmode, inks[-1].border)) if inks else "keine")
 w.set_tool(pe.T_INK)
 check("Freihand behält eigene Stiftbreite", w.width_spin.value() == int(w.pen_width) and w.hl_width == 18)
-check("Text unter Leuchtstift noch auffindbar", w.doc[0].search_for("Dokument A") != [])
+check("Text unter Leuchtstift noch auffindbar", D()[0].search_for("Dokument A") != [])
 
 # 7) Tastenkürzel-Fenster
 shown = []
@@ -243,7 +261,7 @@ check("Abbrechen: bleibt beim geänderten Dokument", w.path.endswith("a.pdf") an
 ANSWER[0] = QMessageBox.Discard
 w.open_dialog()
 check("Verwerfen: anderes PDF geöffnet, Änderungen weg", w.path.endswith("b.pdf") and not w.modified
-      and "Dokument B" in w.doc[0].get_text())
+      and "Dokument B" in D()[0].get_text())
 check("Verwerfen: Originaldatei unverändert", "Dokument A" in fz.open("a.pdf")[0].get_text()
       and len(list(fz.open("a.pdf")[0].annots())) == 0)
 w.set_tool(pe.T_HLPEN)
@@ -288,14 +306,14 @@ v.set_zoom(1.0)
 w.set_tool(pe.T_VIEW)
 red = QImage(400, 120, QImage.Format_RGB32)
 red.fill(QColor("#ff0000"))
-QGuiApplication.clipboard().setImage(red)
+clip_png(red)
 w.paste_clipboard()
 im = imgs()[0]
-tr = w.doc[0].search_for("HINTERGRUND")[0]
+tr = D()[0].search_for("HINTERGRUND")[0]
 
 
 def dark_in_text():
-    pm = w.doc[0].get_pixmap(dpi=72, clip=tr & im.rect)
+    pm = D()[0].get_pixmap(dpi=72, clip=tr & T(im.rect))
     return sum(1 for y in range(pm.height) for x in range(pm.width) if max(pm.pixel(x, y)) < 60)
 
 
@@ -312,7 +330,7 @@ check("«Hinter den Text»: Text sichtbar über dem Bild", dark_in_text() > 50 a
 w.save_as_path = None
 w._write(os.path.join(_WORK, "z_out.pdf"))
 chk = fz.open(os.path.join(_WORK, "z_out.pdf"))
-pmc = chk[0].get_pixmap(dpi=72, clip=tr & im.rect)
+pmc = chk[0].get_pixmap(dpi=72, clip=tr & T(im.rect))
 check("Reihenfolge bleibt nach dem Speichern", sum(1 for y in range(pmc.height) for x in range(pmc.width)
                                                    if max(pmc.pixel(x, y)) < 60) > 50
       and len(bx.list_boxes(chk, 0)) == 1)
@@ -335,23 +353,31 @@ check("Bild eine Ebene nach hinten (hinter das Textfeld)", order == ["Bild", "Te
 w.undo()
 check("Anordnen rückgängig", [o.label for o in w.objects(0)] == ["Textfeld", "Bild"])
 # Bild aus älterer Version (Anmerkung) wird beim Anordnen umgewandelt
-pg = w.doc[0]
-a_old = pg.add_stamp_annot(fz.Rect(60, 380, 200, 420), stamp=dg.png_bytes(red))
+dd = D()                                  # Stand wie aus einer älteren Version: Bild als Stempel-Anmerkung
+a_old = dd[0].add_stamp_annot(fz.Rect(60, 380, 200, 420), stamp=dg.png_bytes(red))
 a_old.set_info(content="Bild")
 a_old.update()
-w.objs_cache.clear()
-w.boxes_cache.clear()
+assert w._restore(dd.tobytes(garbage=0))  # in den Dienst laden (wie Rückgängig)
 old = next(o for o in w.objects(0) if o.kind == "img")
 w.restack_object(0, old, "back")
-pg = w.doc[0]
 check("Alte Bild-Anmerkung -> hinter den Text", not [o for o in w.objects(0) if o.kind == "img"]
       and len([o for o in w.objects(0) if o.is_image]) == 2
-      and fz.Rect(59.5, 379.5, 200.5, 420.5).contains(w.objects(0)[0].rect)
+      and fz.Rect(59.5, 379.5, 200.5, 420.5).contains(T(w.objects(0)[0].rect))
       and abs(w.objects(0)[0].rect.height - 40) < 0.5,       # sichtbares Bild bleibt gleich (Seitenverh.)
       str([(o.label, o.rect) for o in w.objects(0)]))
 # Schwärzen über einem Bild-Objekt entfernt die Bildpixel
 im = [o for o in w.objects(0) if o.is_image][-1]
 w.redact_rect(0, fz.Rect(im.rect.x0 + 20, im.rect.y0 + 20, im.rect.x0 + 60, im.rect.y0 + 60))
+# ab 2.0.1: Das ZWEITE Bild auf der Seite hat denselben Inhalt (gleiches PNG) – die Originalpixel der Fläche
+# liegen also weiterhin in der Datei. Die Endprüfung muss das melden (Speichern ohne Bestätigung abgebrochen).
+try:
+    w._write(os.path.join(_WORK, "z_red_block.pdf"))
+    blocked = False
+except sec.RedactionError as ex:
+    blocked = "Originalbild" in str(ex)
+check("2.0.1: gleiches Originalbild an anderer Stelle -> Endprüfung meldet Rest, nicht gespeichert",
+      blocked and not os.path.exists(os.path.join(_WORK, "z_red_block.pdf")))
+w._accepted_residue = {"Originalbild aus geschwärzter Fläche"}     # bewusst akzeptiert (wie im Dialog)
 w._write(os.path.join(_WORK, "z_red.pdf"))
 chk = fz.open(os.path.join(_WORK, "z_red.pdf"))
 changed = False
@@ -366,9 +392,8 @@ check("Schwärzen entfernt Bildpixel im Bild-Objekt", changed)
 
 # 10) Seiten löschen nur per Rechtsklick in der Seitenleiste
 w.view.select_obj(None)
-n = w.doc.page_count
-w.doc.new_page()
-w._structure_changed()
+w.thumbs.setCurrentRow(0)
+w.insert_blank(True)
 n = w.doc.page_count
 w.a_delete.trigger()
 check("Entf ohne Auswahl löscht keine Seite", w.doc.page_count == n)
@@ -390,6 +415,7 @@ w._thumb_context_menu(w.thumbs.visualItemRect(w.thumbs.item(1)).center())
 check("Rechtsklick auf Seite bietet «löschen»", any("löschen" in t for t in captured), str(captured))
 pe.QMenu = _real_menu
 
-ok = sum(1 for _, c in RESULTS if c)
-print("\n%d/%d Tests bestanden" % (ok, len(RESULTS)))
-sys.exit(0 if ok == len(RESULTS) else 1)
+for win in list(pe.OPEN_WINDOWS) + [w]:
+    win.modified = False
+    win.svc.shutdown()
+sys.exit(ts.finish())

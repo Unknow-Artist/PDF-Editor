@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "name": "Microsoft Visual C++ Laufzeit (App-lokal, PDF-Dienst)",
+ "version": "14.52.37029.0",
+ "source": "Visual Studio Community 2026: VC\\Redist\\MSVC\\14.52.37025\\x64\\Microsoft.VC145.CRT (dieselbe Installation, mit der engine-dist/pymupdf-1.28.2-cp314-abi3-win_amd64.whl gebaut wurde)",
+ "license": "Microsoft Visual C++ Redistributable – App-lokale Weitergabe der Laufzeit-DLLs erlaubt (Visual Studio Lizenz, Datei redist.txt)",
+ "taken": "2026-12-08, Windows 11 Pro 26H2 (Test-VM), Microsoft-Signatur beim Bau geprüft",
+ "files": {
+  "msvcp140.dll": "59d325227321d52b9a523ea401ce6787a5d59f78229a0ff3a6f124e5d3445685",
+  "vcruntime140.dll": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0",
+  "vcruntime140_1.dll": "a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63"
+ }
+}

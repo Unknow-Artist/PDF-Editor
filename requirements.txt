@@ -21,8 +21,12 @@
 #     TGA-Härtung -> TGA-Plugin entfernt. PySide6 6.12.1 ist auf PyPI nicht verfügbar (Qt 6.12.1 seit 23.11.2026).
 #   - PySide6 6.11.3 verlangt Python < 3.15 -> Build mit Python 3.11 bis 3.14.
 #   Vor jedem Update: tests/run_all.py und python cve_check.py --release müssen bestehen.
-pymupdf==1.28.2 \
-    --hash=sha256:ebd244918798502d7b4504c90410d1711a4d7675a32584ca30f1bab419ecbffe
+# 2.0.0 (Sicherheitsüberarbeitung, Details: docs/AENDERUNGEN_2.0.0.md):
+#   - PyMuPDF steht NICHT mehr hier. Die PDF-Engine wird reproduzierbar selbst gebaut (tools/build_pymupdf.py:
+#     PyMuPDF 1.28.2 + MuPDF 1.28.7 mit Fix für CVE-2026-112036, ohne PDF-JavaScript, Korrektur PDFED-001,
+#     FreeType 2.15.0) und genau dieses Wheel per SHA-256 aus engine-build.lock.json installiert
+#     (build.py --install-engine). Das offizielle PyPI-Wheel (MuPDF 1.28.2) darf nicht verwendet werden.
+#   - Die Engine wird nur vom isolierten PDF-Dienst geladen, nie von der Oberfläche.
 PySide6-Essentials==6.11.3 \
     --hash=sha256:ea61687d2c27f8cc7a851c259481be1001dbffa3bebacea4491d9905e7a5d0cf
 shiboken6==6.11.3 \
