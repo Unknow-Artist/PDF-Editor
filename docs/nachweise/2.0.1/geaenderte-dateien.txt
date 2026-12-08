@@ -1,0 +1,65 @@
+ .gitattributes                             |   3 +
+ DOKUMENTATION.md                           |  28 +-
+ README.md                                  |  10 +-
+ build.py                                   |  16 +
+ client.py                                  |   5 +-
+ clipimg.py                                 | 109 +++++
+ cve_review.json                            | 110 ++++-
+ dllguard.py                                | 385 +++++++++++++++
+ engine.py                                  | 653 ++++++++++++++++++-------
+ formats.py                                 |   3 +-
+ ipc.py                                     |  18 +-
+ limits.py                                  | 103 ++++
+ patches/HB-ARTIFEX-001-symbol-rename.patch | 756 +++++++++++++++++++++++++++++
+ pdf_editor.py                              | 209 +++++---
+ pdf_service.py                             |   4 +
+ pdfstreams.py                              | 490 +++++++++++++++++++
+ protocol.py                                |  32 +-
+ sandbox.py                                 | 184 +++----
+ secstate.py                                | 136 ++++++
+ security.py                                |  59 +--
+ service.py                                 |  53 +-
+ tests/deps_test.py                         |   4 +-
+ tests/dll_test.py                          | 160 ++++++
+ tests/hardening_test.py                    |   3 +-
+ tests/harfbuzz_test.py                     |  90 ++++
+ tests/hb_reach_probe.py                    | 128 +++++
+ tests/objects_test.py                      |  34 +-
+ tests/qt_test.py                           |  21 +-
+ tests/review_test.py                       |   7 +-
+ tests/run_all.py                           |   2 +-
+ tests/streams_test.py                      | 589 ++++++++++++++++++++++
+ tools/build_pymupdf.py                     |  79 ++-
+ 32 files changed, 4003 insertions(+), 480 deletions(-)
+M	.gitattributes
+M	DOKUMENTATION.md
+M	README.md
+M	build.py
+M	client.py
+A	clipimg.py
+M	cve_review.json
+A	dllguard.py
+M	engine.py
+M	formats.py
+M	ipc.py
+A	limits.py
+A	patches/HB-ARTIFEX-001-symbol-rename.patch
+M	pdf_editor.py
+M	pdf_service.py
+A	pdfstreams.py
+M	protocol.py
+M	sandbox.py
+A	secstate.py
+M	security.py
+M	service.py
+M	tests/deps_test.py
+A	tests/dll_test.py
+M	tests/hardening_test.py
+A	tests/harfbuzz_test.py
+A	tests/hb_reach_probe.py
+M	tests/objects_test.py
+M	tests/qt_test.py
+M	tests/review_test.py
+M	tests/run_all.py
+A	tests/streams_test.py
+M	tools/build_pymupdf.py

@@ -1,0 +1,16 @@
+{
+ "schema": 1,
+ "app": "PDF-Editor-Dienst",
+ "files": {
+  "_internal/fontTools/misc/bezierTools.cpython-313-x86_64-linux-gnu.so": "5eafb7340772a328e60ce10571cb28931f20dc3d090d37939b0eab18d82c093f",
+  "_internal/fontTools/varLib/iup.cpython-313-x86_64-linux-gnu.so": "c53efd916de59ae8494a93abe95f7829b15f1b2f39fd60bd34757bbf26629ffd",
+  "_internal/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
+  "_internal/libpython3.13.so.1.0": "35e0fd822c5f7e60fe24c1bcb3e5e59b634653185889846d1be02dd1250272bf",
+  "_internal/libstdc++.so.6": "1fd75fe70354a416d75aef22bcae68c47bd25d20e2d0568c30b1a9838cf62f11",
+  "_internal/pymupdf/_extra.so": "592054cbeeeb5ce4e8a451a913da582c67e3b4a3e7bc78e516c84e0e847f2fa1",
+  "_internal/pymupdf/_mupdf.so": "f8d28c3d4a304c7ff4cfcd365b532f80f8e3fe79d87134df5c58070e53eeba4e",
+  "_internal/pymupdf/libmupdf.so.28.7": "1a5bf059da6cfcbb3d00e51d7a5deb341a871e69c5c191eda6f7364b887628e2",
+  "_internal/pymupdf/libmupdfcpp.so.28.7": "16a79d2a3c1e2a2364798d3f182190ab93022129351c0e81d424209b7daab5b5",
+  "_internal/python3.13/lib-dynload/zlib.cpython-313-x86_64-linux-gnu.so": "014db0468599ac37034d5161c59aaadeabebc6409dc25169c3063c2c522a2aa5"
+ }
+}

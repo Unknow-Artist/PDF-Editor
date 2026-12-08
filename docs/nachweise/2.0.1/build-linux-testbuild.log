@@ -1,0 +1,196 @@
+
+=== PDF-Engine prüfen (gehärtetes Wheel) ===
+Engine OK: PyMuPDF 1.28.2 / MuPDF 1.28.7 (linux-x86_64), JavaScript nicht eingebaut, PDFED-001 wirksam, 4 native Dateien byte-gleich mit pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl.
+
+=== CVE-Prüfung (native Bestandteile + Python-Pakete) ===
+Hinweis: --cve-offline – keine Abfrage bei pypi.org.
+CVE-Prüfung 2026-12-07 (Liste geprüft: 2026-12-07, online: NEIN, vollständig: NEIN)
+Bestandteile: brotli 1.2.1, cmark-gfm 0.29.0.gfm.13, extract unbekannt (keine Versionsangabe in den Quellen), freetype 2.15.0, gumbo 0.10.1, harfbuzz 13.1.1, jbig2dec 0.20, lcms2mt 2.19, libjpeg 10  25-Jan-2026, mujs 1.3.8, mupdf 1.28.7, openjpeg 2.5.4, pymupdf 1.28.2, python 3.13.18, python-expat 2.9.0, python-zlib 1.3.1.zlib-ng, qt 6.11.3, qt-double-conversion 3.4.0, qt-emoji-segmenter 0.4.0, qt-freetype 2.15.0, qt-harfbuzz 14.6.0, qt-libjpeg-turbo 3.2.0, qt-libpng 1.6.59, qt-md4c 0.6.0, qt-pcre2 10.49, qt-sqlite 3.54.0, qt-tinycbor 7.0, qt-zlib 1.3.2, zint unbekannt (keine Versionsangabe in den Quellen), zlib 1.3.2, zxing-cpp unbekannt (keine Versionsangabe in den Quellen)
+  [Ausnahme] CVE-2026-107080 openjpeg 2.5.4 – unknown: Nur Encoder betroffen; JPX wird im Programm nie kodiert (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113679 harfbuzz 13.1.1 – high: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113679 qt-harfbuzz 14.6.0 – high: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113680 harfbuzz 13.1.1 – unknown: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113680 qt-harfbuzz 14.6.0 – unknown: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [behoben (Korrektur-Commit enthalten)] CVE-2026-38076 jbig2dec 0.20 – high: Korrektur cc37d0931aa7 im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)
+  [Ausnahme] CVE-2026-76844 zlib 1.3.2 – unknown: gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-76844 qt-zlib 1.3.2 – unknown: gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-85091 zlib 1.3.2 – high: gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-85091 qt-zlib 1.3.2 – high: gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] WS-2026-0126 openjpeg 2.5.4 – unknown: Bounds-Check im gebauten Stand vorhanden (Code-Prüfung) (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)
+  [Ausnahme] CVE-2026-118968 qt 6.11.3 – medium: Qt Multimedia ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-116337 qt 6.11.3 – low: Qt Network ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)
+  [Ausnahme] CVE-2026-15037 qt 6.11.3 – low: Qt XML ist nicht im Programm (build.py: prune + verify_bundle, Test qt_test). Entfernen, sobald PySide6 >= 6.12.1 verwendet wird. (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)
+  [nicht erreichbar] CVE-2026-6192 openjpeg 2.5.4 – low: Nur der JPEG-2000-Encoder ist betroffen. Der PDF Editor kodiert nie JPX: MuPDF ruft opj_encode/opj_start_compress nur in source/fitz/encode-jpx.c (fz_write_pixmap_as_jpx) auf; PyMuPDF bietet keine JPX-Ausgabe an und der Programmcode (engine.py, service.py) verwendet sie nicht. Der Decoder (JPXDecode in PDF-Dateien) ist nicht betroffen.
+  [PROBLEM] python 3.13.18: Zweig 3.13 nicht geprüft bzw. ohne aktuelle Windows-Sicherheitsversionen (Release nur mit Python 3.14 >= 3.14.10 (Sicherheitsrelease vom 25.10.2026). 3.11/3.12 erhalten keine Windows-Installationsprogramme mehr (nur Quelltext-Sicherheitsreleases); 3.13 wurde für diese Version nicht geprüft. zlib/expat der Python-Laufzeit gehören zum CPython-Stand (covered_by python).)
+  [PROBLEM] Online-Prüfung (pypi.org, api.osv.dev) ausgelassen (--offline) – UNVOLLSTÄNDIG
+Ergebnis: UNVOLLSTÄNDIG bzw. offene Punkte
+WARNUNG: Prüfung UNVOLLSTÄNDIG bzw. mit offenen Punkten – für einen Release müssten diese erst behoben oder begründet werden (dieser Build ist KEIN geprüfter Release).
+
+=== Programm bauen (Version 2.0.1): Oberfläche ===
+49 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+50 INFO: Python: 3.13.18
+52 INFO: Platform: Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39
+52 INFO: Python environment: /home/claude/ext/venv-hard
+53 INFO: wrote /home/claude/work/pdf-editor/build/PDF-Editor.spec
+54 INFO: Removing temporary files and cleaning cache in /root/.cache/pyinstaller
+58 INFO: Module search paths (PYTHONPATH):
+['/home/claude/work/pdf-editor',
+ '/usr/local/lib/python313.zip',
+ '/usr/local/lib/python3.13',
+ '/usr/local/lib/python3.13/lib-dynload',
+ '/home/claude/ext/venv-hard/lib/python3.13/site-packages',
+ '/home/claude/work/pdf-editor']
+210 INFO: checking Analysis
+210 INFO: Building Analysis because Analysis-00.toc is non existent
+210 INFO: Looking for Python shared library...
+223 INFO: Using Python shared library: /usr/local/lib/libpython3.13.so.1.0
+223 INFO: Running Analysis Analysis-00.toc
+223 INFO: Target bytecode optimization level: 0
+223 INFO: Initializing module dependency graph...
+224 INFO: Initializing module graph hook caches...
+231 INFO: Analyzing modules for base_library.zip ...
+847 INFO: Processing standard module hook 'hook-math.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+861 INFO: Processing standard module hook 'hook-heapq.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+1086 INFO: Processing standard module hook 'hook-encodings.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+2264 INFO: Processing standard module hook 'hook-pickle.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+3444 INFO: Caching module dependency graph...
+3486 INFO: Analyzing /home/claude/work/pdf-editor/pdf_editor.py
+3822 INFO: Processing standard module hook 'hook-sysconfig.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+3825 INFO: Processing standard module hook 'hook-_ctypes.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+3870 INFO: Processing standard module hook 'hook-limits.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/_pyinstaller_hooks_contrib/stdhooks'
+3870 WARNING: collect_data_files - skipping data collection for module 'limits' as it is not a package.
+3888 INFO: Processing standard module hook 'hook-PySide6.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+4022 INFO: Processing standard module hook 'hook-shiboken6.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+4763 INFO: Processing standard module hook 'hook-PySide6.QtCore.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+5954 INFO: Processing standard module hook 'hook-PySide6.QtWidgets.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+6989 INFO: Processing standard module hook 'hook-PySide6.QtGui.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+8011 INFO: Processing standard module hook 'hook-PySide6.QtPrintSupport.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+8200 INFO: Processing module hooks (post-graph stage)...
+8248 INFO: Processing standard module hook 'hook-PySide6.QtDBus.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+8389 INFO: Performing binary vs. data reclassification (146 entries)
+8509 INFO: Looking for ctypes DLLs
+8579 INFO: Analyzing run-time hooks ...
+8580 INFO: Including run-time hook 'pyi_rth_inspect.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/rthooks'
+8583 INFO: Including run-time hook 'pyi_rth_pyside6.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/rthooks'
+8585 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/pre_find_module_path'
+8587 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+8595 INFO: Creating base_library.zip...
+8617 INFO: Looking for dynamic libraries
+10312 WARNING: Library not found: could not resolve 'libxcb-cursor.so.0', dependency of '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PySide6/Qt/plugins/xcbglintegrations/libqxcb-glx-integration.so'.
+10312 WARNING: Library not found: could not resolve 'libxcb-cursor.so.0', dependency of '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PySide6/Qt/plugins/xcbglintegrations/libqxcb-egl-integration.so'.
+10312 WARNING: Library not found: could not resolve 'libxcb-cursor.so.0', dependency of '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PySide6/Qt/plugins/platforms/libqxcb.so'.
+10312 WARNING: Library not found: could not resolve 'libxcb-cursor.so.0', dependency of '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PySide6/Qt/lib/libQt6XcbQpa.so.6'.
+10324 INFO: Warnings written to /home/claude/work/pdf-editor/build/pyi/PDF-Editor/warn-PDF-Editor.txt
+10333 INFO: Graph cross-reference written to /home/claude/work/pdf-editor/build/pyi/PDF-Editor/xref-PDF-Editor.html
+10342 INFO: checking PYZ
+10342 INFO: Building PYZ because PYZ-00.toc is non existent
+10342 INFO: Building PYZ (ZlibArchive) /home/claude/work/pdf-editor/build/pyi/PDF-Editor/PYZ-00.pyz
+10432 INFO: Building PYZ (ZlibArchive) /home/claude/work/pdf-editor/build/pyi/PDF-Editor/PYZ-00.pyz completed successfully.
+10433 WARNING: Ignoring icon; supported only on Windows and macOS!
+10441 INFO: checking PKG
+10441 INFO: Building PKG because PKG-00.toc is non existent
+10441 INFO: Building PKG (CArchive) PDF-Editor.pkg
+10504 INFO: Building PKG (CArchive) PDF-Editor.pkg completed successfully.
+10505 INFO: Bootloader /home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/bootloader/Linux-64bit-intel/run
+10505 INFO: checking EXE
+10505 INFO: Building EXE because EXE-00.toc is non existent
+10505 INFO: Building EXE from EXE-00.toc
+10505 INFO: Copying bootloader EXE to /home/claude/work/pdf-editor/build/pyi/PDF-Editor/PDF-Editor
+10505 INFO: Appending PKG archive to custom ELF section in EXE
+10510 INFO: Building EXE from EXE-00.toc completed successfully.
+10512 INFO: checking COLLECT
+10512 INFO: Building COLLECT because COLLECT-00.toc is non existent
+10512 INFO: Building COLLECT COLLECT-00.toc
+10593 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+10597 INFO: Build complete! The results are available in: /home/claude/work/pdf-editor/dist
+
+=== Programm bauen (Version 2.0.1): PDF-Dienst ===
+55 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+55 INFO: Python: 3.13.18
+57 INFO: Platform: Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39
+57 INFO: Python environment: /home/claude/ext/venv-hard
+58 INFO: wrote /home/claude/work/pdf-editor/build/PDF-Editor-Dienst.spec
+59 INFO: Removing temporary files and cleaning cache in /root/.cache/pyinstaller
+66 INFO: Module search paths (PYTHONPATH):
+['/home/claude/work/pdf-editor',
+ '/usr/local/lib/python313.zip',
+ '/usr/local/lib/python3.13',
+ '/usr/local/lib/python3.13/lib-dynload',
+ '/home/claude/ext/venv-hard/lib/python3.13/site-packages',
+ '/home/claude/work/pdf-editor']
+209 INFO: checking Analysis
+210 INFO: Building Analysis because Analysis-00.toc is non existent
+210 INFO: Looking for Python shared library...
+220 INFO: Using Python shared library: /usr/local/lib/libpython3.13.so.1.0
+220 INFO: Running Analysis Analysis-00.toc
+220 INFO: Target bytecode optimization level: 0
+220 INFO: Initializing module dependency graph...
+221 INFO: Initializing module graph hook caches...
+227 INFO: Analyzing modules for base_library.zip ...
+704 INFO: Processing standard module hook 'hook-encodings.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+1445 INFO: Processing standard module hook 'hook-math.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+1722 INFO: Processing standard module hook 'hook-heapq.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+2630 INFO: Processing standard module hook 'hook-pickle.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+3947 INFO: Caching module dependency graph...
+3985 INFO: Analyzing /home/claude/work/pdf-editor/pdf_service.py
+4030 INFO: Processing standard module hook 'hook-sysconfig.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+4034 INFO: Processing standard module hook 'hook-_ctypes.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+4084 INFO: Processing standard module hook 'hook-limits.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/_pyinstaller_hooks_contrib/stdhooks'
+4084 WARNING: collect_data_files - skipping data collection for module 'limits' as it is not a package.
+5563 INFO: Processing standard module hook 'hook-pymupdf.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/_pyinstaller_hooks_contrib/stdhooks'
+7290 INFO: Processing standard module hook 'hook-difflib.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+7547 INFO: Processing standard module hook 'hook-platform.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+7697 INFO: Processing standard module hook 'hook-webbrowser.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+7969 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+8051 INFO: Processing standard module hook 'hook-xml.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+9257 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks'
+10912 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/pre_safe_import_module'
+10912 INFO: SetuptoolsInfo: initializing cached setuptools info...
+11693 INFO: Analyzing hidden import 'geom'
+11703 INFO: Analyzing hidden import 'fonts'
+11706 INFO: Processing module hooks (post-graph stage)...
+11767 INFO: Performing binary vs. data reclassification (1 entries)
+11770 INFO: Looking for ctypes DLLs
+11812 INFO: Analyzing run-time hooks ...
+11815 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/rthooks'
+11817 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/rthooks'
+11819 INFO: Including run-time hook 'pyi_rth_inspect.py' from '/home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/hooks/rthooks'
+11828 INFO: Creating base_library.zip...
+11844 INFO: Looking for dynamic libraries
+11924 INFO: Warnings written to /home/claude/work/pdf-editor/build/pyi-dienst/PDF-Editor-Dienst/warn-PDF-Editor-Dienst.txt
+11941 INFO: Graph cross-reference written to /home/claude/work/pdf-editor/build/pyi-dienst/PDF-Editor-Dienst/xref-PDF-Editor-Dienst.html
+11952 INFO: checking PYZ
+11952 INFO: Building PYZ because PYZ-00.toc is non existent
+11952 INFO: Building PYZ (ZlibArchive) /home/claude/work/pdf-editor/build/pyi-dienst/PDF-Editor-Dienst/PYZ-00.pyz
+12316 INFO: Building PYZ (ZlibArchive) /home/claude/work/pdf-editor/build/pyi-dienst/PDF-Editor-Dienst/PYZ-00.pyz completed successfully.
+12320 WARNING: Ignoring icon; supported only on Windows and macOS!
+12328 INFO: checking PKG
+12328 INFO: Building PKG because PKG-00.toc is non existent
+12328 INFO: Building PKG (CArchive) PDF-Editor-Dienst.pkg
+12336 INFO: Building PKG (CArchive) PDF-Editor-Dienst.pkg completed successfully.
+12336 INFO: Bootloader /home/claude/ext/venv-hard/lib/python3.13/site-packages/PyInstaller/bootloader/Linux-64bit-intel/run
+12336 INFO: checking EXE
+12336 INFO: Building EXE because EXE-00.toc is non existent
+12336 INFO: Building EXE from EXE-00.toc
+12336 INFO: Copying bootloader EXE to /home/claude/work/pdf-editor/build/pyi-dienst/PDF-Editor-Dienst/PDF-Editor-Dienst
+12336 INFO: Appending PKG archive to custom ELF section in EXE
+12347 INFO: Building EXE from EXE-00.toc completed successfully.
+12348 INFO: checking COLLECT
+12348 INFO: Building COLLECT because COLLECT-00.toc is non existent
+12348 INFO: Building COLLECT COLLECT-00.toc
+12381 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+12381 INFO: Build complete! The results are available in: /home/claude/work/pdf-editor/dist/PDF-Editor
+Entfernt (nicht benötigt): 20 Dateien, z. B. _internal/PySide6/Qt/plugins/generic/libqevdevkeyboardplugin.so, _internal/PySide6/Qt/plugins/generic/libqevdevmouseplugin.so, _internal/PySide6/Qt/plugins/generic/libqevdevtabletplugin.so, _internal/PySide6/Qt/plugins/generic/libqevdevtouchplugin.so, _internal/PySide6/Qt/plugins/generic/libqtuiotouchplugin.so, _internal/PySide6/Qt/plugins/iconengines/libqsvgicon.so, _internal/PySide6/Qt/plugins/imageformats/libqgif.so, _internal/PySide6/Qt/plugins/imageformats/libqicns.so
+DLL-Positivlisten: Oberfläche 148, PDF-Dienst 10 Bibliotheken
+
+=== Programm prüfen (Bestandteile, Engine, Sandbox-Selbsttest) ===
+PDF-Dienst in der Sandbox gestartet: linux-dev, 11 innere + 3 äussere Prüfungen bestanden; MuPDF 1.28.7, JavaScript nicht eingebaut, Signier-Funktionen gesperrt (15), PDFED-001 wirksam.
+Oberfläche: PDF-Engine nicht geladen; Qt 6.11.3, Bildleser bmp, pbm, pgm, png, ppm, xbm, xpm, Module PySide6.QtCore, PySide6.QtGui, PySide6.QtWidgets.
+Hinweis: fest im Python-Interpreter übersetzt (nicht entfernbar): _socket, _ssl – Netzwerk ist zur Laufzeit gesperrt; für Windows-Builds python.org-Python verwenden.
+
+=== Bibliotheken im Programm prüfen (Versionen, Abhängigkeiten, Zuordnung) ===
+176 native Dateien erfasst (Qt 6.11.3, Python 3.13.18), 0 ohne Zuordnung.
+SBOM: /home/claude/work/pdf-editor/output/PDF-Editor-2.0.1-sbom.cdx.json (229 Einträge)
+Dateiliste: /home/claude/work/pdf-editor/output/PDF-Editor-2.0.1-dateien.txt
+OK: /home/claude/work/pdf-editor/dist/PDF-Editor/PDF-Editor
+OK: /home/claude/work/pdf-editor/dist/PDF-Editor/PDF-Editor-Dienst/PDF-Editor-Dienst
