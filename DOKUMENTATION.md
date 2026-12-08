@@ -1,6 +1,6 @@
 # PDF Editor – Dokumentation
 
-> **Version 1.9.4** · Stand 30.11.2026
+> **Version 2.0.1** · Stand 07.12.2026 · Sicherheitsprüfung und Korrekturen: [docs/SECURITY_AUDIT_2.0.1.md](docs/SECURITY_AUDIT_2.0.1.md), [docs/SECURITY_FIXES_2.0.1.md](docs/SECURITY_FIXES_2.0.1.md) · Vorgänger: [docs/AENDERUNGEN_2.0.0.md](docs/AENDERUNGEN_2.0.0.md)
 > Bedienung und Installation: siehe [README.md](README.md). Diese Dokumentation beschreibt die technischen Details der aktuellen Version: wo das Programm Daten ablegt, wie es Sicherheit und Datenschutz umsetzt und wie man es selbst baut.
 
 ## Inhalt
@@ -16,30 +16,37 @@
 
 | | |
 |---|---|
-| Plattform | Windows 10 / 11, 64 Bit |
-| Programmiersprache | Python 3.11 – 3.14 |
-| Bibliotheken | PyMuPDF 1.28.2 (PDF-Engine MuPDF), PySide6 6.11.3 (Qt-Oberfläche, Qt 6.11.3), fontTools 4.68.0 |
+| Plattform | Windows 10 / 11, 64 Bit (Sandbox für Windows 11 ausgelegt) |
+| Programmiersprache | Python 3.14 für Releases (3.11 – 3.14 baubar) |
+| Bibliotheken | Oberfläche: PySide6 6.11.3 (Qt 6.11.3). PDF-Dienst: gehärtete PDF-Engine PyMuPDF 1.28.2 + MuPDF 1.28.7 (selbst gebaut, ohne PDF-JavaScript, FreeType 2.15.0, Korrektur PDFED-001), fontTools 4.68.0 |
+| Architektur | Zwei Programme: Oberfläche `PDF-Editor.exe` (ohne PDF-Engine) und PDF-Dienst `PDF-Editor-Dienst.exe` (ohne Qt) in einer Windows-Sandbox (AppContainer, eingeschränktes Token, Job-Objekt, Mitigationen); Verbindung nur über eine geprüfte Pipe-Schnittstelle |
 | Installer | Inno Setup 6 |
-| Netzwerk | keines – das Programm arbeitet vollständig offline |
+| Netzwerk | keines – das Programm arbeitet vollständig offline; der PDF-Dienst ist vom Betriebssystem vom Netzwerk getrennt (AppContainer) |
 
 ### Projektdateien
 
 | Datei | Zweck |
 |---|---|
-| `pdf_editor.py` | Hauptprogramm: Fenster, Werkzeuge, Seitenverwaltung, Speichern, Drucken. Versionsnummer oben (`APP_VERSION`) |
-| `security.py` | Sicherheit & Datenschutz: Grenzen, Prüfprozess, sicheres Öffnen/Speichern, Schwärzen, Bereinigen, Netzwerksperre, verschlüsselte Unterschrift |
-| `boxes.py` | Verschiebbare Textfelder, Formeln und Bilder (als PDF-Objekte im Seiteninhalt) |
-| `textengine.py` | Text mit beliebigen Zeichen: Ersatzschriften pro Zeichen, Zeilenumbruch, gedrehte Seiten, fett/kursiv/hoch/tief |
-| `formula.py` | Formelsatz (LaTeX-ähnlich) |
-| `dialogs.py` | Alle Dialoge |
-| `theme.py` | Helles/dunkles Design |
-| `build.bat`, `build.py` | Programm und Setup bauen |
-| `installer/setup.iss` | Installer-Definition: Installation, Update, Deinstallation |
-| `requirements.txt`, `requirements-build.txt`, `requirements-pip.txt` | Python-Pakete (Programm, Build, pip selbst) mit festen Versionen und SHA-256-Hashes |
-| `cve_check.py`, `cve_review.json` | CVE-Prüfung beim Bauen und die geprüfte Liste bekannter Lücken mit begründeten Ausnahmen (4.6) |
+| `pdf_editor.py` | Oberfläche: Fenster, Werkzeuge, Seitenverwaltung, Speichern, Drucken – **ohne PDF-Engine** (Importsperre). Versionsnummer oben (`APP_VERSION`) |
+| `pdf_service.py` | Einstieg des PDF-Dienstes (eigene Programmdatei, ohne Qt) |
+| `service.py` | PDF-Dienst: alle PDF-Operationen (65 Operationen, transaktional), Prüfungen beim Öffnen und der gespeicherten Datei |
+| `engine.py` | PDF-Logik im Dienst: Grenzen, JavaScript aus, Signier-Sperre, Schwärzen und Prüfen, Bereinigen, Restsuche (blockweise), Anhänge |
+| `sandbox.py` | Sandbox: Windows (AppContainer, Token, Job, Mitigationen, Prüfungen von innen und aussen), Linux-Entwicklungs-Sandbox |
+| `client.py`, `ipc.py`, `protocol.py` | Schnittstelle Oberfläche ↔ Dienst: Rahmenformat, strenges JSON, Schemas jeder Operation, Grenzen, Zeitlimits |
+| `geom.py`, `fonts.py`, `formats.py` | Geometrie ohne Engine (Oberfläche), Schriftenverzeichnis, Bildformat-Erkennung am Inhalt (Dienst) |
+| `security.py` | Oberflächenseitige Sicherheit: Importsperre, Dateigrenzen, atomares Speichern, Netzwerksperre, verschlüsselte Unterschrift |
+| `boxes.py`, `textengine.py`, `textblocks.py`, `formula.py` | Textfelder/Formeln/Bilder, Textsatz, Textblöcke, Formelsatz – nur im PDF-Dienst |
+| `dialogs.py`, `theme.py` | Dialoge, helles/dunkles Design |
+| `build.bat`, `build.py` | Engine, Programm und Setup bauen und prüfen |
+| `tools/build_pymupdf.py`, `engine-build.lock.json`, `patches/` | Reproduzierbarer Bau der gehärteten PDF-Engine, Ergebnis-Lock (Commits, SHA-256), lokale Korrektur PDFED-001 |
+| `installer/setup.iss` | Installer-Definition: Installation, Rechte für den Dienst, Update, Deinstallation |
+| `requirements*.txt` | Python-Pakete (Programm, Build, pip, Engine-Werkzeuge) mit festen Versionen und SHA-256-Hashes |
+| `cve_check.py`, `cve_review.json` | CVE-Prüfung beim Bauen (alle nativen Bestandteile, PyPI, OSV) und die geprüfte Liste (4.6) |
 | `tests/` | Automatische Tests (`run_all.py` startet alle) |
-| `docs/screenshots/` | Bilder für das README |
-| `docs/AENDERUNGEN_1.9.3.md` | Was sich in dieser Version geändert hat (inkl. Prüfbericht und Testergebnissen) |
+| `docs/AENDERUNGEN_2.0.0.md` | Bericht zur Sicherheitsüberarbeitung 2.0.0 (Architektur, Sandbox, IPC, CVEs, SBOM, Tests, Risiken) |
+| `docs/SECURITY_AUDIT_2.0.1.md`, `docs/SECURITY_FIXES_2.0.1.md` | Sicherheitsprüfung 2.0.1 (Befunde, Status, Tests, offene Punkte) und Beschreibung der Korrekturen |
+| `limits.py`, `pdfstreams.py`, `dllguard.py`, `clipimg.py`, `secstate.py` | ab 2.0.1: zentrale Grenzen, begrenztes Entpacken, DLL-Positivliste, Zwischenablage ohne Dekodierung, Sicherheitszustände |
+| `docs/AUFRUFSTELLEN_2.0.0.md`, `docs/nachweise/` | Migrierte Engine-Aufrufstellen; Testprotokolle, CVE-Bericht, SBOM und Dateiliste des Linux-Testbuilds |
 
 ---
 
@@ -56,7 +63,7 @@
 | **Für alle Benutzer** (mit Adminrechten) | `C:\Program Files\PDF Editor\` | `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\PDF Editor.lnk` | `C:\Users\Public\Desktop\PDF Editor.lnk` |
 | **Nur für mich** (ohne Adminrechte) | `%LOCALAPPDATA%\Programs\PDF Editor\` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\PDF Editor.lnk` | `%USERPROFILE%\Desktop\PDF Editor.lnk` |
 
-Inhalt des Programmordners: `PDF-Editor.exe`, Ordner `_internal\` (Bibliotheken), `unins000.exe` und `unins000.dat` (Deinstallation).
+Inhalt des Programmordners: `PDF-Editor.exe` (Oberfläche), Ordner `_internal\` (Bibliotheken der Oberfläche), Ordner `PDF-Editor-Dienst\` (PDF-Dienst mit eigener `_internal\`), `DATEIEN-SHA256.txt` (Prüfliste aller Programmdateien), `unins000.exe` und `unins000.dat` (Deinstallation). Das Setup gibt «ALLE ANWENDUNGSPAKETE» (`S-1-15-2-1`) Lese-/Ausführrecht auf den Programmordner, damit der Dienst im AppContainer starten kann (unter «Programme» ist das ohnehin Windows-Standard).
 
 ### 2.2 Registry (Win+R → `regedit`)
 
@@ -77,7 +84,8 @@ Inhalt des Programmordners: `PDF-Editor.exe`, Ordner `_internal\` (Bibliotheken)
 | Ort | Inhalt |
 |---|---|
 | `%APPDATA%\Timo\PDF Editor\unterschrift.dat` | Gespeicherte Unterschrift – **nur** wenn «Für später speichern» angehakt wurde, **verschlüsselt** mit Windows DPAPI (nur dein Windows-Konto kann sie lesen) |
-| `%APPDATA%\Timo\PDF Editor\check_*.svg` | Häkchen-Grafiken für Kontrollkästchen der Oberfläche |
+| `%APPDATA%\Timo\PDF Editor\check_*.png` | Häkchen-Grafiken für Kontrollkästchen der Oberfläche |
+| `%LOCALAPPDATA%\Packages\timo.pdfeditor.pdfservice\` | Von Windows angelegtes AppContainer-Profil des PDF-Dienstes (leer; der Dienst schreibt keine Dateien). Wird bei der Deinstallation entfernt (`PDF-Editor.exe --remove-sandbox-profile`) |
 | `.~pdfeditor-*.tmp` im Ordner einer gespeicherten PDF | Zwischendatei während des Speicherns. Bleibt nur nach Absturz/Stromausfall liegen und wird beim nächsten Öffnen/Speichern in diesem Ordner automatisch entfernt (nur eigene Dateien dieses Musters, älter als 15 Minuten) |
 
 Verlauf, Unterschrift und Einstellungen lassen sich im Programm löschen: **Datei → Datenschutz & gespeicherte Daten…** (dort ist auch «Verlauf führen» abschaltbar).
@@ -112,7 +120,8 @@ $paths = @(
   "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\PDF Editor.lnk",
   "$env:PUBLIC\Desktop\PDF Editor.lnk",
   "$([Environment]::GetFolderPath('Desktop'))\PDF Editor.lnk",
-  "$env:APPDATA\Timo\PDF Editor"
+  "$env:APPDATA\Timo\PDF Editor",
+  "$env:LOCALAPPDATA\Packages\timo.pdfeditor.pdfservice"
 )
 foreach ($p in $paths) { if (Test-Path $p) { Remove-Item $p -Recurse -Force; "entfernt: $p" } }
 if ((Test-Path "$env:APPDATA\Timo") -and -not (Get-ChildItem "$env:APPDATA\Timo" -Force)) { Remove-Item "$env:APPDATA\Timo" }
@@ -144,6 +153,7 @@ if (Test-Path 'HKCU:\Software\Timo') {
 ## 3. Sicherheit & Datenschutz
 
 ### 3.1 Grundsätze
+- **Isolierter PDF-Dienst:** Fremde PDF-Daten verarbeitet ausschliesslich der PDF-Dienst in der Sandbox (3.3). Die Oberfläche enthält keine PDF-Engine (Importsperre und getrennte Programmdateien) und erhält nur geprüfte Ergebnisse (Seitengeometrie, Texte, Rechtecke, Bildpunkte, PDF-Bytes zum Speichern).
 - **Vollständig offline:** keine Netzwerkverbindungen, keine Telemetrie, kein Tracking, keine Lizenzabfrage, keine automatischen Updates oder Uploads, keine Konten. Netzwerkzugriffe sind im Programm zusätzlich gesperrt (Anwendungsschutz, siehe 3.8 – **keine** Garantie des Betriebssystems). Qt-Netzwerkmodul, TLS-Plugins und Python-HTTP/SSL-Module sind nicht im Programm enthalten.
 - **Nichts wird ausgeführt:** JavaScript und PDF-Aktionen in PDFs werden nie ausgeführt, Links nie geöffnet, Anhänge und Programme nie gestartet.
 - **Keine Hintergrundprozesse:** keine Dienste, keine Autostart-Einträge, keine geplanten Aufgaben, keine Logdateien. Zugriffe nur auf die Dateien, die du öffnest/speicherst, die Einstellungen (`HKCU\Software\Timo\PDF Editor`), den Ordner `%APPDATA%\Timo\PDF Editor` und die installierten Schriften (nur lesen).
@@ -154,42 +164,58 @@ if (Test-Path 'HKCU:\Software\Timo') {
 
 | Grenze | Wert | Wirkung |
 |---|---|---|
-| Dateigrösse PDF | 512 MB | grössere Dateien werden abgelehnt, **bevor** sie gelesen werden |
-| Seiten | 10'000 | darüber: Ablehnung |
-| PDF-Objekte | 5'000'000 | darüber: Ablehnung («zu komplex») |
-| Eingebettete Dateien | 1'000 Stück / 512 MB | darüber: Ablehnung |
-| Anmerkungen pro Seite | 20'000 | darüber: Ablehnung |
-| Formularfelder / Wertlänge | 50'000 / 1 Mio. Zeichen | darüber: Ablehnung |
+| Dateigrösse PDF | Standard 200 MB, höchstens 512 MB | über 512 MB: Ablehnung, **bevor** gelesen wird; 200–512 MB: Warnung und ausdrückliche Bestätigung («erweiterte Grenzen») |
+| Seiten | Standard 3'000, höchstens 10'000 | wie oben (Bestätigung bzw. Ablehnung) |
+| PDF-Objekte | Standard 1'000'000, höchstens 5'000'000 | wie oben |
+| Eingebettete Dateien | 1'000 Stück / 512 MB (angegebene **und** tatsächliche Rohgrösse, alle Fundorte) | darüber: Ablehnung |
+| Anmerkungen pro Seite / im Dokument | 2'000 / 50'000 | darüber: Ablehnung (lineare Zählung; die Engine-Funktion `annots()` braucht quadratische Zeit) |
+| Formularfelder / Wertlänge | 10'000 / 1 Mio. Zeichen | darüber: Ablehnung |
 | Lesezeichen | 100'000 | darüber: Ablehnung |
 | Pixel pro gerenderter Seite | 40 Mio. | riesige Seiten werden mit reduzierter Auflösung angezeigt/exportiert/gedruckt |
 | Bilddatei zum Einfügen | 100 MB / 100 Megapixel; nur PNG, JPEG, BMP, GIF, TIFF (am **Inhalt** erkannt, nicht an der Endung) | Bild-«Bomben» und andere Bildformate (SVG, TGA, WebP, ICO, XPM …) werden vor dem Laden abgewiesen |
 | Rückgängig-Speicher | 768 MB | bei sehr grossen PDFs automatisch weniger Rückgängig-Schritte |
 | Textfeld-Daten | 200 KB, 50'000 Zeichen, 5'000 Teile | ungültige Daten werden ignoriert |
 | Formeln | 2'000 Zeichen, 24 Ebenen | Fehlermeldung |
-| **Prüfprozess: Zeit** | 120 s (auch CPU-Zeit) | danach abgebrochen, PDF abgelehnt |
-| **Prüfprozess: Arbeitsspeicher** | 3 GB | darüber: Abbruch, PDF abgelehnt |
-| Prüfprozess: Darstellung jeder Seite | 500'000 Pixel | Probedarstellung verkleinert |
-| Anhänge durchsuchen | 50 MB je Anhang, 200 MB zusammen, 20 eingebettete PDFs, 5'000 ZIP-Einträge | darüber: «nicht geprüft» |
-| Datenströme durchsuchen (Schwärzungsprüfung) | 20 MB je Strom, 300 MB zusammen | darüber: «nicht durchsuchbar» |
+| **PDF-Dienst: Zeit** | je Operation fest (`protocol.py`, z. B. Öffnen 300 s, Darstellen 30 s, Speichern 600 s, Prüfung der gespeicherten Datei 900 s) | danach wird der Dienst beendet, Meldung, Dokument unverändert |
+| **PDF-Dienst: Arbeitsspeicher** | 4 GB (Windows-Job-Objekt; Linux-Entwicklung: 6 GB Adressraum) | darüber: Dienst beendet, Meldung |
+| PDF-Dienst: Prozesse | höchstens 1 (Job), Prozessstart zusätzlich per Mitigation verboten | – |
+| Schnittstelle | JSON höchstens 16 MB je Nachricht, Binärteil je Operation begrenzt (z. B. PDF 512 MB, Dokumentstand 1 GB) | Verbindung wird verworfen |
+| Prüfung beim Öffnen: Darstellung jeder Seite | 500'000 Pixel | Probedarstellung verkleinert |
+| Anhänge durchsuchen | 50 MB je Anhang (beim Entpacken gezählt – Abbruch, bevor mehr im Speicher liegt), 200 MB zusammen, 20 eingebettete PDFs, Tiefe 3, 2'000 Anhänge, 5'000 ZIP-Einträge | darüber: «nicht geprüft» mit Dateiname und Grund |
+| Datenströme durchsuchen (Schwärzungsprüfung) | 20 MB je Strom, 300 MB zusammen, höchstens 8 Filter hintereinander | darüber: «nicht durchsuchbar» mit Grund und Objektnummern |
+| Inhalts-/Formular-Datenströme lesen und bearbeiten | 64 MB je Strom (entpackt) | darüber: Fehlermeldung, nichts geändert |
+| Bildabgleich der Endprüfung | 100 Megapixel je Bild, 2 Mrd. Pixel zusammen | darüber: «nicht geprüft» |
 
-Die Werte stehen oben in `security.py`. Vor dem Einlesen wird nur die Dateigrösse geprüft; alle anderen Grenzen prüft zuerst der Prüfprozess (3.3).
+Ab 2.0.1 stehen **alle** Werte zentral in `limits.py` (eine Quelle für Oberfläche, Dienst und Schnittstelle; `limits.consistency_problems()` prüft im Selbsttest, dass sie sich nicht widersprechen). Die Oberfläche prüft vor dem Einlesen nur die Dateigrösse; alle anderen Grenzen prüft der PDF-Dienst (3.3). **Erweiterte Grenzen** gelten nur für die eine Datei, nach Warnung und Bestätigung (Vorgabe «Nein»); die harten Höchstgrenzen, die Speichergrenze des Dienstes, die Sandbox und alle Prüfungen bleiben unverändert. Die Zustandsanzeige meldet dann «Erhöhte Ressourcenbelastung».
 
-### 3.3 Öffnen und Prüfprozess
-Ablauf: Grösse prüfen → Datei einlesen und Inhalts-Fingerabdruck (SHA-256) bilden → **Prüfprozess** (bei Passwortschutz: Passwort abfragen, im Prüfprozess entsperren und prüfen) → die **vom Prüfprozess neu geschriebene Fassung** aus dem Speicher öffnen (Original wird nicht gesperrt) → JavaScript abschalten **und die Abschaltung prüfen** → Seiten-/Objektgrenzen prüfen. Automatisch reparierte Dateien werden gemeldet.
+**Entpacken (ab 2.0.1):** Datenströme und Anhänge entpackt der Dienst mit einer eigenen, begrenzten Decoderkette (`pdfstreams.py`: FlateDecode mit Prüfung auf Ende, Restdaten und abgeschnittene Daten, LZW, ASCIIHex, ASCII85, RunLength, Prädiktoren TIFF 2/PNG 10–15, auch hintereinander). Andere Filter (z. B. Bildkomprimierungen) gelten als «nicht prüfbar» – nie stillschweigend als geprüft.
 
-**Prüfprozess:** Jede fremde PDF (Öffnen, Einfügen, Anhängen, Zuletzt geöffnet, Hineinziehen) wird zuerst in einem **eigenen Prozess** verarbeitet – dieselbe EXE mit `--pdf-probe`, ohne Fenster, Daten nur über eine Pipe (es entstehen keine Dateien).
-- **Grenzen (fail-closed):** Windows-Job-Objekt mit 3 GB Speicher, CPU-Zeitgrenze, **keine weiteren Prozesse**, niedrigere Priorität, Netzwerksperre; unter Linux/macOS (Entwicklung) `setrlimit`. Der Prüfprozess **liest die Grenzen zurück** (Windows: `IsProcessInJob`/`QueryInformationJobObject`, sonst `getrlimit`). Sind sie nicht bestätigt, verarbeitet er nichts; das Hauptprogramm verlangt die Bestätigung (`limited`) und lehnt sonst ab. Der Hauptprozess bricht nach 120 Sekunden ab.
-- **Im Prüfprozess geschieht:** Öffnen, Entsperren, JavaScript-Abschaltung, Seiten-/Objektgrenzen, Anmerkungen, Formularfelder und Feldwerte, eingebettete Dateien, Lesezeichen, **jede Seite verkleinert darstellen**, Text der ersten 20 Seiten vollständig lesen, aktive Inhalte erkennen, die PDF **vollständig neu schreiben** und die neue Fassung zur Kontrolle öffnen. Das Hauptprogramm erhält nur diese neue Fassung.
-- **Anhänge** werden ebenfalls nur im Prüfprozess entpackt und durchsucht (siehe 3.5).
-- **Verhalten:** Stürzt die PDF-Engine im Prüfprozess ab, hängt sie oder überschreitet sie eine Grenze, wird die PDF **nicht geöffnet** und verständlich gemeldet; das bisher offene Dokument bleibt unverändert. Lässt sich der Prüfprozess nicht starten, wird ebenfalls nichts geöffnet.
-- **Was das nicht leistet:** Darstellung, Bearbeitung und Speichern der neu geschriebenen Fassung laufen im Hauptprogramm mit derselben PDF-Engine. Der Prüfprozess ist keine Sandbox (gleiche Benutzerrechte).
+### 3.3 PDF-Dienst und Sandbox
+**Aufteilung:** Die Oberfläche (`PDF-Editor.exe`) liest eine Datei nur als Bytes (Grössengrenze vor dem Lesen) und reicht sie an den **PDF-Dienst** (`PDF-Editor-Dienst\PDF-Editor-Dienst.exe`) weiter. Öffnen, Entsperren, Prüfen, Darstellen, Text lesen, Bearbeiten, Schwärzen, Bereinigen, Bilder dekodieren (PNG/JPEG/BMP/GIF/TIFF, am Inhalt erkannt), Anhänge durchsuchen, Exportieren und die Prüfung der gespeicherten Datei geschehen **nur im Dienst**. Die Oberfläche kann die PDF-Engine nicht laden (Importsperre; im fertigen Programm ist sie gar nicht enthalten), der Dienst enthält kein Qt.
 
-**Aktive Inhalte** (JavaScript, automatische Aktionen, Programmstart-Links, Formular-Übermittlung, Anhänge, Multimedia) werden beim Öffnen erkannt und als **Sicherheitshinweis** in der Statusleiste gemeldet – ausgeführt wird davon nichts.
+**Sandbox (Windows 11):** Der Dienst wird angehalten erzeugt (ab 2.0.1 `CreateProcessW` mit AppContainer-Attribut, `CREATE_SUSPENDED` – braucht kein Privileg, funktioniert auch für Standardbenutzer) mit
+- **Privilegien:** am angehaltenen Prozess werden alle Privilegien ausser SeChangeNotify endgültig entfernt (`SE_PRIVILEGE_REMOVED`); geprüft wird gegen eine Positivliste (nur SeChangeNotify erlaubt),
+- **AppContainer** «Timo.PDFEditor.PdfService» **ohne Fähigkeiten** (Integritätsstufe niedrig): kein Netzwerk (auch nicht localhost), kein Zugriff auf Benutzerdateien, kein Schreiben ausserhalb des eigenen Profils,
+- **Job-Objekt:** höchstens 1 Prozess, 4 GB, Ende beim Schliessen, Absturz ohne Dialog, UI-Einschränkungen (Zwischenablage, Desktop, Systemeinstellungen, globale Atome, fremde Fenster),
+- **Mitigationen:** keine Kindprozesse, kein dynamischer Code, DLLs nur lokal/nicht mit niedriger Integrität/System32 bevorzugt, keine Nicht-System-Schriften über GDI, keine Erweiterungspunkte, strikte Handles, ASLR, Heap-Abbruch, Modul-Manipulationsschutz, Spectre-Schutz,
+- nur den zwei **Pipe-Enden** als vererbte Handles.
+
+Vor dem Fortsetzen prüft die Oberfläche **von aussen** (Token, Integritätsstufe, Fähigkeiten, Privilegien, Job, Grenzen, DEP und weitere Mitigationen); der Dienst prüft **von innen** dieselben Werte und macht praktische Proben (Netzwerk verweigert, Testdatei im Benutzerordner nicht lesbar und nicht schreibbar, Programmordner nicht schreibbar, Profil nicht auflistbar, Prozessstart verweigert, kein Qt geladen). Es gibt im Programm **keine** Startvariante mit weniger Schutz (auch nicht für die Diagnose).
+
+**DLL-Positivliste (ab 2.0.1, `dllguard.py`):** Oberfläche und Dienst setzen als ersten Schritt die sichere DLL-Suchreihenfolge (`SetDefaultDllDirectories`: Programmordner, System32 – nicht `PATH`, nicht der aktuelle Ordner). Beim Bauen entsteht je Anwendung `dll-positivliste.json` (relativer Pfad + SHA-256 jeder DLL/PYD). Geprüft werden alle geladenen Bibliotheken: Programmdateien müssen in der Liste stehen und unverändert sein; Systemdateien müssen aus System32/WinSxS stammen und TrustedInstaller/SYSTEM/Administratoren gehören; der Pfad wird über den geöffneten Dateihandle aufgelöst (Verknüpfungen zählen nicht). Alles andere (Benutzer-, Download-, Temp-, Netzwerkordner) ist ein Verstoss: Die Oberfläche startet nicht, der Dienst meldet die Prüfung als nicht bestanden (keine Verarbeitung). Der Dienst prüft nach dem Laden der Engine und **vor jeder Anfrage** erneut und beendet sich bei einem Verstoss. **Ausnahme für Sicherheitsprodukte:** Lädt z. B. ein Virenschutz eine eigene DLL in die Prozesse, kann ein Administrator genau diese Datei in `dll-ausnahmen.json` im Programmordner zulassen: `{"files": {"C:\\Program Files\\Hersteller\\x.dll": "<SHA-256>"}}` – nur exakter Pfad mit exaktem Inhalt, keine Ordner, keine Platzhalter.
+
+**Zustandsanzeige (ab 2.0.1):** Rechts in der Statusleiste steht ständig der Sicherheitszustand des Dokuments: «Geprüft», «Nicht vollständig überprüft», «Aktive Inhalte erkannt (nicht ausgeführt)», «Eingebettete Dateien enthalten», «Erhöhte Ressourcenbelastung», «PDF-Dienst beendet», «Schwärzung verifiziert», «Schwärzung nicht verifizierbar», «Schwärzung mit bekannten Resten gespeichert», «Bereinigung nicht bestätigt». Grün erscheint nur, wenn **alle** zugehörigen Prüfungen vollständig liefen. **Schlägt ein Schritt oder eine Prüfung fehl, wird nichts geöffnet** – es gibt keinen Rückfall auf eine Verarbeitung ohne Sandbox. Unter Linux (nur Entwicklung/Tests) gibt es eine Entwicklungs-Sandbox (Namensräume, Landlock, no_new_privs, Ressourcengrenzen); sie ist **kein** Nachweis für Windows.
+
+**Ablauf beim Öffnen** (im Dienst): Grenzen prüfen → bei Passwortschutz entsperren → JavaScript abschalten und die Abschaltung prüfen → Anmerkungen, Formularfelder, Anhänge, Lesezeichen, Seiten (verkleinerte Probedarstellung jeder Seite, Text der ersten 20 Seiten) → aktive Inhalte erkennen → **vollständig neu schreiben** und die neue Fassung öffnen. Die Oberfläche erhält davon nur die Seitengeometrie und den Dokumentstand als Wiederherstellungspunkt.
+
+**Absturz, Hänger, ungültige Antwort:** Der Dienst wird beendet, die Oberfläche bleibt bedienbar und meldet es verständlich; beim nächsten Bedarf startet ein neuer Dienst und lädt den letzten bestätigten Stand. Antwortet ein (kompromittierter) Dienst nicht schemagerecht, wird er ebenfalls beendet – die Oberfläche führt aus seinen Antworten nie etwas aus (keine Pfade, Befehle oder Objekte, nur geprüfte Zahlen, Texte und Bildpunkte).
+
+**Aktive Inhalte** (JavaScript, automatische Aktionen, Programmstart-Links, Formular-Übermittlung, Anhänge, Multimedia) werden beim Öffnen erkannt und als **Sicherheitshinweis** gemeldet – ausgeführt wird davon nichts; die Engine enthält gar kein PDF-JavaScript mehr.
 
 ### 3.4 Speichern
 1. Schreiben in eine Zwischendatei `.~pdfeditor-*.tmp` im Zielordner (immer vollständig neu, nie «inkrementell» – keine alten Fassungen in der Datei),
 2. auf die Festplatte zwingen (fsync),
-3. **Zwischendatei neu öffnen und prüfen** (lesbar, Passwort korrekt, Seitenzahl stimmt; bei geschwärzten Dokumenten zusätzlich die Schwärzungsprüfung),
+3. **Zwischendatei zurücklesen und in einem frischen PDF-Dienst prüfen**, der das bearbeitete Dokument nie gesehen hat (lesbar, Passwort korrekt, Seitenzahl stimmt, SHA-256 der gelesenen Bytes = geschriebene Bytes; bei geschwärzten Dokumenten zusätzlich die vollständige Schwärzungsprüfung der gespeicherten Datei),
 4. erst dann das Original **atomar** ersetzen.
 
 Bei jedem Fehler (Festplatte voll, keine Rechte, Datei gesperrt, defekte Ausgabe, Schwärzungsreste) bleibt das Original **unverändert** und die Zwischendatei wird gelöscht. Das gilt für alle Speicherwege (Speichern, Speichern unter, verkleinert, geschützt, Seiten als neue PDF). Wurde die Datei seit dem Öffnen von einem anderen Programm geändert (erkannt über Grösse **und SHA-256 des Inhalts**), fragt der Editor vor dem Überschreiben.
@@ -215,7 +241,7 @@ Der PDF Editor schwärzt **nicht** durch Überdecken. Der Inhalt wird aus der Da
 | **Text schwärzen** (`J`, Standard im Knopf ⬛) | Über den Text ziehen (auch mehrzeilig). **Zeichengenau:** markiert werden genau die überstrichenen Buchstaben – auch nur ein Teil eines Wortes (z. B. «nummer» in «Kontonummer») oder ein einzelnes Zeichen. Je Zeile entsteht eine Fläche. | Wörter, Teile von Wörtern, Namen, Nummern, Textstellen |
 | **Bereich schwärzen** (`Q`, im Dropdown des Knopfs) | Rechteck aufziehen. | Bilder, Unterschriften, Grafiken, Scans, ganze Abschnitte |
 
-**So bestimmt «Text schwärzen» die Flächen** (`security.page_chars`, `security.text_redaction_rects`):
+**So bestimmt «Text schwärzen» die Flächen** (`engine.page_chars`, `engine.text_redaction_rects`, im PDF-Dienst):
 - Grundlage sind die einzelnen **Zeichen** der Seite (nicht die Wörter). Anfang und Ende der Auswahl sind das Zeichen unter dem Mauszeiger beim Drücken bzw. Loslassen; dazwischen gilt die Lesereihenfolge. Leerzeichen werden nicht geschwärzt.
 - Die Zeichenrechtecke der PDF-Engine sind oft höher als der Zeilenabstand. Darum werden kompakte Glyph-Höhen verwendet.
 - Vor dem Markieren wird an einer **Kopie der Seite** probeweise geschwärzt. Die Fläche wird nur übernommen, wenn dabei **genau** die ausgewählten Zeichen entfernt werden (verglichen über Zeichen und Position der Grundlinie): keine Nachbarzeichen, nichts aus der Zeile darüber oder darunter. Dafür werden bis zu zwölf Varianten der Flächengrösse probiert (Einzug oben/unten und links/rechts).
@@ -240,14 +266,14 @@ Andere Aktionen (Text bearbeiten, Bereinigen) wenden Markierungen nie still mit 
 1. **Gesamtprüfung** des Dokuments:
    - **jede geschwärzte Fläche einzeln** – eigene Textfelder sind nur ausgenommen, wenn sie diese Fläche überlappen, und nur mit ihrem eigenen Inhalt;
    - Suchbegriffe im Seitentext und die geschwärzten Wörter in Metadaten, XMP, Lesezeichen, Kommentaren, Formularwerten, Links, Textfeld-Daten, Alternativtexten (Inhalt und Strukturbaum) und privaten Daten;
-   - **im Inhalt von Anhängen** – entpackt und durchsucht **im Prüfprozess**: Text-Dateien, Office-Dateien (XML-Teile) und eingebettete PDFs (Seitentext, Metadaten, XMP, Kommentare, Formularwerte, Lesezeichen, auch verschachtelt). Passwortgeschützte, beschädigte, zu grosse und binäre Anhänge werden als «nicht geprüft» gemeldet;
+   - **im Inhalt von Anhängen** – entpackt und durchsucht **im PDF-Dienst**: Text-Dateien, Office-Dateien (XML-Teile) und eingebettete PDFs (Seitentext, Metadaten, XMP, Kommentare, Formularwerte, Lesezeichen, auch verschachtelt). Passwortgeschützte, beschädigte, zu grosse und binäre Anhänge werden als «nicht geprüft» gemeldet;
    - in **allen weiteren PDF-Objekten und entpackten Datenströmen** (auch Hex-Zeichenketten, UTF-8/Latin-1/UTF-16): «Alle Treffer»-Begriffe überall; Wörter aus Flächen überall dort, wo kein sichtbarer Text steht (nicht in Seiteninhalten, Formular-Objekten, Schriften, Bildern, PDF-Namen – dort wäre dasselbe Wort an anderer Stelle legitim). Datenströme mit anderen Filtern als FlateDecode oder über den Grenzen werden als «nicht durchsuchbar» gemeldet.
 2. Angebot, gefundene Reste zu entfernen (auch in weiteren Objekten: dort wird der Begriff durch `XXXXX` ersetzt), und Angebot «Dokument bereinigen» (3.6).
 3. **Zwei getrennte Rückfragen** (Vorgabe jeweils **Nein**): eine für gefundene Reste, eine für nicht prüfbare Inhalte. Ohne ausdrückliches Ja wird nicht gespeichert (**fail-closed**). Beide Ausnahmen werden getrennt gemerkt.
 4. Die Datei wird **vollständig neu geschrieben** (nie inkrementell, nicht mehr benutzte Objekte entfernt, Datenströme bereinigt).
 5. **Prüfung der gespeicherten Zwischendatei**, bevor sie die Zieldatei ersetzt:
    - genau **eine Revision** (keine früheren Fassungen) und **keine nicht referenzierten Objekte**;
-   - Suchbegriffe weder in den Rohdaten noch in irgendeinem entpackten Datenstrom (auch UTF-16);
+   - Suchbegriffe weder in den Rohdaten noch in irgendeinem entpackten Datenstrom (auch UTF-16); die Rohdaten werden **blockweise** (4 MB) mit Überlappung durchsucht, Treffer genau auf einer Blockgrenze werden gefunden und nur einmal gezählt;
    - keine Originalbilder mehr in den geschwärzten Flächen;
    - dazu die Gesamtprüfung wie oben.
 
@@ -298,52 +324,52 @@ Danach wird **geprüft**, ob wirklich nichts mehr vorhanden ist; was nicht best�
   # bei «Nur für mich»-Installation:
   # -Program "$env:LOCALAPPDATA\Programs\PDF Editor\PDF-Editor.exe"
   ```
-  Prüfen: `Get-NetFirewallRule -DisplayName "PDF Editor*"` · Entfernen: `Remove-NetFirewallRule -DisplayName "PDF Editor – kein Netzwerk"`. Die Regel gilt auch für den Prüfprozess (dieselbe EXE).
+  Prüfen: `Get-NetFirewallRule -DisplayName "PDF Editor*"` · Entfernen: `Remove-NetFirewallRule -DisplayName "PDF Editor – kein Netzwerk"`.
+- **PDF-Dienst:** Als AppContainer ohne Netzwerkfähigkeit ist er **vom Betriebssystem** vom Netzwerk getrennt (Windows-Filterplattform); der Dienst prüft das bei jedem Start mit einem Verbindungsversuch (muss scheitern).
 - **Netzwerk gibt es nur beim Bauen** (Abschnitt 4): pip lädt die festgelegten Pakete von pypi.org; optional winget (Inno Setup, nur nach Zustimmung); optional der Zeitstempeldienst beim Signieren.
 
-### 3.9 Abhängigkeiten und bekannte Sicherheitslücken (Stand 30.11.2026)
+### 3.9 Abhängigkeiten und bekannte Sicherheitslücken (Stand 07.12.2026)
 
-| Paket | Version | Bewertung |
+> **Ab 2.0.1:** In der PDF-Engine ist **HarfBuzz 13.1.1** eingebaut (statt 13.0.1; AIKIDO-2026-10356/-10381 behoben, Korrekturen beim Bau nachgewiesen, Erreichbarkeit gemessen), und die Leser für HTML/EPUB/FB2/MOBI/TXT/Markdown/Office sind nicht mehr übersetzt. Neu bewertet: CVE-2026-92413 (MuPDF, nicht im Stand), CVE-2026-118968 (Qt Multimedia, nicht im Programm), CVE-2026-105925 (nicht betroffen). Einzelheiten: `docs/SECURITY_AUDIT_2.0.1.md`, Abschnitt 8.
+
+| Bestandteil | Version | Bewertung |
 |---|---|---|
-| PyMuPDF / MuPDF | 1.28.2 | Nicht betroffen von CVE-2026-3308, -25556, -7233 (behoben bis 1.28.0). **Offen: CVE-2026-112036** (Double Free in der Signatur-Sperre, MuPDF 1.28.0–1.28.5, mittel, CVSS 4.3–5.3). Nur über die Signier-Funktionen erreichbar, die das Programm nicht nutzt; diese sind beim Laden gesperrt (`security.disable_signing_api`, geprüft im Build-Selbsttest). Keine PyMuPDF-Version mit Korrektur: PyMuPDF 2.2 enthält MuPDF 1.28.6 (laut Versionshinweis nur ein Brotli-Update) und schwärzt fehlerhaft (nachfolgender Text verschiebt sich, die Schwärzungsprüfung schlägt fehl) – deshalb **nicht** übernommen. |
-| PySide6-Essentials / shiboken6 (Qt) | **6.11.3** | Gewählt statt 6.12.0 (Begründung und Prüfbericht: `docs/AENDERUNGEN_1.9.4.md`). Qt 6.11.3 erschien **nach** 6.12.0 und enthält die Korrektur für **CVE-2026-105924** (Qt Core; im Qt-Quelltext und mit präparierten Daten geprüft – Qt 6.12.0 stürzt ab, 6.11.3 nicht) sowie neuere Fremdbibliotheken (libpng 1.6.59, FreeType 2.15.0, HarfBuzz 14.6.0, PCRE2 10.49). **Offen in 6.11.3:** CVE-2026-15037 (Qt XML, niedrig) und CVE-2026-116337 (Qt Network, niedrig) – beide Module sind **nicht** im Programm (Build bricht sonst ab). Nur in 6.12.0, nicht in 6.11.3: TGA-Härtung (TGA-Leser entfernt) und kleinere Korrekturen ohne erreichbaren Pfad. PySide6 6.12.1 (behebt alles) ist auf PyPI noch nicht verfügbar. |
-| fonttools | 4.68.0 | Keine bekannte Lücke (pypi.org/OSV). Verlangt Python ≥ 3.11. |
-| pip (nur Build) | 26.3 | Neu festgelegt: Die mit Python gelieferte pip-Version kann bekannte Lücken haben (CVE-2025-8869, CVE-2026-1703, -3219, -6357, -8643, -13346). |
-| PyInstaller, hooks-contrib, altgraph, packaging, pefile, pywin32-ctypes, setuptools (nur Build) | 6.22.3, 2026.10, 0.17.5, 26.4, 2024.8.26, 0.2.3, 84.2.1 | Keine bekannte Lücke (pypi.org/OSV). |
-| Inno Setup | 6 | Nur beim Bauen; nicht automatisch geprüft. |
+| PDF-Engine (nur im Dienst) | PyMuPDF 1.28.2 + **MuPDF 1.28.7**, selbst gebaut (`tools/build_pymupdf.py`, `engine-build.lock.json`) | **CVE-2026-112036 behoben** (Backport 4d1565c1d = Upstream 3984925b, im Build als Vorfahr und im Quelltext geprüft). Mit 1.28.7 auch **CVE-2026-111497** (Brotli-Decoder, Schreiben ausserhalb des Puffers, über BrotliDecode in PDFs erreichbar – in 1.9.4 enthalten!) behoben. FreeType auf **2.15.0** angehoben (CVE-2026-95512, CVE-2026-50811). jbig2dec mit Korrektur für CVE-2026-38076 (Commit geprüft). Ohne PDF-JavaScript (MuJS nicht eingebaut), ohne Barcodes/Texterkennung. Lokale Korrektur **PDFED-001** (MuPDF 1.28.5–1.28.7 verschob beim Schwärzen nachfolgenden Text). Offene, nicht erreichbare Befunde mit begründeter Ausnahme: HarfBuzz (WebAssembly-Shaper nicht übersetzt; AIKIDO-2026-10356 nur mit präparierter Schrift, HarfBuzz sieht nur eingebaute Schriften), OpenJPEG-Encoder, zlib gz*-Funktionen (nicht übersetzt) – Details `cve_review.json` und Bericht 2.0.0 |
+| PySide6-Essentials / shiboken6 (Qt, nur Oberfläche) | **6.11.3** | Wie 1.9.4 (Begründung `docs/AENDERUNGEN_1.9.4.md`). Neu: Qt SVG und **alle** Bildformat-Plugins entfernt – die Oberfläche dekodiert keine fremden Bilder mehr. Offen in 6.11.3: CVE-2026-15037 (Qt XML) und CVE-2026-116337 (Qt Network) – Module nicht im Programm. PySide6 6.12.1 ist auf PyPI weiterhin nicht verfügbar (geprüft 01.12.2026). |
+| Fremdbibliotheken in Qt 6.11.3 | libpng 1.6.59, FreeType 2.15.0, HarfBuzz 14.6.0, PCRE2 10.49, zlib 1.3.2, md4c 0.6.0, double-conversion 3.4.0, TinyCBOR 7.0 | Aktuelle Stände (libpng CVE-2026-46675, PCRE2 CVE-2026-103111 behoben); HarfBuzz-WebAssembly-Shaper nicht übersetzt; gz*-Funktionen von zlib von Qt nicht genutzt |
+| fonttools (nur Dienst) | 4.68.0 | Keine bekannte Lücke (pypi.org/OSV) |
+| Python-Laufzeit | Release: **3.14 ≥ 3.14.10** | 3.11/3.12 erhalten keine Windows-Installationsprogramme mehr; 3.13 für 2.0.0 nicht geprüft → CVE-Prüfung meldet «nicht geprüft» |
+| Build-Werkzeuge | pip 26.3, PyInstaller 6.22.3, hooks-contrib 2026.10, altgraph 0.17.5, packaging 26.4, pefile 2024.8.26, pywin32-ctypes 0.2.3, setuptools 84.2.1; Engine: swig 4.4.1, pipcl 13, libclang 18.1.1 | Keine bekannte Lücke (pypi.org/OSV, 01.12.2026) |
+| Inno Setup | 6 | Nur beim Bauen; nicht automatisch geprüft |
 
-Alle Pakete mit fester Version und SHA-256-Hash (gegen pypi.org abgeglichen); zur Laufzeit wird nichts nachgeladen. Welche Pakete und Dateien tatsächlich im Programm stecken, zeigt die Stückliste (SBOM, 4.1). Bei jedem Build läuft die CVE-Prüfung (4.6).
+Alle Pakete mit fester Version und SHA-256-Hash; die Engine wird nur als genau das geprüfte Wheel installiert (SHA-256 aus dem Lock). Welche Bestandteile und Dateien tatsächlich im Programm stecken, zeigen SBOM und Dateiliste (4.1). Bei jedem Build läuft die CVE-Prüfung (4.6).
 
 ### 3.10 Was ist umgesetzt, was getestet, was braucht zusätzliche Massnahmen?
 
-| Massnahme | Umgesetzt | Durch Tests bestätigt | Zusätzlich nötig / empfohlen |
+| Massnahme | Umgesetzt | Durch Tests bestätigt | Offen / zusätzlich nötig |
 |---|:-:|:-:|---|
-| Kein Netzwerk im Betrieb | ✅ | ✅ (kein einziger Netzwerkversuch beim Öffnen/Bearbeiten/Schwärzen/Speichern) | Garantie auf Betriebssystemebene nur mit **Firewall-Regel** (3.8) |
-| JavaScript aus, Abschaltung geprüft | ✅ | ✅ | – |
-| Keine Ausführung von Aktionen, Links, Anhängen | ✅ | ✅ | – |
-| Prüfprozess mit Zeit-/Speichergrenze, fail-closed (Grenzen werden zurückgelesen) | ✅ | ✅ (Linux, inkl. simuliertem Fehler); Windows-Job-Objekt: **nicht getestet**, Build-Prüfung bricht ab, wenn nicht bestätigt | Sandbox / niedrigere Integritätsstufe: nicht umgesetzt |
-| Hauptprogramm öffnet nur die im Prüfprozess neu geschriebene Fassung; Anhänge nur im Prüfprozess | ✅ | ✅ | Darstellung/Bearbeitung weiterhin im Hauptprozess |
-| Schwärzung: jede Fläche, nicht prüfbare Inhalte fail-closed, Suche in allen Objekten/Datenströmen | ✅ | ✅ (`review_test.py`) | – |
-| Änderungserkennung über SHA-256, sicheres Aufräumen | ✅ | ✅ | Windows-Testlauf empfohlen |
-| SBOM, Netzwerk-Selbsttest des fertigen Programms | ✅ | ✅ (Linux-Build) | Windows-Build prüfen |
-| Grenzen gegen Speicher-/CPU-Erschöpfung | ✅ | ✅ | – |
-| Echte Schwärzung: Markieren → Bestätigen → Entfernen, Prüfung im Dokument und in der gespeicherten Datei, kein falscher Erfolg | ✅ | ✅ (65 gezielte Tests, auch mit pdftotext, pdfimages, qpdf; Nachweis ohne schwarze Flächen) | bei sehr vertraulichen Dokumenten zusätzlich mit einem anderen PDF-Programm prüfen |
-| Bereinigung versteckter Daten | ✅ | ✅ | – |
-| Atomares Speichern | ✅ | ✅ | – |
-| Keine Autostart-Einträge, Dienste, Aufgaben | ✅ | ✅ | Nachkontrolle mit Autoruns (Sysinternals) |
-| Unterschrift DPAPI-verschlüsselt | ✅ | teilweise (ohne DPAPI wird nachweislich nichts gespeichert) | Windows-Testlauf empfohlen |
-| Minimales Qt im Programm: nur Qt Core/Gui/Widgets/PrintSupport/Svg, Plugins nur qwindows, qjpeg, qgif, qtiff, qsvg (Positivliste); keine Versionsmischung (Dateiversion **und** SHA-256 jeder Qt-Datei, fehlende Abhängigkeiten per pefile) | ✅ | ✅ (Linux-Build, Windows-DLLs aus dem Wheel mit pefile) | Windows-Build prüfen |
-| Fremde Bilder nur als PNG/JPEG/BMP/GIF/TIFF, am Inhalt erkannt | ✅ | ✅ (`qt_test.py`) | – |
-| Feste Abhängigkeiten mit Hash, automatische CVE-Prüfung beim Bauen (Release blockiert bei hohen/kritischen Lücken ohne begründete Ausnahme) | ✅ | ✅ (`deps_test.py`, Online-Prüfung gegen pypi.org ausgeführt) | `cve_review.json` regelmässig pflegen; **CVE-2026-112036 offen** (eingedämmt) |
-| Signierte Setups und EXE, Signatur geprüft | ✅ (Pflicht im Release-Modus) | – (nicht getestet) | Code-Signing-Zertifikat |
+| Oberfläche ohne PDF-Engine, alle PDF-Operationen im Dienst, keine Rückkehr in den Hauptprozess | ✅ | ✅ (statisch per AST, zur Laufzeit in eigenem Prozess, getrennte Programmdateien im Linux-Build) | – |
+| Windows-Sandbox (AppContainer, Token, Job, Mitigationen, Prüfungen innen/aussen), fail-closed | ✅ | **UNGETESTET unter Windows** (fail-closed-Logik mit gefälschtem Dienst unter Linux getestet) | **Windows-11-Test zwingend** vor einem Release |
+| Linux-Entwicklungs-Sandbox | ✅ | ✅ | nur Entwicklung |
+| Geprüfte Schnittstelle (Rahmen, strenges JSON, Schemas, Grenzen, Nummern, Zeitlimits), kompromittierter Dienst | ✅ | ✅ (Fuzzing, 7 Arten ungültiger Antworten, Replay, Hänger) | – |
+| Gehärtete Engine (MuPDF 1.28.7, kein JS), reproduzierbarer Bau, Lock | ✅ | ✅ (Linux-Build zweimal: Inhalt aller Dateien im Wheel identisch) | Windows-Build der Engine **UNGETESTET** |
+| CVE-Prüfung aller nativen Bestandteile, Ausnahmeregeln, fail-closed | ✅ | ✅ (`deps_test.py`) | OSV-Abfrage hier ohne Netz → «unvollständig»; Liste alle 90 Tage pflegen |
+| SBOM inkl. nativer Bestandteile, Dateiliste, unbekannte Dateien blockieren den Release | ✅ | ✅ (Linux-Testbuild) | Windows-SBOM entsteht erst beim Windows-Build |
+| Schwärzung der gespeicherten Datei unabhängig geprüft (frischer Dienst) | ✅ | ✅ | – |
+| Kein Netzwerk | ✅ | ✅ (Oberfläche: Sperre; Dienst: Linux-Netzwerk-Namensraum) | Windows-AppContainer **UNGETESTET**; Firewall-Regel für die Oberfläche empfohlen |
+| Atomares Speichern, Änderungserkennung | ✅ | ✅ | – |
+| Keine Autostart-Einträge, Dienste, Aufgaben | ✅ | ✅ (statisch) | Installer **UNGETESTET** |
+| Signierte EXE/Setups | ✅ (Pflicht im Release-Modus) | – | Code-Signing-Zertifikat |
 
 ### 3.11 Bekannte Grenzen
-- **Qt im Hauptprogramm** verarbeitet weiterhin fremde Daten, unabhängig vom Prüfprozess: eingefügte Bilder (PNG/JPEG/BMP/GIF/TIFF-Leser von Qt), die Zwischenablage, Schriften der Oberfläche und Dateinamen/Pfade. «Bilder als Seiten einfügen» übergibt die Bilddatei der PDF-Engine im Hauptprogramm.
-- Der Prüfprozess läuft mit den Rechten des angemeldeten Benutzers (keine Sandbox). Er stellt jede Seite verkleinert dar, liest den Text aber nur auf den ersten 20 Seiten vollständig; das Hauptprogramm verarbeitet danach die neu geschriebene Fassung selbst.
-- Auf Systemen, auf denen die Ressourcengrenzen nicht aktiviert und bestätigt werden können, öffnet das Programm keine PDFs (gewollt).
+- **Windows-Sandbox und Windows-Build sind in 2.0.0 nicht auf Windows 11 getestet** (siehe Bericht). Ohne bestandenen Windows-Test ist kein uneingeschränkt sicherer Release freigegeben.
+- Die **Oberfläche** verarbeitet weiterhin Daten, die nicht aus PDFs stammen: Zwischenablage (Qt liest Bilder aus der Zwischenablage mit den eingebauten Lesern PNG/BMP/PPM/XBM/XPM), Schriften der Oberfläche, Dateinamen/Pfade, eigene Einstellungen.
+- `WIN32K_SYSTEM_CALL_DISABLE` ist nicht gesetzt (das PyInstaller-Startprogramm braucht user32); Code von Nicht-Microsoft-DLLs ist nicht gesperrt (Python/MuPDF sind nicht von Microsoft signiert).
+- Virenschutzprogramme können DLLs in den Dienst laden; die Prüfung meldet solche DLLs, blockiert aber nur DLLs aus Benutzer-/Temp-Ordnern.
+- Die Korrektur **PDFED-001** ist lokal (noch nicht an Artifex gemeldet/übernommen).
 - Es gibt keine vollständige Sicherheit und keine absolute Schwärzungsgarantie.
-- Bis zum Speichern bzw. Schliessen hält der Rückgängig-Verlauf den Originalinhalt im Arbeitsspeicher.
-- «Hinter den Text» legt ein Bild hinter **alles** auf der Seite – bei Seiten mit deckendem Hintergrund (z. B. exportierte Folien) ist es dann nicht mehr sichtbar.
+- Bis zum Speichern bzw. Schliessen hält der Rückgängig-Verlauf den Originalinhalt im Arbeitsspeicher der Oberfläche (als PDF-Bytes, die dort nie interpretiert werden).
+- «Hinter den Text» legt ein Bild hinter **alles** auf der Seite – bei Seiten mit deckendem Hintergrund ist es dann nicht mehr sichtbar.
 - Ausgeblendete Ebenen (optionale Inhalte) werden nicht gesondert angezeigt.
 
 ---
@@ -351,16 +377,18 @@ Alle Pakete mit fester Version und SHA-256-Hash (gegen pypi.org abgeglichen); zu
 ## 4. Bauen, Signieren, Testen
 
 ### 4.1 Setup bauen
-Voraussetzung: Python 3.11 – 3.14 (`winget install -e --id Python.Python.3.14`; PySide6 6.11.3 unterstützt 3.15 nicht). Im Projektordner **`build.bat` doppelklicken**:
-1. Virtuelle Umgebung `.venv\` anlegen (einmalig).
-2. Zuerst pip selbst aus `requirements-pip.txt`, dann die Pakete aus `requirements.txt` und `requirements-build.txt` installieren – nur exakt diese Versionen, jede Datei per SHA-256 geprüft (`--require-hashes --only-binary=:all: --no-deps`).
-3. **CVE-Prüfung** (4.6). Im Release-Modus bricht der Build bei offenen hohen/kritischen/unbekannten Lücken ohne gültige Ausnahme ab.
-4. Programm mit PyInstaller bauen und **prüfen**: Der Build bricht ab, wenn Qt-Netzwerk-/TLS-/WebEngine-Bestandteile oder Schlüsseldateien (`.pfx`, `.p12`, `.pem`, `.key`) enthalten sind, der Prüfprozess des fertigen Programms nicht funktioniert oder seine Ressourcengrenzen nicht bestätigt, der Selbsttest (`--selftest-security`) einen Netzwerkversuch zulässt oder Netzwerkmodule lädt, oder `QtNetwork`, `http.client`, `urllib.request`, `ftplib`, `smtplib` im Programm importierbar sind. Ausserdem: Qt-Module mit bekannten Lücken (Qt XML, HTTP Server, WebSockets, Qt3D, Qt5Compat, CoAP, QML/Quick) sowie Qt PDF, Qt SQL, Designer, VirtualKeyboard, Lottie, `opengl32sw.dll` und OpenSSL werden entfernt bzw. dürfen nicht enthalten sein; Qt-Plugins nur laut Positivliste (`build.PLUGIN_ALLOW`: qwindows, qjpeg, qgif, qtiff, qsvg); der Selbsttest meldet die Bildleser und Qt-Module des fertigen Programms (Abbruch bei Abweichung); die Signier-Funktionen der PDF-Engine müssen gesperrt sein; **alle** Qt-DLLs und -Plugins müssen die Qt-Version der Build-Umgebung haben (Windows: Dateiversion), jede Datei aus PySide6/shiboken6 byte-gleich mit der installierten (SHA-256), und keine importierte Qt-Bibliothek darf fehlen (Windows: pefile).
-5. Setup mit Inno Setup erstellen (fehlt es, wird die Installation über winget angeboten – nur mit Zustimmung).
+Voraussetzungen: **Python 3.14** (≥ 3.14.10, `winget install -e --id Python.Python.3.14`), **git**, **Visual Studio 2022/2019** mit «Desktopentwicklung mit C++» (für die Engine). Im Projektordner **`build.bat` doppelklicken**:
+1. Virtuelle Umgebung `.venv\` anlegen (einmalig); pip aus `requirements-pip.txt`, dann `requirements.txt` und `requirements-build.txt` – nur exakt diese Versionen, jede Datei per SHA-256 geprüft (`--require-hashes --only-binary=:all: --no-deps`).
+2. **Gehärtete PDF-Engine** (`build.py --engine-status`): Fehlt ein passendes, geprüftes Wheel für diese Plattform, wird sie in einer eigenen Umgebung `.venv-engine\` gebaut (`tools/build_pymupdf.py`): PyMuPDF-Quellpaket (SHA-256), MuPDF per git (Tag-Commit geprüft, Korrektur-Commits als Vorfahren geprüft, Korrektur im Quelltext geprüft), nur benötigte Fremdbibliotheken mit festen Commits (FreeType 2.15.0 als geprüfte Abweichung, Korrekturen in jbig2dec/Brotli als Vorfahren geprüft), Härtung (kein JS, keine Barcodes), Korrektur PDFED-001, Werkzeuge mit Hash (`requirements-engine-build.txt`), Prüfung des Wheels (Version, JS aus, Schwärzung ohne Textverschiebung, eingebaute Bibliotheken per Symbol) und `engine-build.lock.json`. Danach `build.py --install-engine`: genau dieses Wheel installieren (SHA-256 geprüft, ohne Index).
+3. **Engine-Prüfung**: installierte Engine-Bibliotheken byte-gleich mit dem Wheel aus dem Lock, MuPDF 1.28.7, JS nicht eingebaut, PDFED-001 wirksam; Release: kein `--reuse-wheel`.
+4. **CVE-Prüfung** (4.6). Release: Abbruch bei offenen hohen/kritischen/unbekannten Lücken ohne gültige Ausnahme, ungültigen Ausnahmen, fehlenden Prüfvermerken oder unvollständiger Online-Prüfung.
+5. **Zwei Programme** mit PyInstaller: Oberfläche `PDF-Editor.exe` (Engine ausgeschlossen) und PDF-Dienst `PDF-Editor-Dienst\PDF-Editor-Dienst.exe` (Qt ausgeschlossen). Danach **Prüfung des fertigen Programms**: keine Netzwerk-/TLS-/WebEngine-/SVG-/XML-Bestandteile, keine Schlüsseldateien, Qt-Plugins nur `qwindows` (keine Bildformat-Plugins), **keine Engine in der Oberfläche, kein Qt im Dienst**, Engine-Bibliotheken im Dienst byte-gleich mit dem geprüften Wheel und nur einmal vorhanden, Rechte für «ALLE ANWENDUNGSPAKETE» setzen, dann **Selbsttest** (`PDF-Editor.exe --selftest-security`): Netzwerksperre, keine Engine in der Oberfläche, nur eingebaute Qt-Bildleser, nur Qt Core/Gui/Widgets, **PDF-Dienst startet in der Sandbox** (Stufe `windows-appcontainer`, alle inneren und äusseren Prüfungen bestanden), MuPDF-Version laut Lock, JS nicht eingebaut, Signier-Funktionen gesperrt, PDFED-001 wirksam. Jede Abweichung bricht ab.
+6. **Bibliotheken prüfen:** alle Qt-DLLs mit der Qt-Version der Build-Umgebung, PySide6-Dateien byte-gleich, keine fehlende Qt-Abhängigkeit (pefile), **jede native Datei einem Bestandteil zugeordnet** (Release: unbekannte Dateien = Abbruch).
+7. SBOM, Dateiliste, Setup mit Inno Setup (fehlt es, wird die Installation über winget angeboten – nur mit Zustimmung), Prüfsumme.
 
-Ergebnis: `output\PDF-Editor-Setup-X.Y.Z.exe`, `output\PDF-Editor-Setup-X.Y.Z.exe.sha256` und die Stückliste `output\PDF-Editor-X.Y.Z-sbom.cdx.json` (CycloneDX: Pakete mit Version/Lizenz/Hash und ob sie im Programm stecken, MuPDF-/Qt-Version, jede Programmdatei mit SHA-256 und – unter Windows – Dateiversion, dazu die Ergebnisse der CVE-Prüfung als «vulnerabilities») sowie `output\cve-report.json`. Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
+Ergebnis in `output\`: `PDF-Editor-Setup-X.Y.Z.exe` (+ `.sha256`), `PDF-Editor-X.Y.Z-sbom.cdx.json` (CycloneDX 1.5: Python-Pakete mit Hash und Herkunft im Programm; **MuPDF mit Commit, Härtung, Korrekturen und jede eingebaute Fremdbibliothek** mit Version/Commit/Lizenz/eingebaut ja/nein/geprüften Korrekturen; Qt mit seinen Fremdbibliotheken; Python-Laufzeit; jede Programmdatei mit SHA-256, Dateiversion und Zuordnung; die CVE-Befunde als «vulnerabilities»), `PDF-Editor-X.Y.Z-dateien.txt` (alle ausgelieferten Dateien mit Grösse und SHA-256, auch im Programmordner als `DATEIEN-SHA256.txt`) und `cve-report.json`. Nur das Programm ohne Setup: `.venv\Scripts\python.exe build.py --no-installer` → `dist\PDF-Editor\`.
 
-Beim Bauen entstehen: `.venv\` (~500 MB), `build\`, `dist\`, `output\` sowie die Caches `%LOCALAPPDATA%\pip\Cache\` und `%LOCALAPPDATA%\pyinstaller\` – alles gefahrlos löschbar (Setups in `output\` vorher sichern).
+Beim Bauen entstehen: `.venv\`, `.venv-engine\`, `build-engine\` (Engine-Arbeitsordner), `engine-dist\`, `build\`, `dist\`, `output\` sowie die Caches `%LOCALAPPDATA%\pip\Cache\` und `%LOCALAPPDATA%\pyinstaller\` – alles ausser `engine-dist\` + `engine-build.lock.json` (sonst wird die Engine neu gebaut) gefahrlos löschbar.
 
 ### 4.2 Signieren
 Mit einem Code-Signing-Zertifikat im Windows-Zertifikatspeicher und signtool (Windows SDK):
@@ -378,28 +406,35 @@ Programm, Setup und Deinstallationsprogramm werden signiert; Programm und Setup 
 
 ### 4.3 Ohne Setup starten
 ```powershell
-.venv\Scripts\python.exe pdf_editor.py [datei.pdf]
+.venv\Scripts\python.exe -I pdf_editor.py [datei.pdf]
 ```
+Der PDF-Dienst startet dann als `python -I pdf_service.py --pdf-service` – unter Windows im AppContainer. Dafür braucht «ALLE ANWENDUNGSPAKETE» Lese-/Ausführrecht auf den Projektordner, die Python-Installation und `.venv` (einmalig, PowerShell):
+```powershell
+foreach ($d in (Get-Location).Path, (Split-Path (Get-Command python).Source), "$((Get-Location).Path)\.venv") {
+    icacls $d /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /Q }
+```
+Ohne diese Rechte startet der Dienst nicht (Meldung «Sandbox nicht bestätigt») – gewollt, kein Rückfall. Entwicklung mit der PyPI-Standard-Engine (mit PDF-JavaScript) nur mit `set PDFEDITOR_ALLOW_JS_ENGINE=1` (nie im fertigen Programm).
 
 ### 4.4 Tests
 ```powershell
 .venv\Scripts\python.exe tests\run_all.py
 ```
-Erwartet: **«ERGEBNIS: alle Tests bestanden»** (466 Prüfungen; in `qt_test.py` werden 2 optionale Prüfungen ohne Zusatzangaben übersprungen). Die Tests laufen ohne Bildschirm und ohne Netzwerk und verwenden nur selbst erzeugte Testdateien in einem temporären Ordner.
+Erwartet: **«ERGEBNIS: alle Tests bestanden»**. **Stand 07.12.2026 (2.0.1): 645 Prüfungen bestanden, 0 fehlgeschlagen, 2 übersprungen** (Protokoll `docs/nachweise/2.0.1/tests-linux.log`; neu: `streams_test`, `dll_test`, `harfbuzz_test` – letzterer braucht `gdb` für die Messung, sonst schlägt er ausdrücklich fehl). Unter Windows 11 wurden auch die Tests für 2.0.1 **nicht** ausgeführt. Frühere Angabe: Stand 01.12.2026 (Linux, gehärtete Engine, Linux-Entwicklungs-Sandbox): **525 Prüfungen bestanden, 0 fehlgeschlagen, 2 optionale übersprungen** (Protokoll `docs/nachweise/tests-linux-2026-12-01.log`). **Unter Windows 11 wurden die Tests für 2.0.0 nicht ausgeführt.** Die Tests verwenden nur selbst erzeugte Testdateien in einem temporären Ordner, ohne Netzwerk.
 
 | Datei | Prüfungen | Inhalt |
 |---|--:|---|
-| `security_test.py` | 39 | defekte/manipulierte PDFs (inkl. Fuzzing mit 80 veränderten PDFs), Grenzen, Speicherfehler, externe Änderungen, Schwärzen, Datenschutz, Netzwerksperre |
-| `hardening_test.py` | 60 | Netzwerk (auch C-Ebene/DNS/DLLs), Prüfprozess (Absturz, Hänger, Speichergrenze), JavaScript und aktive Inhalte, Schwärzungs-Fehlerfälle, Bereinigung, Dateien/Windows, Stabilität |
-| `function_test.py` | 28 | alle Werkzeuge und Funktionen |
-| `pages_test.py` | 19 | Seitenverwaltung |
+| `architecture_test.py` | 28 | Trennung Oberfläche/Engine (AST, Laufzeit im eigenen Prozess, Importsperre, getrennte Programmdateien), keine unsichere Deserialisierung, Rahmenformat inkl. Fuzzing, strenges JSON, Schemas aller 65 Operationen, Replay, kompromittierter Dienst (7 Arten), Zeitlimit, blockweise Rohdatensuche über Blockgrenzen, unabhängige Prüfung beim Speichern |
+| `security_test.py` | 40 | defekte/manipulierte PDFs (inkl. Fuzzing), Grenzen, Speicherfehler, externe Änderungen, Schwärzen, Datenschutz, Netzwerksperre |
+| `hardening_test.py` | 65 | Netzwerk, Dienst (Absturz, Hänger, Grenzen), JavaScript und aktive Inhalte, Schwärzungs-Fehlerfälle, Bereinigung, Dateien/Windows, Installer-Regeln |
+| `function_test.py` | 29 | alle Werkzeuge und Funktionen |
+| `pages_test.py` | 21 | Seitenverwaltung |
 | `boxes_test.py` | 38 | Textblöcke, Textfelder, Formeln, Hoch-/Tiefzahlen, Schnelleingabe |
 | `objects_test.py` | 55 | Auswählen/Verschieben, Zwischenablage, Leuchtstift, Anordnen, Fenster-Fragen |
-| `redaction_test.py` | 65 | Schwärzung mit gezielten Test-PDFs: normaler Text, Text in Bildern, OCR-Schicht, unsichtbarer/weisser Text, Vektorgrafiken, Kommentare, Formularfelder, Links, Metadaten, überlagerte und ausgeblendete Ebenen, Alternativtexte, Strukturbaum, private Daten, Vorschaubild, Transparenzmaske, geteiltes Bild, frühere Revision. Prüft wie ein Angreifer (Kopieren, Suchen, pdftotext, Objekte/Datenströme, Bilder extrahieren, Revisionen, nicht referenzierte Objekte) und weist nach, dass ohne die schwarzen Flächen nichts mehr lesbar ist |
-| `review_test.py` | 36 | Regressionstests zur Sicherheitsüberprüfung von 1.9.0, je Befund: jede Fläche trotz eigener Textfelder (auch Seiten-Export), nicht prüfbare Inhalte fail-closed und getrennt im Bericht, eingebettete PDFs (Text, Metadaten, Kommentar, Lesezeichen, Passwort, beschädigt, zu gross, Entpack-Bombe), Reste in weiteren Objekten/Datenströmen und Entfernen, nur neu geschriebene Fassung im Hauptprozess, fail-closed Ressourcengrenzen, Schwärzung ohne Textverschiebung, Änderungserkennung |
-| `textredact_test.py` | 42 | «Text schwärzen» (zeichengenau): Werkzeug und Taste J, ein Wort / Teil eines Wortes / einzelner Buchstabe / Ziffern über Leerzeichen / mehrzeilig mit Start und Ende mitten im Wort / gedrehte Seite genau markiert, Vorschau zeichengenau, leerer Bereich markiert nichts, enger Zeilenabstand (14/11/9 pt, drei Schriften) ohne Nachbartext, überlappende Zeichen abgelehnt, «Bereich schwärzen» unverändert, Anwenden und Speichern: Wörter entfernt, Nachbartext an gleicher Position, nichts in Objekten/Datenströmen/Rohdaten |
-| `deps_test.py` | 40 | Abhängigkeitssicherheit: feste Versionen, Hashes, nur PyPI, Python-Mindest- und -Höchstversion, getestete = festgelegte Versionen; CVE-Prüfung (Versionsbereiche, Schweregrade, Ausnahmen, Release-Blockade, fail-closed ohne Netz); CVE-2026-112036: Signier-Funktionen gesperrt, PDF mit Signaturfeld und Sperre sicher verarbeitet; Qt-Lücken nicht erreichbar; ungewöhnlich grosse PDFs (3000 Seiten, 14'400-pt-Seite, 20'000 Objekte, Objekt-Grenze) |
-| `qt_test.py` | 44 (+2 optional) | Qt/PySide6: Qt-Laufzeit = PySide6 = shiboken6 = festgelegt; CVE-2026-105924 mit präparierten Daten (eigener Aufruf und präparierte Plugin-Datei mit `QT_DEBUG_PLUGINS`, ohne eigenen Aufruf); CVE-Liste mit Versionsbereichen je Qt-Zweig; Plugin-Positivliste, verbotene Module, Versionsmischung, Byte-Vergleich; Bildformate am Inhalt erkannt; Oberfläche (Start, Menüs, Werkzeugleisten, 10 Dialoge, Dateiauswahl, gerenderte Seiten, Themes mit SVG); Prüfprozess lädt kein Qt, Absturz/Abbruch/unsinnige Antwort des Prüfprozesses; Qt-Umgebungsvariablen. Optional: `PDFEDITOR_QT_WHEEL_DIR` (echte Windows-DLLs) und `PDFEDITOR_QT_GEGENPROBE_PY` (Gegenprobe mit Qt 6.12.0) |
+| `redaction_test.py` | 67 | Schwärzung mit gezielten Test-PDFs, Prüfung wie ein Angreifer |
+| `review_test.py` | 38 | Regressionstests der Sicherheitsüberprüfungen 1.9.x und 2.0 (u. a. Sandbox fail-closed mit gefälschtem Dienst, PDFED-001) |
+| `textredact_test.py` | 42 | «Text schwärzen» (zeichengenau) |
+| `deps_test.py` | 56 | Abhängigkeiten, Engine = geprüftes Wheel, CVE-Prüfung (Ausnahmeregeln, Backports, Prüfvermerke, OSV, Exit-Codes), CVE-2026-112036, Qt-Module, grosse PDFs im Dienst |
+| `qt_test.py` | 46 (+2 optional) | Qt-Versionen, CVE-2026-105924, Bundle-Regeln und Selbsttest-Auswertung, Bildformate im Dienst, Oberfläche, Dienst-Absturz/-Abbruch/unsinnige Antwort, Qt-Umgebungsvariablen |
 
 ### 4.5 Neue Version
 1. In `pdf_editor.py` die Version erhöhen (`APP_VERSION = "X.Y.Z"`).
@@ -408,20 +443,21 @@ Erwartet: **«ERGEBNIS: alle Tests bestanden»** (466 Prüfungen; in `qt_test.py
 4. **Nie ändern:** `MyAppGuid` in `installer/setup.iss` und `APP_MUTEX` in `pdf_editor.py` – sonst funktionieren Updates nicht mehr.
 
 ### 4.6 CVE-Prüfung (`cve_check.py`)
-Läuft bei jedem Build vor dem Bauen und lässt sich auch einzeln starten: `.venv\Scripts\python.exe cve_check.py [--release] [--offline]`.
+Läuft bei jedem Build vor dem Bauen und lässt sich auch einzeln starten: `.venv\Scripts\python.exe cve_check.py [--release] [--offline]`. Exit-Code 0 = vollständig und ohne offene Punkte, 1 = unvollständig oder offene Punkte, 2 = Release blockiert, 3 = nicht durchführbar. **Eine unvollständige Prüfung gilt nie als Erfolg.**
 
 | Quelle | Was |
 |---|---|
-| `cve_review.json` | Geprüfte Liste bekannter Lücken der C-Bibliotheken im Programm (MuPDF in PyMuPDF, Qt in PySide6) mit Versionsbereich (für Qt mehrere Bereiche je Zweig 6.8/6.11/6.12 im Feld `affected` – eine höhere Versionsnummer ist nicht automatisch korrigiert), Schweregrad, Erreichbarkeit, Quellen und begründeten Ausnahmen (Grund, Prüfer, Datum, Ablaufdatum – höchstens ein Jahr) |
-| pypi.org (nur beim Bauen, dieselbe Quelle wie pip) | Für jedes installierte Paket der Build-Umgebung (auch pip, setuptools, PyInstaller) die bekannten Lücken laut PyPI/OSV |
+| `cve_review.json` | Geprüfte Liste bekannter Lücken **aller** nativen Bestandteile (MuPDF und jede eingebaute Fremdbibliothek, Qt und seine Fremdbibliotheken, Python) mit Versionsbereichen (mehrere Bereiche je Zweig), **Korrektur-Commits** (gelten nur, wenn der Build sie als Vorfahren nachgewiesen hat), Schweregrad, Erreichbarkeit, Quellen, Ausnahmen; dazu je Bestandteil ein **Prüfvermerk** (geprüfte Version/Commit, Datum, Quellen) |
+| `engine-build.lock.json` | Tatsächlich gebaute Versionen und Commits der Engine-Bestandteile, nachgewiesene Korrekturen |
+| pypi.org | Für jedes installierte Python-Paket der Build-Umgebung die bekannten Lücken laut PyPI/OSV |
+| api.osv.dev | Abfrage **per Commit** für jeden eingebauten nativen Bestandteil; Treffer ohne Bewertung in `cve_review.json` blockieren |
 
-| Fund | Normaler Build | Release-Build (`--release` bzw. `PDFEDITOR_RELEASE=1`) |
+| Fund / Zustand | Normaler Build | Release-Build |
 |---|---|---|
-| kritisch / hoch / Schweregrad unbekannt, ohne gültige Ausnahme | Warnung | **Abbruch** |
-| mit gültiger, begründeter Ausnahme | im Bericht | im Bericht |
-| mittel / niedrig | im Bericht | im Bericht |
-| Abfrage bei pypi.org fehlgeschlagen oder `--cve-offline` | Warnung | **Abbruch** (fail-closed) |
+| kritisch / hoch / unbekannt ohne gültige Ausnahme (auch wenn als nicht erreichbar eingeschätzt) | Warnung | **Abbruch** |
+| Ausnahme ungültig (unvollständig, ohne `owner`, ohne technische Begründung `justification` + Nachweis `evidence`, abgelaufen, länger als 365 Tage, Prüfdatum in der Zukunft) | Warnung | **Abbruch** |
+| Bestandteil ohne Prüfvermerk, mit anderer Version/anderem Commit, unbekannter Version oder Vermerk älter als 90 Tage | Warnung | **Abbruch** |
+| Bibliothek nicht eingebaut (z. B. MuJS) | «nicht enthalten» | «nicht enthalten» |
+| Online-Abfrage fehlgeschlagen oder `--offline` | Warnung, «unvollständig» | **Abbruch** |
 
-PyPI liefert keinen Schweregrad; solche Funde gelten als «unbekannt» und blockieren den Release, bis sie behoben oder begründet sind. Ergebnis: `output\cve-report.json` und Abschnitt «vulnerabilities» der SBOM.
-
-**Grenzen:** Die Liste der C-Bibliotheken (`cve_review.json`) wird von Hand gepflegt – Stand siehe Feld `reviewed`. Die in MuPDF enthaltenen Fremdbibliotheken (z. B. FreeType, HarfBuzz, OpenJPEG, Brotli), die Python-Laufzeit selbst und Inno Setup werden nicht automatisch geprüft. Bei jedem Abhängigkeits-Update und mindestens monatlich mit NVD, OSV und den Herstellerhinweisen abgleichen.
+Ergebnis: `output\cve-report.json` und Abschnitt «vulnerabilities» der SBOM. **Pflege:** bei jedem Abhängigkeits-Update und mindestens alle 90 Tage mit NVD, OSV, GHSA und den Herstellerhinweisen abgleichen und die Prüfvermerke erneuern.

@@ -1,0 +1,215 @@
+{
+  "schema": 1,
+  "created": "2026-12-01T06:16:36+00:00",
+  "platform": "linux-x86_64",
+  "python": "3.13.18",
+  "wheel": "pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl",
+  "wheel_sha256": "311f97c2343d16a964e9e6c307e6cc6f9548800f6deef42095ab397c713da271",
+  "pymupdf": {
+    "version": "1.28.2",
+    "sdist_url": "https://files.pythonhosted.org/packages/source/p/pymupdf/pymupdf-1.28.2.tar.gz",
+    "sdist_sha256": "5e0be7908a715aa20333caddd73f1d6f01e4cd0c26e869fa2dd0b7f344da2249"
+  },
+  "mupdf": {
+    "version": "1.28.7",
+    "git": "https://github.com/ArtifexSoftware/mupdf.git",
+    "tag": "1.28.7",
+    "commit": "7f219ad862f17bb33eb1f4f716a8c03c1b588d9e",
+    "required_fixes": {
+      "4d1565c1d07bb4c26f2b8a9bd1350817ca35c9d2": "CVE-2026-112036 / Bug 709768 (Backport von 3984925b660afb8a781ddf504021e91be1bc671e)"
+    },
+    "upstream_fix": "3984925b660afb8a781ddf504021e91be1bc671e",
+    "submodules": {
+      "thirdparty/brotli": "05d2263409056fde56805e9cdabd2d31a1f1d427",
+      "thirdparty/cmark-gfm": "74e0f5b6b62bbdd1e262c92f4bb2c6c871c6307e",
+      "thirdparty/extract": "8750ac39c30a0d65119b426b5a491c5b8e8bf674",
+      "thirdparty/freetype": "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
+      "thirdparty/gumbo-parser": "61bd4e736c3b342e592f65be0d65ec6a0acd8dcb",
+      "thirdparty/harfbuzz": "c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb",
+      "thirdparty/jbig2dec": "dc15c39bbbddc90f79c14563d2eb5a794106be8f",
+      "thirdparty/lcms2": "d69c64417c4a33a4629957fc0e08f4f4c5abcc3d",
+      "thirdparty/libjpeg": "627faae398468d5d11e3d694dc325432f734b5c4",
+      "thirdparty/mujs": "2c61a7bed7e7625c03c6e82e644a711ac4471c1e",
+      "thirdparty/openjpeg": "957029eb875eee1118743f200cb86da9d8289de2",
+      "thirdparty/zlib": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+      "thirdparty/zint": "7a9fdd6cd00cd5bfd0082705d934c13ef84f25e1",
+      "thirdparty/zxing-cpp": "742aef959e12a41eda494df78fd567c2e715ff57"
+    },
+    "hardened_files_sha256": {
+      "include/mupdf/fitz/config.h": "ec37c1d09512564e76049d151552b5bb3a88ce1da7186f4ca352c2b856d686c7",
+      "scripts/wrap/__main__.py": "78e3d0ec34677dd080b773cfbaa916bef6defa10e74c8bce47d806775402f67c",
+      "source/pdf/pdf-op-filter.c": "4d5cdd0b0aba28c698d6dabf794333371cecb17f916c34eebc006bd40d6098e7"
+    },
+    "hardening": [
+      "FZ_ENABLE_JS=0",
+      "FZ_ENABLE_BARCODE=0",
+      "tesseract=no",
+      "mujs=no (make)"
+    ],
+    "patches": {
+      "PDFED-001": "source/pdf/pdf-op-filter.c – Textposition nach entfernten Zeichen (Regression seit 1.28.5, Commit 5962a9346)"
+    }
+  },
+  "thirdparty": [
+    {
+      "name": "FreeType",
+      "path": "thirdparty/freetype",
+      "version": "2.15.0",
+      "commit": "37515cf56ba3349656049edbed89ffc6f6466f2d",
+      "license": "FTL OR GPL-2.0-or-later",
+      "linked": true,
+      "override": {
+        "replaces": "0a0221a1347e2f1e07c395263540026e9a0aa7c7 (2.14.3)",
+        "reason": "FreeType 2.14.3 enthält CVE-2026-95512 (CID-Schriftlader, über eingebettete PDF-Schriften erreichbar, Korrektur f3ca71c) sowie weitere in 2.15.0 behobene Speicherfehler in Modulen, die MuPDF übersetzt (psaux 968af86/1f705ff/df2fb11/79d80ca, type1 adf5284/aa1a10a/2516798, base a98c7c2/f01dec5). MuPDF selbst (auch Master, Stand 2026-11-25) verwendet noch 2.14.3."
+      },
+      "linked_check": "Symbol FT_Init_FreeType gefunden"
+    },
+    {
+      "name": "HarfBuzz",
+      "path": "thirdparty/harfbuzz",
+      "version": "13.0.1",
+      "commit": "c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb",
+      "license": "MIT",
+      "linked": true,
+      "linked_check": "Symbol hb_buffer_create gefunden"
+    },
+    {
+      "name": "OpenJPEG",
+      "path": "thirdparty/openjpeg",
+      "version": "2.5.4",
+      "commit": "957029eb875eee1118743f200cb86da9d8289de2",
+      "license": "BSD-2-Clause",
+      "linked": true
+    },
+    {
+      "name": "jbig2dec",
+      "path": "thirdparty/jbig2dec",
+      "version": "0.20",
+      "commit": "dc15c39bbbddc90f79c14563d2eb5a794106be8f",
+      "license": "AGPL-3.0-or-later",
+      "linked": true,
+      "verified_fixes": {
+        "cc37d0931aa71582f7128736a068c92cd8712d9b": "CVE-2026-38076 (Bug 709176, SBSYMCODELEN prüfen)"
+      },
+      "linked_check": "Symbol jbig2_ctx_new_imp gefunden"
+    },
+    {
+      "name": "lcms2mt (Little CMS, Artifex-Fork)",
+      "path": "thirdparty/lcms2",
+      "version": "2.19",
+      "commit": "d69c64417c4a33a4629957fc0e08f4f4c5abcc3d",
+      "license": "MIT",
+      "linked": true,
+      "linked_check": "Symbol cmsCreateContext gefunden"
+    },
+    {
+      "name": "libjpeg (IJG)",
+      "path": "thirdparty/libjpeg",
+      "version": "10  25-Jan-2026",
+      "commit": "627faae398468d5d11e3d694dc325432f734b5c4",
+      "license": "IJG",
+      "linked": true,
+      "linked_check": "Symbol jpeg_read_header gefunden"
+    },
+    {
+      "name": "zlib",
+      "path": "thirdparty/zlib",
+      "version": "1.3.2",
+      "commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+      "license": "Zlib",
+      "linked": true,
+      "linked_check": "Symbol inflateInit_ gefunden"
+    },
+    {
+      "name": "Brotli",
+      "path": "thirdparty/brotli",
+      "version": "1.2.1",
+      "commit": "05d2263409056fde56805e9cdabd2d31a1f1d427",
+      "license": "MIT",
+      "linked": true,
+      "verified_fixes": {
+        "b418fa81c48262a86a95332b0bc6d62c30aa78b6": "CVE-2026-111497 (Decoder: ungültigen Datenstrom früher erkennen)"
+      },
+      "linked_check": "Symbol BrotliDecoderDecompress gefunden"
+    },
+    {
+      "name": "Gumbo",
+      "path": "thirdparty/gumbo-parser",
+      "version": "0.10.1",
+      "commit": "61bd4e736c3b342e592f65be0d65ec6a0acd8dcb",
+      "license": "Apache-2.0",
+      "linked": true,
+      "linked_check": "Symbol gumbo_parse gefunden"
+    },
+    {
+      "name": "cmark-gfm",
+      "path": "thirdparty/cmark-gfm",
+      "version": "0.29.0.gfm.13",
+      "commit": "74e0f5b6b62bbdd1e262c92f4bb2c6c871c6307e",
+      "license": "BSD-2-Clause",
+      "linked": true,
+      "linked_check": "Symbol cmark_parse_document gefunden"
+    },
+    {
+      "name": "extract (Artifex)",
+      "path": "thirdparty/extract",
+      "version": "unbekannt (keine Versionsangabe in den Quellen)",
+      "commit": "8750ac39c30a0d65119b426b5a491c5b8e8bf674",
+      "license": "AGPL-3.0-or-later",
+      "linked": true,
+      "linked_check": "Symbol extract_begin gefunden"
+    },
+    {
+      "name": "MuJS",
+      "path": "thirdparty/mujs",
+      "version": "1.3.8",
+      "commit": "2c61a7bed7e7625c03c6e82e644a711ac4471c1e",
+      "license": "ISC",
+      "linked": false,
+      "linked_check": "Symbol js_newcfunction nicht gefunden"
+    },
+    {
+      "name": "zint",
+      "path": "thirdparty/zint",
+      "version": "unbekannt (keine Versionsangabe in den Quellen)",
+      "commit": "7a9fdd6cd00cd5bfd0082705d934c13ef84f25e1",
+      "license": "BSD-3-Clause",
+      "linked": false,
+      "linked_check": "Symbol ZBarcode_Create nicht gefunden"
+    },
+    {
+      "name": "zxing-cpp",
+      "path": "thirdparty/zxing-cpp",
+      "version": "unbekannt (keine Versionsangabe in den Quellen)",
+      "commit": "742aef959e12a41eda494df78fd567c2e715ff57",
+      "license": "Apache-2.0",
+      "linked": false
+    }
+  ],
+  "submodule_overrides": {
+    "thirdparty/freetype": {
+      "commit": "37515cf56ba3349656049edbed89ffc6f6466f2d",
+      "tag": "VER-2-15-0",
+      "version": "2.15.0",
+      "replaces": "0a0221a1347e2f1e07c395263540026e9a0aa7c7 (2.14.3)",
+      "reason": "FreeType 2.14.3 enthält CVE-2026-95512 (CID-Schriftlader, über eingebettete PDF-Schriften erreichbar, Korrektur f3ca71c) sowie weitere in 2.15.0 behobene Speicherfehler in Modulen, die MuPDF übersetzt (psaux 968af86/1f705ff/df2fb11/79d80ca, type1 adf5284/aa1a10a/2516798, base a98c7c2/f01dec5). MuPDF selbst (auch Master, Stand 2026-11-25) verwendet noch 2.14.3."
+    }
+  },
+  "thirdparty_required_fixes": {
+    "thirdparty/jbig2dec": {
+      "cc37d0931aa71582f7128736a068c92cd8712d9b": "CVE-2026-38076 (Bug 709176, SBSYMCODELEN prüfen)"
+    },
+    "thirdparty/brotli": {
+      "b418fa81c48262a86a95332b0bc6d62c30aa78b6": "CVE-2026-111497 (Decoder: ungültigen Datenstrom früher erkennen)"
+    }
+  },
+  "build_tools_requirements_sha256": "974c0e20fcf10a6e1ba3b01f5df5a38c2670ff8dda348cb8a751215123af77bb",
+  "reused_wheel": false,
+  "check": {
+    "mupdf": "1.28.7",
+    "pymupdf": "1.28.2",
+    "js_supported_after_enable": 0,
+    "redaction_keeps_position": true,
+    "file": "/home/claude/ext/engine-build/wheel-check/pymupdf/__init__.py"
+  }
+}

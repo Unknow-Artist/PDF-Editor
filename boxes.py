@@ -37,6 +37,13 @@ def _known_fonts():
     return _KNOWN_FONTS
 
 
+def set_known_fonts(paths):
+    """Ab 2.0: Schriftenverzeichnis kommt von der Oberfläche (der Dienst darf die Registry des Benutzers und
+    benutzerinstallierte Schriften in der Sandbox nicht lesen)."""
+    global _KNOWN_FONTS
+    _KNOWN_FONTS = set(paths)
+
+
 class Box:
     __slots__ = ("name", "xref", "rect", "data")
 

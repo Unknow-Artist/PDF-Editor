@@ -1,0 +1,3971 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.5",
+ "serialNumber": "urn:uuid:0e8b249e-9f5e-4d43-a4de-84affc1e3333",
+ "version": 1,
+ "metadata": {
+  "component": {
+   "type": "application",
+   "name": "PDF Editor",
+   "version": "2.0.0"
+  },
+  "properties": [
+   {
+    "name": "cve-check:date",
+    "value": "2026-12-01"
+   },
+   {
+    "name": "cve-check:online",
+    "value": "False"
+   },
+   {
+    "name": "cve-check:complete",
+    "value": "False"
+   },
+   {
+    "name": "cve-check:db-reviewed",
+    "value": "2026-12-01"
+   }
+  ]
+ },
+ "components": [
+  {
+   "type": "library",
+   "name": "altgraph",
+   "version": "0.17.5",
+   "bom-ref": "py:altgraph",
+   "purl": "pkg:pypi/altgraph@0.17.5",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "fonttools",
+   "version": "4.68.0",
+   "bom-ref": "py:fonttools",
+   "purl": "pkg:pypi/fonttools@4.68.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "packaging",
+   "version": "26.4",
+   "bom-ref": "py:packaging",
+   "purl": "pkg:pypi/packaging@26.4",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "Apache-2.0 OR BSD-2-Clause"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pefile",
+   "version": "2024.8.26",
+   "bom-ref": "py:pefile",
+   "purl": "pkg:pypi/pefile@2024.8.26",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pip",
+   "version": "26.2.2",
+   "bom-ref": "py:pip",
+   "purl": "pkg:pypi/pip@26.2.2",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pyflakes",
+   "version": "4.1.0",
+   "bom-ref": "py:pyflakes",
+   "purl": "pkg:pypi/pyflakes@4.1.0",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pyinstaller",
+   "version": "6.22.3",
+   "bom-ref": "py:pyinstaller",
+   "purl": "pkg:pypi/pyinstaller@6.22.3",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "GPLv2-or-later with a special exception which allows to use PyInstaller to build and distribute non-free programs (including commercial ones)"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pyinstaller-hooks-contrib",
+   "version": "2026.10",
+   "bom-ref": "py:pyinstaller-hooks-contrib",
+   "purl": "pkg:pypi/pyinstaller-hooks-contrib@2026.10",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pymupdf",
+   "version": "1.28.2",
+   "bom-ref": "py:pymupdf",
+   "purl": "pkg:pypi/pymupdf@1.28.2",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License"
+     }
+    }
+   ],
+   "description": "Gehärtet selbst gebaut (tools/build_pymupdf.py) aus sdist SHA-256 5e0be7908a715aa20333caddd73f1d6f01e4cd0c26e869fa2dd0b7f344da2249, Wheel pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl SHA-256 311f97c2343d16a964e9e6c307e6cc6f9548800f6deef42095ab397c713da271"
+  },
+  {
+   "type": "library",
+   "name": "PySide6_Essentials",
+   "version": "6.11.3",
+   "bom-ref": "py:pyside6-essentials",
+   "purl": "pkg:pypi/pyside6-essentials@6.11.3",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ea61687d2c27f8cc7a851c259481be1001dbffa3bebacea4491d9905e7a5d0cf"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "setuptools",
+   "version": "84.2.1",
+   "bom-ref": "py:setuptools",
+   "purl": "pkg:pypi/setuptools@84.2.1",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "shiboken6",
+   "version": "6.11.3",
+   "bom-ref": "py:shiboken6",
+   "purl": "pkg:pypi/shiboken6@6.11.3",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1d38919492d08417b7579ad077bc81110d05183d21eb21d66316bc556140a8a3"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "MuPDF",
+   "version": "1.28.7",
+   "bom-ref": "native:mupdf",
+   "purl": "pkg:github/ArtifexSoftware/mupdf@7f219ad862f17bb33eb1f4f716a8c03c1b588d9e",
+   "licenses": [
+    {
+     "license": {
+      "id": "AGPL-3.0-or-later"
+     }
+    }
+   ],
+   "description": "PDF-Engine im PDF-Dienst; Härtung: FZ_ENABLE_JS=0, FZ_ENABLE_BARCODE=0, tesseract=no, mujs=no (make); lokale Korrekturen: PDFED-001 (source/pdf/pdf-op-filter.c – Textposition nach entfernten Zeichen (Regression seit 1.28.5, Commit 5962a9346)); enthaltene Sicherheitskorrekturen: 4d1565c1d07b CVE-2026-112036 / Bug 709768 (Backport von 3984925b660afb8a781ddf504021e91be1bc671e)"
+  },
+  {
+   "type": "library",
+   "name": "FreeType",
+   "version": "2.15.0",
+   "bom-ref": "native:freetype",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "37515cf56ba3349656049edbed89ffc6f6466f2d"
+    },
+    {
+     "name": "pdf-editor:override",
+     "value": "FreeType 2.14.3 enthält CVE-2026-95512 (CID-Schriftlader, über eingebettete PDF-Schriften erreichbar, Korrektur f3ca71c) sowie weitere in 2.15.0 behobene Speicherfehler in Modulen, die MuPDF übersetzt (psaux 968af86/1f705ff/df2fb11/79d80ca, type1 adf5284/aa1a10a/2516798, base a98c7c2/f01dec5). MuPDF selbst (auch Master, Stand 2026-11-25) verwendet noch 2.14.3."
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "FTL OR GPL-2.0-or-later"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "HarfBuzz",
+   "version": "13.0.1",
+   "bom-ref": "native:harfbuzz",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "OpenJPEG",
+   "version": "2.5.4",
+   "bom-ref": "native:openjpeg",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "957029eb875eee1118743f200cb86da9d8289de2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "BSD-2-Clause"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "jbig2dec",
+   "version": "0.20",
+   "bom-ref": "native:jbig2dec",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "dc15c39bbbddc90f79c14563d2eb5a794106be8f"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "cc37d0931aa71582f7128736a068c92cd8712d9b CVE-2026-38076 (Bug 709176, SBSYMCODELEN prüfen)"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "AGPL-3.0-or-later"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "lcms2mt (Little CMS, Artifex-Fork)",
+   "version": "2.19",
+   "bom-ref": "native:lcms2",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "d69c64417c4a33a4629957fc0e08f4f4c5abcc3d"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "libjpeg (IJG)",
+   "version": "10  25-Jan-2026",
+   "bom-ref": "native:libjpeg",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "627faae398468d5d11e3d694dc325432f734b5c4"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "IJG"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "zlib",
+   "version": "1.3.2",
+   "bom-ref": "native:zlib",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "da607da739fa6047df13e66a2af6b8bec7c2a498"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Zlib"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "Brotli",
+   "version": "1.2.1",
+   "bom-ref": "native:brotli",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "05d2263409056fde56805e9cdabd2d31a1f1d427"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "b418fa81c48262a86a95332b0bc6d62c30aa78b6 CVE-2026-111497 (Decoder: ungültigen Datenstrom früher erkennen)"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "Gumbo",
+   "version": "0.10.1",
+   "bom-ref": "native:gumbo-parser",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "61bd4e736c3b342e592f65be0d65ec6a0acd8dcb"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "cmark-gfm",
+   "version": "0.29.0.gfm.13",
+   "bom-ref": "native:cmark-gfm",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "74e0f5b6b62bbdd1e262c92f4bb2c6c871c6307e"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "BSD-2-Clause"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "extract (Artifex)",
+   "version": "unbekannt (keine Versionsangabe in den Quellen)",
+   "bom-ref": "native:extract",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "8750ac39c30a0d65119b426b5a491c5b8e8bf674"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "AGPL-3.0-or-later"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "MuJS",
+   "version": "1.3.8",
+   "bom-ref": "native:mujs",
+   "scope": "excluded",
+   "description": "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "2c61a7bed7e7625c03c6e82e644a711ac4471c1e"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "ISC"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "zint",
+   "version": "unbekannt (keine Versionsangabe in den Quellen)",
+   "bom-ref": "native:zint",
+   "scope": "excluded",
+   "description": "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "7a9fdd6cd00cd5bfd0082705d934c13ef84f25e1"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "zxing-cpp",
+   "version": "unbekannt (keine Versionsangabe in den Quellen)",
+   "bom-ref": "native:zxing-cpp",
+   "scope": "excluded",
+   "description": "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "742aef959e12a41eda494df78fd567c2e715ff57"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "Qt",
+   "version": "6.11.3",
+   "bom-ref": "native:qt",
+   "licenses": [
+    {
+     "expression": "LGPL-3.0-only"
+    }
+   ],
+   "description": "Oberfläche (PySide6-Essentials); verarbeitet keine fremden PDF-, Bild- oder Schriftdaten"
+  },
+  {
+   "type": "library",
+   "name": "PCRE2 (Qt)",
+   "version": "10.49",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core"
+  },
+  {
+   "type": "library",
+   "name": "zlib (Qt)",
+   "version": "1.3.2",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "Zlib"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core"
+  },
+  {
+   "type": "library",
+   "name": "double-conversion (Qt)",
+   "version": "3.4.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core"
+  },
+  {
+   "type": "library",
+   "name": "TinyCBOR (Qt)",
+   "version": "7.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core (QCbor*, im Programm nicht verwendet)"
+  },
+  {
+   "type": "library",
+   "name": "libpng (Qt)",
+   "version": "1.6.59",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "libpng-2.0"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "FreeType (Qt)",
+   "version": "2.15.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "FTL"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "HarfBuzz (Qt)",
+   "version": "14.6.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "md4c (Qt)",
+   "version": "0.6.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui (Markdown, im Programm nicht verwendet)"
+  },
+  {
+   "type": "library",
+   "name": "Emoji Segmenter (Qt)",
+   "version": "0.4.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "libjpeg-turbo (Qt)",
+   "version": "3.2.0",
+   "scope": "excluded",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: nur qjpeg-Plugin (entfernt)"
+  },
+  {
+   "type": "library",
+   "name": "SQLite (Qt)",
+   "version": "3.54.0",
+   "scope": "excluded",
+   "licenses": [
+    {
+     "expression": "blessing"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: nur QtSql (nicht im Programm)"
+  },
+  {
+   "type": "library",
+   "name": "CPython",
+   "version": "3.13.18",
+   "licenses": [
+    {
+     "expression": "PSF-2.0"
+    }
+   ],
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "zlib (Python)",
+   "version": "1.3.1.zlib-ng",
+   "licenses": [
+    {
+     "expression": "Zlib"
+    }
+   ],
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "expat (Python)",
+   "version": "2.9.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "libffi (Python)",
+   "version": "unbekannt",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "bzip2 (Python)",
+   "version": "unbekannt",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "liblzma (Python)",
+   "version": "unbekannt",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "mpdecimal (Python)",
+   "version": "4.0.0",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4bdeede5c591467a71e90dc6d60998271cbf0568a7b19d559d1f24ce2a32d30c"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/PDF-Editor-Dienst",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fe0f13f0db01f8d1ebdb96c7dcbc1e3802ef5dd1e5f793fe1bfaa877bf8d5308"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/base_library.zip",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "dbd9789e7ee8a8b6765a3594385fd254e3f23c434569aa56eab9bd8bfba61fe4"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/fontTools/misc/bezierTools.cpython-313-x86_64-linux-gnu.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5eafb7340772a328e60ce10571cb28931f20dc3d090d37939b0eab18d82c093f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "fontTools"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/fontTools/varLib/iup.cpython-313-x86_64-linux-gnu.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c53efd916de59ae8494a93abe95f7829b15f1b2f39fd60bd34757bbf26629ffd"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "fontTools"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/libgcc_s.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/libmupdf.so.28.7",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f476cb3f9240238364b838646435ab6e95bf55039682433fa89da1147c6dd26a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/libmupdfcpp.so.28.7",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "16a79d2a3c1e2a2364798d3f182190ab93022129351c0e81d424209b7daab5b5"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/libpython3.13.so.1.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "35e0fd822c5f7e60fe24c1bcb3e5e59b634653185889846d1be02dd1250272bf"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/libstdc++.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1fd75fe70354a416d75aef22bcae68c47bd25d20e2d0568c30b1a9838cf62f11"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/_extra.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "592054cbeeeb5ce4e8a451a913da582c67e3b4a3e7bc78e516c84e0e847f2fa1"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/_mupdf.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a4f100b03f3ef042ec3fe26748dbbfda7a8c74bc58b8d83ba381bc7a32828be9"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/libmupdf.so.28.7",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f476cb3f9240238364b838646435ab6e95bf55039682433fa89da1147c6dd26a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/libmupdfcpp.so.28.7",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "16a79d2a3c1e2a2364798d3f182190ab93022129351c0e81d424209b7daab5b5"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/python3.13/lib-dynload/zlib.cpython-313-x86_64-linux-gnu.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "014db0468599ac37034d5161c59aaadeabebc6409dc25169c3063c2c522a2aa5"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6Core.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "aef0838479909adda17ffe51119c5750ceb56444e0a04f8f659b90a5c407c452"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6DBus.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e716ee0a85eaa1753a15af22b9eef55dc1bbe818a5725235d558117be7a95127"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6EglFSDeviceIntegration.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d9a7a98625f25a6ff41772cd38aac69d1bd99ad32dd028fc5ff7bb87828a5022"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6EglFsKmsSupport.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7ec075455c5e77a6869c6c898a44071764dab4c137cf4c7402c1651bf8168606"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6Gui.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "cd892d76e9d6eeab0a04db33bcc9fa7e6819ba4a9680ff5773fe28837e7568bc"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6OpenGL.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "285821cdf290c4d294eb4b5d1def79f0b0c3f608991a8808fc65ea03a54b4ac7"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6PrintSupport.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c0d7682c16281082d7a62593f1a242a2c0e772cdd09b01e3a4019a4260b65b75"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6WaylandClient.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b8f0f89afcdd458879fdcd2f86c510e440ef5ada15235ed221ec037f67c13f68"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6Widgets.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "690cd8c67b6e90d02e4ad7ebc38cea5bde29f61f08aa44d7d1b4f7bc932720fe"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6WlShellIntegration.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4c343d04b4997e40926f784d84895dcca2df507383fe98a6cac70b40fcd8099c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libQt6XcbQpa.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9f6fa9c5174c38184dec23365096140be0f648483e9ce3afd83489cb81375ff8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libicudata.so.73",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4d24b3a908dd838bea23414e16aa830d05a2a306c475246ab11ef0a00c3037e9"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libicui18n.so.73",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ad5410f3e4eb4f01f91d10ddb3780cdbcbeb902ed04a3bc4d3f562b956578d52"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/lib/libicuuc.so.73",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8ce3427af0d2bf566bb422ce80a12014137d12ed452fe2dd9ed481ee46181168"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/egldeviceintegrations/libqeglfs-emu-integration.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fad798ff287f6501c29c23c8690bbf2afcc3d56131dfd81d274337945048f3db"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/egldeviceintegrations/libqeglfs-kms-egldevice-integration.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b0f8fd466c2060f7494557d84f1e50fe9e51749d6dcb7457675570e9851a90d7"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/egldeviceintegrations/libqeglfs-x11-integration.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e911944e34c2e78f7066752971ae93af0a0d3290276f97158684c649a2c08ebb"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforminputcontexts/libcomposeplatforminputcontextplugin.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f268255827b3821ab69ea095c5652de059809d6da50e33d820f4d92940f60012"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4b860351f1c65d5f375226fad90259ae16d7ef0555ec9dd64206aca1d1a694e0"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqeglfs.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "80ffc53a9221c7454d41144e8a0e7b98c82c89d43e16940628be836bb50fc52c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqlinuxfb.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a7193336fdab1023ebcda09fe937cb1c2a067234210d88e1b10042b268535047"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqminimal.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fcbf82fe51342629558561d0759b8ddd37594d968e5a29c2afc708daa59011cf"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqminimalegl.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "07a957e696a00df842d18390ad0120895bf015c77a7d08a8cb165a2b53ae047a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqoffscreen.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "88139214a1f4f7491047231c1b970dad4d108fc3d8002dc78c74ac0d4fe47c52"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqvkkhrdisplay.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "12a34c3b4d6882661152f5e410d8fb72373f0ca38ac812b9fdddf0d8c7a9d625"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqvnc.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "141a1cbfd9d7e096f04543ebbc2e7509303d1977318621641d836668307c241f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqwayland.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4f2c97dca21f3d305f8c1c0d711f4bade8c18c6bf140e68a554bd2c8d5ad9b64"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platforms/libqxcb.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a3b756cbbf6c5ada642648fe12b5e79d5285b76b0f12ab5f9231378df87a36e2"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platformthemes/libqgtk3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6ea4469ff5f0469aa901edf1f1df670c4cf3819efd6976667c8739c97e2dac33"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/platformthemes/libqxdgdesktopportal.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ac51b77e1a445f275cf002a7185ff2d2b4b84b2a8da18bbada4d8140ec77c430"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-decoration-client/libadwaita.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8387ed570ad5bd5f731e234d9d9245046505e68a38f2702a74a02e0da4793f50"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-decoration-client/libbradient.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "af8fe58670d3ed82f062f8f60607feb0399a0aec1bf932dddc71d6cc9a02fb87"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-graphics-integration-client/libdmabuf-server.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "13c88ee8528dd7cf61c8e9ae56c268c7d0ff9cd9e7ca25abc0e0ff7df99e9b57"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-graphics-integration-client/libdrm-egl-server.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "77c301c091056c7a4d313e8975b0b55b0a0c76f37903d314c08076ab384d8835"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c980982db32896f4ead8599a52e895f999fb2c578aff5edabcca8b1ed7e1ae56"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-graphics-integration-client/libshm-emulation-server.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4a2d34a2d75f2203f0251fb5745d4fc368131c031362726565b3467cd6fa7122"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-graphics-integration-client/libvulkan-server.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "bc5f5747ca97d1d70a059afe12cbf752b8d35d3777059c528b37f07457c0b218"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-shell-integration/libfullscreen-shell-v1.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0ce25d026b9ac909d2f4e7309068e6f3987af1f76db1fc3f96c69042d04a7b08"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-shell-integration/libivi-shell.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7f44beb50d4614a2d40ef9a82b5911ebf97dfa379e6a2c1ba5d965e5cf36b417"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-shell-integration/libqt-shell.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d6454933879473b65814e386fa7c3b4e73353dbc873038385472218d219b1e4f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-shell-integration/libwl-shell-plugin.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "11e77aa7f79184689eb1e0bb849636532e9fde531b25618a86e0207473b7f5d7"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/wayland-shell-integration/libxdg-shell.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5b932d61713c4ebed93a517a0481f5c3f55990022ccf385c311bc765dd8984f2"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/xcbglintegrations/libqxcb-egl-integration.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5b1361a67629d65da6b8ad83c20bb0c32ec0b01dc0f6939195f60f92c359a9d6"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/plugins/xcbglintegrations/libqxcb-glx-integration.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d7bf6d1ce91e07c6cf8623b8e13de2d34f85d24aff29ccbdde67bdabb15d0173"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt/translations/qtbase_de.qm",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ed828a83dfaa51944f166c842155b48ab3bd7cb2c46dcd96269eb5d48af4f63f"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtCore.abi3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "86983078c955379caa5f50ad2d36be7e658662c7996e0f3ecbbd78633f25e6b6"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtDBus.abi3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f75e2b51db6fa32e7f47c6f69fba66a2610bba87f7d89ae5a56e90d39e3056d4"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtGui.abi3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6ab1280b8d8ff21971bf316f811933b7f774d619b3415439e96d8983e26da1b2"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtPrintSupport.abi3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1b7a7c003583aa043a3f3f95652e1065beae7508d4dda83cf84966786770dc0b"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtWidgets.abi3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c48e8a768d6331591de65e1145d5b042e158209aa0988d9f2dd4c27696322a75"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/libpyside6.abi3.so.6.11",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "493b8045486bd2381af70793a2165bcc4b0b04b8abc9d283fc7e1162c6b78709"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/base_library.zip",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f79da9ed11347c1891732cf706c807cd41adc1dd8dc06cee7a1569ba4eec370c"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6Core.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "aef0838479909adda17ffe51119c5750ceb56444e0a04f8f659b90a5c407c452"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6DBus.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e716ee0a85eaa1753a15af22b9eef55dc1bbe818a5725235d558117be7a95127"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6EglFSDeviceIntegration.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d9a7a98625f25a6ff41772cd38aac69d1bd99ad32dd028fc5ff7bb87828a5022"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6EglFsKmsSupport.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7ec075455c5e77a6869c6c898a44071764dab4c137cf4c7402c1651bf8168606"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6Gui.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "cd892d76e9d6eeab0a04db33bcc9fa7e6819ba4a9680ff5773fe28837e7568bc"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6OpenGL.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "285821cdf290c4d294eb4b5d1def79f0b0c3f608991a8808fc65ea03a54b4ac7"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6PrintSupport.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c0d7682c16281082d7a62593f1a242a2c0e772cdd09b01e3a4019a4260b65b75"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6WaylandClient.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b8f0f89afcdd458879fdcd2f86c510e440ef5ada15235ed221ec037f67c13f68"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6Widgets.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "690cd8c67b6e90d02e4ad7ebc38cea5bde29f61f08aa44d7d1b4f7bc932720fe"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6WlShellIntegration.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4c343d04b4997e40926f784d84895dcca2df507383fe98a6cac70b40fcd8099c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libQt6XcbQpa.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9f6fa9c5174c38184dec23365096140be0f648483e9ce3afd83489cb81375ff8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libX11-xcb.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "941ab0ca78131e168817049d4c9935bb0e29b584cf05b58c47e3071f1fa81cf8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libX11.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "edd2ddf6e00a81c40b8645f7dbb6d6603c6a0a78d583bdbe7491d8a84de6e3b6"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXau.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8040da3f8516c1acfe39f04ff022480cdb273705ba5e7a4ca70bbdb1527cd67a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXcomposite.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "675c78d8d5b088a59ad4f8eb15419d0842b17caca3317a5e9f68573171ec5d61"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXcursor.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "09bd5941a53ee7fb06898fa066709cf098df8e33a45042e065d2f8461d92672c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXdamage.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6ff910fbde851ede163b9066671e1740e374df414591015d90770b99d5b3de4a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXdmcp.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "667d97d6da16016400ab10de9f83ef4ab209ceb6adf68ff9650225ec13e723b0"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXext.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "2907e6a996465de5b32a0dd10534d4416b87f1dee5670aaa7b19301a1fc93f44"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXfixes.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "89e5897f438456013d2297850a7558cd28c9ad1f6978447197568949fb6a0fd9"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXi.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a51348c921ce1a35123fa7c99dc59bfd3e815be6829874fe15ae55172901d3e4"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXinerama.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "dceff724f4f74c420116fa6a11ece62894af4fc0e74a2254c923ccc215e1a041"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXrandr.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "bc6120a734d52e7f5e3611334e9f3cff0b3ce1b129bb20b6412ce8f0f62c049d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libXrender.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "250977e0e004b6c0556144c3e683487063b4582dc83d205196ec3aa65d54e2c6"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libatk-1.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d312f3dbed8f19037bf4d8581f0e41ddfe53796dc7abbc9b7f253495d472a923"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libatk-bridge-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "366fcd2f2cd9a77767855a7c25b00ffce57e6b55109a2bf800872f0337a28415"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libatspi.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4af877d2d235b7eaab015abe6d81b82c82fe506a5d71403b9bbdfcbce99e8141"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libavahi-client.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b3dca38686ab3869e1026c5b851ffa7ad6b66a420e0651ee4c033f3c3d7bdf35"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libavahi-common.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "39554b903a4ff94fb42375f552009995f5bbcbc8468e3c467883d551183dca62"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libblkid.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9c3860ffab5422410ff9e073d3e82267f00bc68ff1248cbb191640ee2ff045bc"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libbrotlicommon.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f8cd338ec62f719333abd5cba29a6e0bdb4597dfdffed000ffb868b47e02f2e9"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libbrotlidec.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d5060475e7259904af3600d01e809710305b296441815bcaa540119a66530a70"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libbsd.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e86cd4f0019f42c2ba5e60602e0edc8694d2948377d98c3654d0f6bddb5254bb"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libbz2.so.1.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "cc08c9f50a8009ffd6391e0116a100369b11ca9238fa52392c019e6645b122a1"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libcairo-gobject.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "61b4b6cb475c8c2c4622fd1618981d466b716b11903255b68975830fa20d982c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libcairo.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "3144bd5935aee427d6c191b6b6d0ebf9010fb6320295a7f73edd276bc6993f2d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libcap.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6ac6abc86ac891c6e13486470e26f1d939f47fda9e6b5d5508a7f5ec881adc84"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libcom_err.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "022943b3b11c860b049bce41342f1c2594941b7b401d95dfdf235521099fee08"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libcups.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "df3aa37f2995344a4e0b09d0ee9d98241dadb3e282fe11054899bbb7bcc57eaa"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libdatrie.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "507f33edbbc19b80637d6d66f8e3f62fac097d0b4e9ee6f6f23f535ecea26a61"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libdbus-1.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a6ae7b4ef48562b40d7b9ba8efd2e49f6528b7cc6364bea382dcee4b473b5413"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libepoxy.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5fc7dd1ea433bfe5f1fd9854e66246bdb44e0cbf148707121c5f4c99fe11be29"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libexpat.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "286682ecbc5e59a638963b1a4e6351e65eb32fcf4bdcb9cb7569b6a61fe06a8d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libffi.so.8",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "00f593fe192f2851b8ce23b25cec2488d769beb5a8f63e8c9e563071e1075153"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libfontconfig.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a94b4059b27766f563894c8f7e61762b6f6b2e25c59ef36b730164d4b75c6c98"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libfreetype.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "992dac80abe3a3854f3eb2668da4207c029664ceca5f122ddb46e2a8169e9499"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libfribidi.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "550020af7ff4f77e3f05500e71051b676ee76f530479c2a836dfe899fcaf8395"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgcc_s.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgcrypt.so.20",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6ad6d7007ee1ad8319eb18ba9a512cf09dda49396a303774c68b47477020bad4"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgdk-3.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0b52fb8111e4baf38d469d1fa0b0c49f166faa41bbcde1494221232302829dea"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgdk_pixbuf-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f9f51980f9d8978507c3637fa5d4e89f9910d01d74c91905f27158efca27279d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgio-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "373801faa40cd4eb46a40ce02bd0945b4905160a59894b600636e0fadfb78f2b"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libglib-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "448d9d271e77a7f6c4d057336df40c34b02c794f551caf8fa03b5122f25e601b"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgmodule-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1d3459ce2cd1a1fd276b08f75aa191597ece3e44bbe12ddd6bf0fe1dc8c27181"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgmp.so.10",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0ccdfb6d6f5c039465f6d002cf7e4c072d48ac6a2cffc8dd6c748dec31592804"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgnutls.so.30",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ddbae2995750875c07bc218d12a062d73f8250678f54dedda7e9be5068781c98"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgobject-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "2bf396b14b469ca2eed46a785b3bc0bd1fd979261c6bf505bc4debdcd0a6870a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgpg-error.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6cb18a007bfcb623029f4528a36b46578fea7dc34c2b505b8e6e0d99e6348cd1"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgraphite2.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fcfaf843b25b58b88319ced52f826fc8213a661f3693c916f88641eddffe05b8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgssapi_krb5.so.2",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c7aa00cf51646f7c32f196d329a562bc873ff32906c9caf6554ca489dd657507"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgthread-2.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c81de0bdf525f2ee0c9b4f069946a4a4ebac8eade50a11d1fb4f147c75ff36f0"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libgtk-3.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0611fd19d1354a39a7cfafceffa3bdf4289d4c497c7f69ff337f86e99cf37d93"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libharfbuzz.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4562cfcfd18935324ba3ac74a944898b867ab87a56e925ab3e351ba773f1513e"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libhogweed.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c3c606139d4f7776efa4dbd4a6b62e30c916b07a0cafd8c3ef173d6f093607e3"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libicudata.so.73",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4d24b3a908dd838bea23414e16aa830d05a2a306c475246ab11ef0a00c3037e9"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libicui18n.so.73",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ad5410f3e4eb4f01f91d10ddb3780cdbcbeb902ed04a3bc4d3f562b956578d52"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libicuuc.so.73",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8ce3427af0d2bf566bb422ce80a12014137d12ed452fe2dd9ed481ee46181168"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libidn2.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6e632fd9a3125db60bbc623719bbc17b0470330321c5b1c57f1ff7190e5551ad"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libjpeg.so.8",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ac09f2cd6f8a3b8e3cb123999ce275f9bcbe31c6cf9e20212c8f297772591d15"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libk5crypto.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b37407fb2930939bf78b47267019cd201a8af1f4b6a3852249c849cf3a985798"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libkeyutils.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f48214417757f18793ed6e180cc14ee1d6f04252a518fc7270e8ca1d0b4260fe"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libkrb5.so.3",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fad617a72b5839d30143e7db03281279089def6f18788cbb0b7f86385301bf04"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libkrb5support.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "936bae947a838bd47676a419dfcfb036d0163249215b58ec706ec7d46b7497aa"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/liblz4.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "40bffd0a098387368b16b992abd5f7cf43c0fa2f05cabe5a6d483719554adfda"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/liblzma.so.5",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "26b37d25f7ca2a2d348de8ecabacda12e921cd933b21fa069a179760db77219d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libmd.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libmount.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7472255ae5799059b37ddd544788f5665dbd3e1cb78259f52180293039efc2a5"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libnettle.so.8",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a245ed916229583d6fe0b07657b3ed945bc148c28cc08b5266295f620d2b91cc"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libp11-kit.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a59efd4792d3343dedea1d26a28f5597abfe3369082deb504c4802a31b014897"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpango-1.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "44fbb30ec8f9b2621095bad0d27cc15cec39245133124a44e8abc45193cbb493"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpangocairo-1.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "229b50cdc7e7675000815e18338189db6f03fd564baaa4d0f257dbbe34f14652"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpangoft2-1.0.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "cfcd528cfb737212719b3273b433b7fe35b6528acbb08c2223a486449314d629"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpcre2-8.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpixman-1.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "73aa0daeedb7228754d798b194e2ff69c8b82a689b9aa4f1d8ab32a8763b0cc5"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpng16.so.16",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "89c0c6569a8c00480d451401ad4c0a74942e62dc57f229a970592fdc5adb29e8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpyside6.abi3.so.6.11",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "493b8045486bd2381af70793a2165bcc4b0b04b8abc9d283fc7e1162c6b78709"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libpython3.13.so.1.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "35e0fd822c5f7e60fe24c1bcb3e5e59b634653185889846d1be02dd1250272bf"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libselinux.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0ec0843463f90e227b0e138e1f379774f50b5514bd7f5dbd4c8a87aca0aa6670"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libshiboken6.abi3.so.6.11",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a13ba52dc4ff2770fb749084a0e7fc38331ce5506d185c1a9858f73efa2edf2d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libstdc++.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1fd75fe70354a416d75aef22bcae68c47bd25d20e2d0568c30b1a9838cf62f11"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libsystemd.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b10be60fc80ea6910df1b253658e638bd29f3d1aeeb3798006fc66972366cb94"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libtasn1.so.6",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "59994414d0cdec4f678ef91eaaafc44b26b00bca507e4cc7978caaf79f584173"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libthai.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1a72e318418dc0ee6014401de9d9976516fe127358c07c305e1198b9814e2b31"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libunistring.so.5",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7bcf825cd449892db5105ad2aed91dcf94a27b796426600c765720c584c54dd1"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-glx.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7537790510f7a4a14cc54785761dffb1c6fc0058fc379f9cdb0ff26bafee3ff1"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-icccm.so.4",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "3373d6518194012d73658443165450232f0dcb08bf126d09da67cbe0ec4c29df"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-image.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "bc618150f945e862397c575d642e55ff79937b4060d3aa1d7665bde34a0e4b27"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-keysyms.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f131860e51ff109c1255c91a05ebf2c2a3f612939e35b00df24f63483521a568"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-randr.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9fa6b0ec4af163a86bc9a9ded3309a5979155fb5ef2d311fdda7fff0e9eee01a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-render-util.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "637b518e674812ce9dc03ad4fbdfa58fe34d789190f144e9d58ea3726d50dfa6"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-render.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "35fdef7a90d7f44a0ad9cb259c9ee22f04a48cb064ceb1fc7d17be815acab327"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-shape.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "370c60dd84cfe5f8517866b573ccbaf2b3fd97bd980f427f3bbb3dbc9288369e"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-shm.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ad78a7b22409685ca82e54346c2b9465d697f303e69e74a9c1693bb206e319df"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-sync.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "27c2d6dddde34146904c3c64cfcc885a14a351636d6611877368a48e29355c39"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-util.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "53a59cf786fc63d7e5968392fc70098e8d922b311015b7ccd711c44ca352bd39"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-xfixes.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e59ef497333a6ede2096a0bd9eeb6ec4023374c16d3a8d7511d1251fb7f9b9df"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxcb-xkb.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f6b3ca63ff23f3e82d122af4622aaebed49c58614e2f840568a0bb4c9048436c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxkbcommon-x11.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "109a5c2095ab6bcc36f751d3c0deb3b066ecbfb664a36904b6ca212f987a408a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libxkbcommon.so.0",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "3eb6c7315985803a7c72cb81aa3293b763e6cfc907b70b7b2f641c2827cd90f9"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libz.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a83590c3e7796166f455be2b8704a0069954430b480e7e3119d0eb34280ba995"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libzstd.so.1",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Linux-Systembibliothek (nur Test-Build)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/python3.13/lib-dynload/zlib.cpython-313-x86_64-linux-gnu.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "014db0468599ac37034d5161c59aaadeabebc6409dc25169c3063c2c522a2aa5"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/Shiboken.abi3.so",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ca6e60227bfda404fcb3826430a4b3129cfa9df6fd6188ab7987f21dca56e09f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/libshiboken6.abi3.so.6.11",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a13ba52dc4ff2770fb749084a0e7fc38331ce5506d185c1a9858f73efa2edf2d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  }
+ ],
+ "vulnerabilities": [
+  {
+   "id": "CVE-2026-15037",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt@6.11.3"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Qt XML ist nicht im Programm (build.py: prune + verify_bundle, Test qt_test). Entfernen, sobald PySide6 >= 6.12.1 verwendet wird. (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-116337",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt@6.11.3"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Qt Network ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113679",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.0.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113680",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.0.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113679",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-harfbuzz@14.6.0"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113680",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-harfbuzz@14.6.0"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "AIKIDO-2026-10356",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.0.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Nur mit präparierter Schrift auslösbar; HarfBuzz verarbeitet im Programm nur eingebaute Schriften. Entfernen, sobald MuPDF HarfBuzz >= 13.1.1 mitbringt (oder Override nach Windows-Buildtest). (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "AIKIDO-2026-10381",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.0.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "MuPDF ruft HarfBuzz (hb_shape) nur in source/html/html-layout.c auf (HTML-/Story-Satz). Im PDF-Dienst geschieht das nur beim Erzeugen des Erscheinungsbilds von Rich-Text-FreeText-Anmerkungen (pdf-appearance.c write_rich_content -> fz_new_story ohne Archiv): Dabei werden ausschliesslich die in MuPDF eingebauten Schriften verwendet, keine Schriften aus dem Dokument. Der PDF Editor selbst nutzt weder Story noch insert_htmlbox (Quelltextsuche engine.py/service.py/textengine.py). Eine präparierte Sch",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-107080",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "openjpeg@2.5.4"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Nur Encoder betroffen; JPX wird im Programm nie kodiert (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-6192",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "openjpeg@2.5.4"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Nur der JPEG-2000-Encoder ist betroffen. Der PDF Editor kodiert nie JPX: MuPDF ruft opj_encode/opj_start_compress nur in source/fitz/encode-jpx.c (fz_write_pixmap_as_jpx) auf; PyMuPDF bietet keine JPX-Ausgabe an und der Programmcode (engine.py, service.py) verwendet sie nicht. Der Decoder (JPXDecode in PDF-Dateien) ist nicht betroffen.",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "WS-2026-0126",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "openjpeg@2.5.4"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Bounds-Check im gebauten Stand vorhanden (Code-Prüfung) (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-38076",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "jbig2dec@0.20"
+    }
+   ],
+   "analysis": {
+    "state": "resolved",
+    "detail": "Korrektur cc37d0931aa7 im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)"
+   }
+  },
+  {
+   "id": "CVE-2026-85091",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-76844",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-85091",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-76844",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  }
+ ]
+}

@@ -61,6 +61,10 @@ SolidCompression=yes
 ChangesAssociations=yes
 ; Sicherheit: keine Dienste, keine Autostart-Einträge, keine geplanten Aufgaben.
 ; Adminrechte nur für die Installation nach "Programme" (Alternative im Dialog: "Nur für mich").
+; Ab 2.0 läuft der PDF-Dienst (gleiche EXE mit --pdf-service) in einem AppContainer ohne Fähigkeiten. Damit er
+; die Programmdateien lesen und ausführen kann, bekommt «ALLE ANWENDUNGSPAKETE» (S-1-15-2-1) Lese-/Ausführrechte
+; auf den Installationsordner – unter "Programme" ist das bereits Windows-Standard, bei "Nur für mich"
+; (%LOCALAPPDATA%\Programs) nicht. Keine Schreibrechte. Fehlt das Recht, startet der Dienst nicht (kein Rückfall).
 #ifdef SIGN
 SignTool=signtool
 SignedUninstaller=yes
@@ -77,6 +81,7 @@ Name: "pdfassoc"; Description: "PDF Editor bei «Öffnen mit» für PDF-Dateien 
 ; Alte Programmbibliotheken vor dem Update vollständig entfernen,
 ; damit keine Reste einer älteren Version liegen bleiben.
 Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\PDF-Editor-Dienst\_internal"
 
 [UninstallDelete]
 ; Die installierten Programmdateien entfernt das Deinstallationsprogramm selbst (und den
@@ -87,6 +92,8 @@ Type: files; Name: "{%TEMP}\pdfeditor_check_*.svg"
 
 [Files]
 Source: "..\dist\PDF-Editor\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Prüfliste der ausgelieferten Dateien (SHA-256), von build.py erzeugt
+Source: "..\output\PDF-Editor-{#MyAppVersion}-dateien.txt"; DestDir: "{app}"; DestName: "DATEIEN-SHA256.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -105,8 +112,14 @@ Root: HKA; Subkey: "Software\Classes\{#MyProgId}\shell\open\command"; ValueType:
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "{#MyProgId}"; ValueData: ""; Flags: uninsdeletevalue; Tasks: pdfassoc
 
 [Run]
+; PDF-Dienst (AppContainer): Lese-/Ausführrecht für «ALLE ANWENDUNGSPAKETE» auf den Programmordner (vor dem ersten Start)
+Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-15-2-1:(OI)(CI)(RX) /T /Q"; Flags: runhidden waituntilterminated; StatusMsg: "Berechtigungen für den isolierten PDF-Dienst werden gesetzt..."
 ; runasoriginaluser: das Programm startet NICHT mit den Adminrechten des Setups
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallRun]
+; Sandbox-Profil (AppContainer «Timo.PDFEditor.PdfService») des aktuellen Benutzers entfernen
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--remove-sandbox-profile"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RemoveSandboxProfile"
 
 [Code]
 { Teilt "1.2.3" schrittweise auf }
@@ -177,11 +190,13 @@ begin
   { Einstellungen (Design, Farben, zuletzt geöffnete Dateien) }
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Timo\PDF Editor');
   RegDeleteKeyIfEmpty(HKCU, 'Software\Timo');
-  { Gespeicherte Unterschrift + interne Dateien }
+  { Gespeicherte Unterschrift + interne Dateien (inkl. Arbeitsordner des PDF-Dienstes) }
   DelTree(ExpandConstant('{userappdata}\Timo\PDF Editor'), True, True, True);
   RemoveDir(ExpandConstant('{userappdata}\Timo'));
   DelTree(ExpandConstant('{localappdata}\Timo\PDF Editor'), True, True, True);
   RemoveDir(ExpandConstant('{localappdata}\Timo'));
+  { Privater Speicher des AppContainers (falls das Profil nicht schon entfernt wurde) }
+  DelTree(ExpandConstant('{localappdata}\Packages\timo.pdfeditor.pdfservice'), True, True, True);
   { Eintrag in der «Öffnen mit»-Liste des Explorers }
   RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\OpenWithProgids',
     '{#MyProgId}');

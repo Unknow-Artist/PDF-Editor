@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Dialoge des PDF Editors."""
+"""Dialoge des PDF Editors.
+
+Ab 2.0 ohne PDF-Engine: Formel-Vorschau, Prüfung fehlender Zeichen und das Laden von Bildern laufen im
+isolierten PDF-Dienst (Rückruffunktionen des Hauptfensters: render_fn, missing_fn, load_fn). Fremde Texte
+werden nur als reiner Text angezeigt (kein Rich-Text)."""
 import datetime
 import os
 import re
@@ -13,9 +17,8 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, Q
                                QPlainTextEdit, QPushButton, QSpinBox, QTextEdit, QToolButton,
                                QVBoxLayout, QWidget, QButtonGroup, QRadioButton, QGridLayout)
 
-import formula as fm
+import fonts
 import security as sec
-import textengine as te
 
 
 # --------------------------------------------------------------------------
@@ -92,11 +95,11 @@ class FontPicker(QComboBox):
         self.setInsertPolicy(QComboBox.NoInsert)
         self.setMaxVisibleItems(20)
         self.setMinimumWidth(260)
-        for key, label in te.STD_FAMILIES:
+        for key, label in fonts.STD_FAMILIES:
             self.addItem(label, {"family": key})
         self.insertSeparator(self.count())
         if FontPicker._system is None:
-            FontPicker._system = te.system_fonts()
+            FontPicker._system = fonts.system_fonts()
         for name, path in FontPicker._system:
             self.addItem(name, {"path": path, "name": name})
         comp = self.completer()
@@ -283,8 +286,10 @@ class TextDialog(QDialog):
     """
 
     def __init__(self, parent, title, mode="add", text="", size=12.0, font_spec=None,
-                 bold=False, italic=False, color="#000000", allow_delete=False, box=None, segs=None):
+                 bold=False, italic=False, color="#000000", allow_delete=False, box=None, segs=None,
+                 missing_fn=None):
         super().__init__(parent)
+        self.missing_fn = missing_fn        # (font_spec, text) -> fehlende Zeichen (prüft der PDF-Dienst)
         self.setWindowTitle(title)
         self.setMinimumWidth(600)
         self.deleted = False
@@ -385,6 +390,7 @@ class TextDialog(QDialog):
         info.setStyleSheet("color:gray;")
         lay.addWidget(info)
         self.warn = QLabel()
+        self.warn.setTextFormat(Qt.PlainText)          # zeigt Zeichen aus dem Text des Benutzers
         self.warn.setWordWrap(True)
         self.warn.setStyleSheet("color:#d93025;")
         lay.addWidget(self.warn)
@@ -399,9 +405,11 @@ class TextDialog(QDialog):
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
 
-        self.font.currentIndexChanged.connect(self._update)
-        self.font.editTextChanged.connect(self._update)
-        self.edit.textChanged.connect(self._update)
+        self._check_timer = QTimer(self)
+        self._check_timer.setSingleShot(True)
+        self._check_timer.timeout.connect(self._update)
+        for sig in (self.font.currentIndexChanged, self.font.editTextChanged, self.edit.textChanged):
+            sig.connect(lambda *_: self._check_timer.start(250))
         self._update()
         self.edit.setFocus()
 
@@ -445,7 +453,7 @@ class TextDialog(QDialog):
         return document_to_segs(self.edit.document())
 
     def text(self):
-        return te.segs_text(self.segs())
+        return fonts.segs_text(self.segs())
 
     def font_spec(self):
         return dict(self.font.current_data())
@@ -455,8 +463,8 @@ class TextDialog(QDialog):
         msg = ""
         if len(t) > te_max_text():
             msg = "Der Text ist zu lang (höchstens %d Zeichen)." % te_max_text()
-        else:
-            miss = te.FontSet.from_spec(self.font_spec()).missing(t)
+        elif self.missing_fn is not None and t.strip():
+            miss = self.missing_fn(self.font_spec(), t)
             if miss:
                 msg = "Diese Zeichen kann keine installierte Schrift darstellen: " + " ".join(miss[:20])
         self.warn.setText(msg)
@@ -472,7 +480,7 @@ class TextDialog(QDialog):
 
     def values(self):
         segs = [] if self.deleted else self.segs()
-        v = dict(segs=segs, text=te.segs_text(segs), size=self.size.value(), font=self.font_spec(),
+        v = dict(segs=segs, text=fonts.segs_text(segs), size=self.size.value(), font=self.font_spec(),
                  color=self.color.pdf_color() or (0, 0, 0), color_hex=self.color.color(),
                  align=self.align.currentIndex())
         if self.mode == "box":
@@ -482,17 +490,38 @@ class TextDialog(QDialog):
         return v
 
 
-class FormulaDialog(QDialog):
-    """Formel eingeben (LaTeX-ähnlich) mit Symbolpalette und Live-Vorschau."""
+# Schnellwahl für den Formel-Dialog: (Beschriftung, einzufügender Text, Tooltip) – aus formula.py übernommen
+FORMULA_PALETTE = [
+    ("xʸ", "^{}", "Hochzahl – beliebig: x^y, x^{n+1}, e^{-x}"),
+    ("xₙ", "_{}", "Tiefzahl – beliebig: a_n, a_{ij}, x_{i+1}"),
+    ("xₙʸ", "_{}^{}", "Tief- und Hochzahl: x_i^2, x_{n}^{k}"),
+    ("a⁄b", "\\frac{a}{b}", "Bruch"), ("√", "\\sqrt{x}", "Wurzel"), ("ⁿ√", "\\sqrt[n]{x}", "n-te Wurzel"),
+    ("∑", "\\sum_{i=1}^{n} ", "Summe"), ("∫", "\\int_{a}^{b} ", "Integral"), ("∏", "\\prod_{i=1}^{n} ", "Produkt"),
+    ("lim", "\\lim_{x \\to \\infty} ", "Grenzwert"), ("±", "\\pm ", "plus/minus"), ("×", "\\times ", "mal"),
+    ("·", "\\cdot ", "Malpunkt"), ("÷", "\\div ", "geteilt"), ("≤", "\\le ", "kleiner gleich"),
+    ("≥", "\\ge ", "grösser gleich"), ("≠", "\\neq ", "ungleich"), ("≈", "\\approx ", "ungefähr"),
+    ("∞", "\\infty ", "unendlich"), ("→", "\\to ", "Pfeil"), ("⇒", "\\Rightarrow ", "folgt"),
+    ("∈", "\\in ", "Element von"), ("∂", "\\partial ", "partielle Ableitung"), ("∇", "\\nabla ", "Nabla"),
+    ("°", "\\degree ", "Grad"), ("α", "\\alpha ", "alpha"), ("β", "\\beta ", "beta"), ("γ", "\\gamma ", "gamma"),
+    ("δ", "\\delta ", "delta"), ("ε", "\\varepsilon ", "epsilon"), ("θ", "\\theta ", "theta"),
+    ("λ", "\\lambda ", "lambda"), ("μ", "\\mu ", "mu"), ("π", "\\pi ", "pi"), ("σ", "\\sigma ", "sigma"),
+    ("φ", "\\varphi ", "phi"), ("ω", "\\omega ", "omega"), ("Δ", "\\Delta ", "Delta"), ("Σ", "\\Sigma ", "Sigma"),
+    ("Ω", "\\Omega ", "Omega"), ("Text", "\\text{ }", "normaler Text in der Formel"),
+]
 
-    def __init__(self, parent, tex="", size=16.0, font_spec=None, color="#000000"):
+
+class FormulaDialog(QDialog):
+    """Formel eingeben (LaTeX-ähnlich) mit Symbolpalette und Live-Vorschau (gesetzt im PDF-Dienst)."""
+
+    def __init__(self, parent, tex="", size=16.0, font_spec=None, color="#000000", render_fn=None):
         super().__init__(parent)
+        self.render_fn = render_fn          # (tex, spec, size, color) -> (QImage|None, fehlertext)
         self.setWindowTitle("Formel")
         self.setMinimumWidth(680)
         lay = QVBoxLayout(self)
         grid = QGridLayout()
         grid.setSpacing(3)
-        for k, (label, ins, tip) in enumerate(fm.PALETTE):
+        for k, (label, ins, tip) in enumerate(FORMULA_PALETTE):
             b = QToolButton()
             b.setText(label)
             b.setToolTip("%s\n%s" % (tip, ins.strip()))
@@ -520,6 +549,7 @@ class FormulaDialog(QDialog):
         self.preview.setStyleSheet("background:white; border:1px solid #bbb; border-radius:4px;")
         lay.addWidget(self.preview)
         self.err = QLabel()
+        self.err.setTextFormat(Qt.PlainText)           # Fehlermeldung des PDF-Dienstes: nie als Rich Text
         self.err.setStyleSheet("color:#d93025;")
         self.err.setWordWrap(True)
         lay.addWidget(self.err)
@@ -576,14 +606,17 @@ class FormulaDialog(QDialog):
             self.err.setText("")
             self.ok_btn.setEnabled(False)
             return
-        try:
-            png = formula_png(tex, self.font.current_data(), self.size.value(), self.color.pdf_color() or (0, 0, 0))
-        except fm.FormulaError as ex:
-            self.err.setText(str(ex))
+        if self.render_fn is None:
+            self.preview.setText("(keine Vorschau)")
+            self.ok_btn.setEnabled(True)
+            return
+        img, error = self.render_fn(tex, self.font.current_data(), self.size.value(),
+                                    self.color.pdf_color() or (0, 0, 0))
+        if img is None:
+            self.err.setText(error or "Die Formel kann nicht gesetzt werden.")
             self.ok_btn.setEnabled(False)
             return
-        pm = QPixmap()
-        pm.loadFromData(png)
+        pm = QPixmap.fromImage(img)
         if pm.width() > 640 or pm.height() > 300:
             pm = pm.scaled(640, 300, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         self.preview.setPixmap(pm)
@@ -593,16 +626,6 @@ class FormulaDialog(QDialog):
     def values(self):
         return dict(tex=self.tex(), font=self.font.current_data(), size=self.size.value(),
                     color=self.color.pdf_color() or (0, 0, 0), color_hex=self.color.color())
-
-
-def formula_png(tex, spec, size, color, zoom=2.0):
-    """Rendert eine Formel genau wie im PDF (für die Vorschau)."""
-    import pymupdf as fz
-    items, w, h = fm.layout(tex, spec, size)
-    d = fz.open()
-    p = d.new_page(width=max(w, 1) + 8, height=max(h, 1) + 8)
-    te.render_items(p, (4, 4), items, spec, color)
-    return p.get_pixmap(matrix=fz.Matrix(zoom, zoom), alpha=False).tobytes("png")
 
 
 class NoteDialog(QDialog):
@@ -710,8 +733,9 @@ class SignatureCanvas(QWidget):
 
 
 class SignatureDialog(QDialog):
-    def __init__(self, parent):
+    def __init__(self, parent, load_fn=None):
         super().__init__(parent)
+        self.load_fn = load_fn              # (pfad) -> QImage aus Bildpunkten des PDF-Dienstes
         self.setWindowTitle("Unterschrift")
         self.result_png = None
         lay = QVBoxLayout(self)
@@ -763,13 +787,13 @@ class SignatureDialog(QDialog):
     def _load(self):
         path, _ = QFileDialog.getOpenFileName(self, "Unterschrift als Bild", "",
                                               "Bilder (*.png *.jpg *.jpeg *.bmp *.gif)")
-        if path:
+        if path and self.load_fn is not None:
             try:
-                img = sec.read_image_file(path)
+                img = self.load_fn(path)
             except sec.SecurityError as ex:
-                QMessageBox.warning(self, "Unterschrift", str(ex))
+                QMessageBox.warning(self, "Unterschrift", str(ex).replace("<", "‹").replace(">", "›"))
                 return
-            if not img.isNull():
+            if img is not None and not img.isNull():
                 self.canvas.strokes = []
                 self.canvas.image = img
                 self.canvas.update()
@@ -1215,10 +1239,12 @@ class SanitizeDialog(QDialog):
         lay = QVBoxLayout(self)
         if intro:
             lb = QLabel(intro)
+            lb.setTextFormat(Qt.PlainText)
             lb.setWordWrap(True)
             lay.addWidget(lb)
         if found:
             fl = QLabel("Gefunden: " + ", ".join("%s (%d)" % kv for kv in sorted(found.items())))
+            fl.setTextFormat(Qt.PlainText)             # Bezeichnungen aus der Prüfung im PDF-Dienst
             fl.setWordWrap(True)
             fl.setStyleSheet("color:#b06000;")
             lay.addWidget(fl)

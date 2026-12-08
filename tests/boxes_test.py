@@ -1,36 +1,30 @@
 # -*- coding: utf-8 -*-
 """
-Tests für v1.4.0: Hoch-/Tiefzahlen, Formeln, Block-Erkennung, verschiebbare Textfelder.
+Tests für Hoch-/Tiefzahlen, Formeln, Block-Erkennung, verschiebbare Textfelder (ab 2.0 über den PDF-Dienst).
 Offscreen, ohne Netzwerk. Aufruf: python tests/boxes_test.py
 """
 import json
 import os
 import sys
-import tempfile
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-_WORK = tempfile.mkdtemp(prefix="pdfeditor-boxtest-")
-os.chdir(_WORK)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+_WORK = ts.workdir("pdfeditor-boxtest-")
+ts.allow_dev_engine()
 import security as sec  # noqa: E402
 sec.block_network()
-import pymupdf as fz  # noqa: E402
-fz.TOOLS.mupdf_display_errors(False)
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
-
-import boxes as bx  # noqa: E402
 import dialogs as dg  # noqa: E402
-import formula as fm  # noqa: E402
+import fonts  # noqa: E402
 import pdf_editor as pe  # noqa: E402
-import textengine as te  # noqa: E402
+fz = ts.engine()                     # Prüfstand (Dienst-Module werden hier als Einheiten geprüft)
+import boxes as bx  # noqa: E402
+import formula as fm  # noqa: E402
+check, RESULTS = ts.check, ts.RESULTS
 
-RESULTS = []
 
-
-def check(name, cond, info=""):
-    RESULTS.append((name, bool(cond)))
-    print(("OK  " if cond else "FAIL"), name.ljust(50), info)
+def D():
+    return ts.snap(w)
 
 
 app = QApplication(sys.argv)
@@ -67,14 +61,14 @@ assert w.open_file("box_in.pdf")
 
 # 1) Block-Erkennung
 blk = w.block_at(0, fz.Point(300, 98))
-check("Block statt Einzelteile", blk is not None and len(blk["lines"]) == 2,
-      "%d Zeilen" % (len(blk["lines"]) if blk else 0))
+check("Block statt Einzelteile", blk is not None and blk["n_lines"] == 2,
+      "%d Zeilen" % (blk["n_lines"] if blk else 0))
 check("Listenpunkt (b) eigener Block", w.block_at(0, fz.Point(100, 137)) is not blk)
-info = pe.extract_block(blk)
+info = blk["info"]                  # im Dienst ausgewertet
 scripts = {s[0]: s[3] for s in info["segs"]}
 check("Tiefzahl erkannt", scripts.get("1") == -1, str(info["segs"][:5]))
 check("Hochzahl erkannt", scripts.get("2") == 1)
-plain = te.segs_text(info["segs"])
+plain = fonts.segs_text(info["segs"])
 check("Blocktext vollständig", "Run k-means until it stops and compute the WCSS." in plain, repr(plain))
 
 # 2) Rich-Text-Dialog: Hoch-/Tiefzahlen bleiben erhalten
@@ -88,7 +82,7 @@ check("Dialog: Hoch-/Tiefzahlen Hin/Zurück", dlg.segs() == [["H", False, False,
 pe.TextDialog.exec = lambda self: QDialog.Accepted          # Text unverändert übernehmen
 w.edit_text_at(0, fz.Point(300, 98))
 boxes = w.boxes(0)
-t = w.doc[0].get_text()
+t = D()[0].get_text()
 check("Block -> Textfeld", len(boxes) == 1 and "compute the WCSS." in t and t.count("Start with") == 1,
       str(len(boxes)))
 b0 = boxes[0]
@@ -119,7 +113,7 @@ pe.FormulaDialog.exec = lambda self: QDialog.Accepted
 w.last_formula = r"\mu_1=\left(\frac{1+0}{2},\frac{0+1}{2}\right)=(0.5,0.5)"
 w.add_formula_at(0, fz.Point(100, 500))
 fb = w.box_at(0, fz.Point(110, 510))
-check("Formel einfügen", fb is not None and fb.data["kind"] == "formula" and "0.5" in w.doc[0].get_text())
+check("Formel einfügen", fb is not None and fb.data["kind"] == "formula" and "0.5" in D()[0].get_text())
 
 def formula_edit(self):
     self.edit.setPlainText(r"\sqrt{13}")
@@ -127,7 +121,7 @@ def formula_edit(self):
 pe.FormulaDialog.exec = formula_edit
 w.edit_box(0, fb)
 fb2 = w.box_at(0, fz.Point(110, 510))
-check("Formel bearbeiten", fb2 is not None and fb2.data["tex"] == r"\sqrt{13}" and "13" in w.doc[0].get_text(),
+check("Formel bearbeiten", fb2 is not None and fb2.data["tex"] == r"\sqrt{13}" and "13" in D()[0].get_text(),
       fb2.data["tex"] if fb2 else "")
 n = len(w.boxes(0))
 w.erase_at(0, fz.Point(110, 510))
@@ -148,15 +142,15 @@ check("Formel-Längenbegrenzung", long_ok)
 
 # 5) Gedrehte Seite: Verschieben folgt der Ansicht
 pe.TextDialog.exec = lambda self: (self.edit.setPlainText("Rot"), QDialog.Accepted)[1]
-cp = fz.Point(80, 80) * w.doc[1].derotation_matrix
+cp = fz.Point(80, 80) * D()[1].derotation_matrix
 w.add_text_at(1, cp)
 rb = w.boxes(1)[0]
-v0 = te.page_rect_to_view(w.doc[1], rb.rect)
+v0 = w.doc[1].page_rect_to_view(rb.rect)
 w.move_box(1, rb, 40, 0)
-v1 = te.page_rect_to_view(w.doc[1], w.boxes(1)[0].rect)
+v1 = w.doc[1].page_rect_to_view(w.boxes(1)[0].rect)
 check("Gedrehte Seite: nach rechts verschieben", abs(v1.x0 - v0.x0 - 40) < 0.5 and abs(v1.y0 - v0.y0) < 0.5,
       "%s -> %s" % (v0, v1))
-dirs = [ln["dir"] for b in w.doc[1].get_text("dict")["blocks"] if b["type"] == 0 for ln in b["lines"]
+dirs = [ln["dir"] for b in D()[1].get_text("dict")["blocks"] if b["type"] == 0 for ln in b["lines"]
         if "Rot" in "".join(s["text"] for s in ln["spans"])]
 check("Gedrehte Seite: Text aufrecht", bool(dirs) and abs(dirs[0][1]) > 0.9, str(dirs))
 
@@ -165,7 +159,7 @@ pe.TextDialog.exec = lambda self: QDialog.Accepted
 w.edit_text_at(0, fz.Point(100, 197))           # «Geheim» wird Textfeld (Daten enthalten den Text)
 gb = w.box_at(0, fz.Point(100, 197))
 check("Geheim-Block als Textfeld", gb is not None)
-w.redact_rect(0, w.doc[0].search_for("4711")[0])
+w.redact_rect(0, D()[0].search_for("4711")[0])
 w.save_as_path = None
 out = os.path.join(_WORK, "box_out.pdf")
 w._write(out)
@@ -236,7 +230,7 @@ pe.TextDialog.exec = lambda self: (self.edit.setPlainText(
     "Ein langer Text, der beim Schmalerziehen des Feldes umbrechen muss."), QDialog.Accepted)[1]
 w.add_text_at(0, fz.Point(60, 600))
 rb = w.box_at(0, fz.Point(62, 602))
-r0 = fz.Rect(rb.rect)
+r0 = pe.geom.Rect(rb.rect)
 QTest.qWait(50)
 sc = v.to_scene(0, r0)
 
@@ -253,7 +247,7 @@ for i in range(1, 6):
     QTest.mouseMove(v.viewport(), A + (B - A) * i / 5)
 QTest.mouseRelease(v.viewport(), Qt.LeftButton, Qt.NoModifier, B)
 rb2 = w.box_at(0, fz.Point(62, 602))
-lines = {round(s0["bbox"][1]) for bl in w.doc[0].get_text("dict", clip=rb2.rect)["blocks"]
+lines = {round(s0["bbox"][1]) for bl in D()[0].get_text("dict", clip=tuple(rb2.rect))["blocks"]
          for ln in bl.get("lines", []) for s0 in ln["spans"]} if rb2 else set()
 check("Maus: Feld schmaler ziehen = Umbruch", rb2 is not None and rb2.rect.width < r0.width * 0.6
       and abs(rb2.rect.x0 - r0.x0) < 1 and len(lines) >= 2 and rb2.data["wrap"],
@@ -275,8 +269,8 @@ pe.FormulaDialog.exec = lambda self: QDialog.Accepted
 w.last_formula = r"x^{12}+a_{n+1}"
 w.add_formula_at(0, fz.Point(300, 650))
 f0 = w.box_at(0, fz.Point(302, 652))
-w.resize_box(0, f0, fz.Rect(te.page_rect_to_view(w.doc[0], f0.rect)).__class__(
-    f0.rect.x0, f0.rect.y0, f0.rect.x0 + f0.rect.width * 2, f0.rect.y0 + f0.rect.height * 2), "br")
+w.resize_box(0, f0, pe.geom.Rect(f0.rect.x0, f0.rect.y0, f0.rect.x0 + f0.rect.width * 2,
+                                 f0.rect.y0 + f0.rect.height * 2), "br")
 f1 = w.box_at(0, fz.Point(302, 652))
 check("Formel proportional vergrössern", f1 is not None and abs(f1.data["size"] - 2 * f0.data["size"]) < 0.2,
       "%s -> %s pt" % (f0.data["size"], f1.data["size"] if f1 else None))
@@ -316,6 +310,6 @@ items, fw, fh = fm.layout("x^12", {"family": "sans"}, 12)
 check("Formel: x^12 = ganze Zahl hoch", [it[3] for it in items if it[0] == "t"] == ["x", "12"],
       str([it[3] for it in items if it[0] == "t"]))
 
-ok = sum(1 for _, c in RESULTS if c)
-print("\n%d/%d Tests bestanden" % (ok, len(RESULTS)))
-sys.exit(0 if ok == len(RESULTS) else 1)
+w.modified = False
+w.svc.shutdown()
+sys.exit(ts.finish())

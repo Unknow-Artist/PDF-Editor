@@ -1,0 +1,30 @@
+Windows: Windows-11-10.0.26300-SP0 | Build: 26300 | Python: 3.14.10
+Dienst-Programm: C:\Build\pdf-editor\dist\PDF-Editor\PDF-Editor-Dienst\PDF-Editor-Dienst.exe (vorhanden)
+Variablen der Oberfläche vorhanden: SystemRoot=ja, windir=ja, TEMP=ja, TMP=ja, LOCALAPPDATA=ja, USERPROFILE=ja, APPDATA=ja
+An den Dienst übergeben: PDFEDITOR_PROFILE, PDFEDITOR_SERVICE, SYSTEMROOT, SystemRoot, USERPROFILE, WINDIR
+
+1  wie im Programm (alles)                                 FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+2  ohne Prozessmitigationen                                FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+3  ohne Kindprozess-Sperre                                 FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+4  ohne Job-Liste                                          FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+5  ohne Handle-Liste                                       FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+6  ohne AppContainer                                       OK (Start möglich)
+7  Umgebung: Dienst + weitere Standardvariablen            FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+8  Umgebung: geerbt (vollständig)                          OK (Start möglich)
+9  ohne AppContainer UND ohne Mitigationen                 OK (Start möglich)
+M1 ohne BOTTOM_UP_ASLR                                     FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne DEP                                                FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne EXTENSION_POINT_DISABLE                            FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne FONT_DISABLE                                       FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne FORCE_RELOCATE_IMAGES                              FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne HEAP_TERMINATE                                     FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne HIGH_ENTROPY_ASLR                                  FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne IMAGE_LOAD_NO_LOW_LABEL                            FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne IMAGE_LOAD_NO_REMOTE                               FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne IMAGE_LOAD_PREFER_SYSTEM32                         FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne PROHIBIT_DYNAMIC_CODE                              FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne SEHOP                                              FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M1 ohne STRICT_HANDLE_CHECKS                               FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M2 ohne MODULE_TAMPERING_PROTECTION                        FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M2 ohne RESTRICT_INDIRECT_BRANCH_PREDICTION                FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.
+M2 ohne SPECULATIVE_STORE_BYPASS_DISABLE                   FEHLER 203: Das System konnte die eingegebene Umgebungsoption nicht finden.

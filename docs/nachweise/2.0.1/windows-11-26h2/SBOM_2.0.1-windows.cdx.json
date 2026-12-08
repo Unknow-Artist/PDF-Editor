@@ -1,0 +1,3603 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.5",
+ "serialNumber": "urn:uuid:54f35b9b-235c-40b8-851a-6a0eaf7b1b4e",
+ "version": 1,
+ "metadata": {
+  "component": {
+   "type": "application",
+   "name": "PDF Editor",
+   "version": "2.0.1"
+  },
+  "properties": [
+   {
+    "name": "cve-check:date",
+    "value": "2026-12-08"
+   },
+   {
+    "name": "cve-check:online",
+    "value": "True"
+   },
+   {
+    "name": "cve-check:complete",
+    "value": "True"
+   },
+   {
+    "name": "cve-check:db-reviewed",
+    "value": "2026-12-07"
+   }
+  ]
+ },
+ "components": [
+  {
+   "type": "library",
+   "name": "altgraph",
+   "version": "0.17.5",
+   "bom-ref": "py:altgraph",
+   "purl": "pkg:pypi/altgraph@0.17.5",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "fonttools",
+   "version": "4.68.0",
+   "bom-ref": "py:fonttools",
+   "purl": "pkg:pypi/fonttools@4.68.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "packaging",
+   "version": "26.4",
+   "bom-ref": "py:packaging",
+   "purl": "pkg:pypi/packaging@26.4",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "Apache-2.0 OR BSD-2-Clause"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pefile",
+   "version": "2024.8.26",
+   "bom-ref": "py:pefile",
+   "purl": "pkg:pypi/pefile@2024.8.26",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pip",
+   "version": "26.3",
+   "bom-ref": "py:pip",
+   "purl": "pkg:pypi/pip@26.3",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pyinstaller",
+   "version": "6.22.3",
+   "bom-ref": "py:pyinstaller",
+   "purl": "pkg:pypi/pyinstaller@6.22.3",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "GPLv2-or-later with a special exception which allows to use PyInstaller to build and distribute non-free programs (including commercial ones)"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pyinstaller-hooks-contrib",
+   "version": "2026.10",
+   "bom-ref": "py:pyinstaller-hooks-contrib",
+   "purl": "pkg:pypi/pyinstaller-hooks-contrib@2026.10",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pymupdf",
+   "version": "1.28.2",
+   "bom-ref": "py:pymupdf",
+   "purl": "pkg:pypi/pymupdf@1.28.2",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License"
+     }
+    }
+   ],
+   "description": "Gehärtet selbst gebaut (tools/build_pymupdf.py) aus sdist SHA-256 5e0be7908a715aa20333caddd73f1d6f01e4cd0c26e869fa2dd0b7f344da2249, Wheel pymupdf-1.28.2-cp314-abi3-win_amd64.whl SHA-256 bc4886fc22a321682930b4bd1144d0b2f3cae251d9c406431d271abcd3926d4b"
+  },
+  {
+   "type": "library",
+   "name": "PySide6_Essentials",
+   "version": "6.11.3",
+   "bom-ref": "py:pyside6-essentials",
+   "purl": "pkg:pypi/pyside6-essentials@6.11.3",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ea61687d2c27f8cc7a851c259481be1001dbffa3bebacea4491d9905e7a5d0cf"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pywin32-ctypes",
+   "version": "0.2.3",
+   "bom-ref": "py:pywin32-ctypes",
+   "purl": "pkg:pypi/pywin32-ctypes@0.2.3",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "BSD-3-Clause"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "setuptools",
+   "version": "84.2.1",
+   "bom-ref": "py:setuptools",
+   "purl": "pkg:pypi/setuptools@84.2.1",
+   "scope": "excluded",
+   "description": "nur in der Build-Umgebung, nicht im Programm enthalten",
+   "licenses": [
+    {
+     "license": {
+      "name": "MIT"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "shiboken6",
+   "version": "6.11.3",
+   "bom-ref": "py:shiboken6",
+   "purl": "pkg:pypi/shiboken6@6.11.3",
+   "scope": "required",
+   "licenses": [
+    {
+     "license": {
+      "name": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+     }
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1d38919492d08417b7579ad077bc81110d05183d21eb21d66316bc556140a8a3"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "MuPDF",
+   "version": "1.28.7",
+   "bom-ref": "native:mupdf",
+   "purl": "pkg:github/ArtifexSoftware/mupdf@7f219ad862f17bb33eb1f4f716a8c03c1b588d9e",
+   "licenses": [
+    {
+     "license": {
+      "id": "AGPL-3.0-or-later"
+     }
+    }
+   ],
+   "description": "PDF-Engine im PDF-Dienst; Härtung: FZ_ENABLE_JS=0, FZ_ENABLE_BARCODE=0, tesseract=no, mujs=no (make), win32: HAVE_TESSERACT/HAVE_LEPTONICA entfernt, kein libtesseract, FZ_ENABLE_HTML=0, FZ_ENABLE_MD=0, FZ_ENABLE_EPUB=0, FZ_ENABLE_FB2=0, FZ_ENABLE_MOBI=0, FZ_ENABLE_TXT=0, FZ_ENABLE_OFFICE=0; lokale Korrekturen: PDFED-001 (source/pdf/pdf-op-filter.c – Textposition nach entfernten Zeichen (Regression seit 1.28.5, Commit 5962a9346)), HB-ARTIFEX-001 (thirdparty/harfbuzz – Artifex-Symbolumbenennung (hb-rename.h) auf HarfBuzz 13.1.1); enthaltene Sicherheitskorrekturen: 4d1565c1d07b CVE-2026-112036 / Bug 709768 (Backport von 3984925b660afb8a781ddf504021e91be1bc671e)"
+  },
+  {
+   "type": "library",
+   "name": "FreeType",
+   "version": "2.15.0",
+   "bom-ref": "native:freetype",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "37515cf56ba3349656049edbed89ffc6f6466f2d"
+    },
+    {
+     "name": "pdf-editor:override",
+     "value": "FreeType 2.14.3 enthält CVE-2026-95512 (CID-Schriftlader, über eingebettete PDF-Schriften erreichbar, Korrektur f3ca71c) sowie weitere in 2.15.0 behobene Speicherfehler in Modulen, die MuPDF übersetzt (psaux 968af86/1f705ff/df2fb11/79d80ca, type1 adf5284/aa1a10a/2516798, base a98c7c2/f01dec5). MuPDF selbst (auch Master, Stand 2026-11-25) verwendet noch 2.14.3."
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "FTL OR GPL-2.0-or-later"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "HarfBuzz",
+   "version": "13.1.1",
+   "bom-ref": "native:harfbuzz",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "70b812d8d2fb4a2b6386c04bfd8565a0fcc05f9b"
+    },
+    {
+     "name": "pdf-editor:override",
+     "value": "AIKIDO-2026-10356 (stch-Überlauf, Korrekturen 7b7d54e3/708bf4a0) und AIKIDO-2026-10381 (CFF/CFF2 2c99665d/07a9ad2e, VarData 91085cd9) in 13.0.1 offen."
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "7b7d54e33b8b74a2a146971c3449bd9e6b76cfa6 AIKIDO-2026-10356 ([arabic] stch-Messung, #5808)"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "708bf4a0c80b9f323c9a1c8ec00ff9c2cb429b1f AIKIDO-2026-10356 ([arabic] stch-Ausdehnung begrenzen, #5823)"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "2c99665d859dfa18046380622e6bf0f3958cf01e AIKIDO-2026-10381 (CFF/CFF2 Pufferüberschreibung, #5825)"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "07a9ad2ed1521972e94bc8b4811cda3d83fbdd61 AIKIDO-2026-10381 (CFF-Überlauf, #5826)"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "91085cd9904aaba9b529f3e3ffaa6da4bcb7f89f AIKIDO-2026-10381 (VarData itemCount-Überlauf, #5836)"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "OpenJPEG",
+   "version": "2.5.4",
+   "bom-ref": "native:openjpeg",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "957029eb875eee1118743f200cb86da9d8289de2"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "BSD-2-Clause"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "jbig2dec",
+   "version": "0.20",
+   "bom-ref": "native:jbig2dec",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "dc15c39bbbddc90f79c14563d2eb5a794106be8f"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "cc37d0931aa71582f7128736a068c92cd8712d9b CVE-2026-38076 (Bug 709176, SBSYMCODELEN prüfen)"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "AGPL-3.0-or-later"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "lcms2mt (Little CMS, Artifex-Fork)",
+   "version": "2.19",
+   "bom-ref": "native:lcms2",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "d69c64417c4a33a4629957fc0e08f4f4c5abcc3d"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "libjpeg (IJG)",
+   "version": "10  25-Jan-2026",
+   "bom-ref": "native:libjpeg",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "627faae398468d5d11e3d694dc325432f734b5c4"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "IJG"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "zlib",
+   "version": "1.3.2",
+   "bom-ref": "native:zlib",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "da607da739fa6047df13e66a2af6b8bec7c2a498"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Zlib"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "Brotli",
+   "version": "1.2.1",
+   "bom-ref": "native:brotli",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "05d2263409056fde56805e9cdabd2d31a1f1d427"
+    },
+    {
+     "name": "pdf-editor:verified-fix",
+     "value": "b418fa81c48262a86a95332b0bc6d62c30aa78b6 CVE-2026-111497 (Decoder: ungültigen Datenstrom früher erkennen)"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "Gumbo",
+   "version": "0.10.1",
+   "bom-ref": "native:gumbo-parser",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "61bd4e736c3b342e592f65be0d65ec6a0acd8dcb"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "cmark-gfm",
+   "version": "0.29.0.gfm.13",
+   "bom-ref": "native:cmark-gfm",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "74e0f5b6b62bbdd1e262c92f4bb2c6c871c6307e"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "BSD-2-Clause"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "extract (Artifex)",
+   "version": "unbekannt (keine Versionsangabe in den Quellen)",
+   "bom-ref": "native:extract",
+   "scope": "required",
+   "description": "in MuPDF eingebaut",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "8750ac39c30a0d65119b426b5a491c5b8e8bf674"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "AGPL-3.0-or-later"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "MuJS",
+   "version": "1.3.8",
+   "bom-ref": "native:mujs",
+   "scope": "excluded",
+   "description": "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "2c61a7bed7e7625c03c6e82e644a711ac4471c1e"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "ISC"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "zint",
+   "version": "unbekannt (keine Versionsangabe in den Quellen)",
+   "bom-ref": "native:zint",
+   "scope": "excluded",
+   "description": "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "7a9fdd6cd00cd5bfd0082705d934c13ef84f25e1"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "zxing-cpp",
+   "version": "unbekannt (keine Versionsangabe in den Quellen)",
+   "bom-ref": "native:zxing-cpp",
+   "scope": "excluded",
+   "description": "Quelle vorhanden, aber NICHT eingebaut (Build-Konfiguration)",
+   "properties": [
+    {
+     "name": "source:commit",
+     "value": "742aef959e12a41eda494df78fd567c2e715ff57"
+    }
+   ],
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "Qt",
+   "version": "6.11.3",
+   "bom-ref": "native:qt",
+   "licenses": [
+    {
+     "expression": "LGPL-3.0-only"
+    }
+   ],
+   "description": "Oberfläche (PySide6-Essentials); verarbeitet keine fremden PDF-, Bild- oder Schriftdaten"
+  },
+  {
+   "type": "library",
+   "name": "PCRE2 (Qt)",
+   "version": "10.49",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core"
+  },
+  {
+   "type": "library",
+   "name": "zlib (Qt)",
+   "version": "1.3.2",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "Zlib"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core"
+  },
+  {
+   "type": "library",
+   "name": "double-conversion (Qt)",
+   "version": "3.4.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core"
+  },
+  {
+   "type": "library",
+   "name": "TinyCBOR (Qt)",
+   "version": "7.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Core (QCbor*, im Programm nicht verwendet)"
+  },
+  {
+   "type": "library",
+   "name": "libpng (Qt)",
+   "version": "1.6.59",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "libpng-2.0"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "FreeType (Qt)",
+   "version": "2.15.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "FTL"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "HarfBuzz (Qt)",
+   "version": "14.6.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "md4c (Qt)",
+   "version": "0.6.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui (Markdown, im Programm nicht verwendet)"
+  },
+  {
+   "type": "library",
+   "name": "Emoji Segmenter (Qt)",
+   "version": "0.4.0",
+   "scope": "required",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: Qt6Gui"
+  },
+  {
+   "type": "library",
+   "name": "libjpeg-turbo (Qt)",
+   "version": "3.2.0",
+   "scope": "excluded",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: nur qjpeg-Plugin (entfernt)"
+  },
+  {
+   "type": "library",
+   "name": "SQLite (Qt)",
+   "version": "3.54.0",
+   "scope": "excluded",
+   "licenses": [
+    {
+     "expression": "blessing"
+    }
+   ],
+   "description": "in Qt 6.11.3 enthalten: nur QtSql (nicht im Programm)"
+  },
+  {
+   "type": "library",
+   "name": "CPython",
+   "version": "3.14.10",
+   "licenses": [
+    {
+     "expression": "PSF-2.0"
+    }
+   ],
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "zlib (Python)",
+   "version": "1.3.1.zlib-ng",
+   "licenses": [
+    {
+     "expression": "Zlib"
+    }
+   ],
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "expat (Python)",
+   "version": "2.9.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "libffi (Python)",
+   "version": "unbekannt",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "bzip2 (Python)",
+   "version": "unbekannt",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "liblzma (Python)",
+   "version": "unbekannt",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "library",
+   "name": "mpdecimal (Python)",
+   "version": "4.0.0",
+   "description": "Python-Laufzeit im Programm"
+  },
+  {
+   "type": "file",
+   "name": "_internal/_bz2.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9590a3f4b7c0801cd379341d40bb89b5dc9a4e232c9498b6f3bc6b5e99d4ae7f"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_ctypes.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "adf71d85781a2fe937fcc44c0961498e2cf30849f9863ff7b5f7510817cea952"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_decimal.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9605f332fb52636d77a3125abc7e42ba22b3838dcf136d81f37fe5875cbd62d6"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_hashlib.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9052a85ac9947afbbdfdd62b0cad7501b668e6107832cefaa4b76377d710dae0"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_lzma.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9ff9f63ad79f161722106e029b4c3afc6494848fd73f9bcc2ed5434a15c71bde"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_queue.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "51a3d8e40b061db4fc77f9a3b18e6c2f912c4edf467e46c95ac325d35f2be4df"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_socket.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "11f2ace2a37e59bf0f2fcfcc2523307408fa2e7f0aec561bc7531a8db130a83c"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/_zstd.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7a7b50c580428daf3d43c87b121988d2e8c7af9533fa2195f1aef8652fc2c489"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-console-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fc281e93caec3da26268e216037b2cf4cab91d56180ca06a6ecbe58cfb478f64"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-datetime-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "391fe529d4bbe6b6831c323251b5458498111bac84892ae4c25e2093f61101dc"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-debug-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "2446deddbab43a62aa2ff32430b1d57ae50049809c80e009fec48eb942be7c63"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-errorhandling-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d77f779ed7f75d1a7aaf2fa89eb5b0c21373dbf640b634fb36c763c5dfd6c979"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-fibers-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c83191c8c308d2d31b8e23918d6aacb481ddfe794ac3ddd9569dda6c0166cb8c"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-file-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b058de8c31ccf771b2e277220789d97845ebec890a60a56481a4814e3e735389"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-file-l1-2-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0dde87fdc224938c5c275274b88cd04cac4b9b2bd1aefced57829d6ff32d3d85"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-file-l2-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f957a4c261506484b53534a9be8931c02ec1a349b3f431a858f8215cecfec3f7"
+    }
+   ],
+   "version": "10.0.22000.194",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-handle-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1d87e8a0d13f4cd5f3429bce434cdaa4322be1775a94d3f701174112c37b1501"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-heap-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ec68fc4dc857a5ebad0d66013b66045f038bc9ddacd4c6ff0d1ba8845ba70c6e"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-interlocked-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f9952810196d8e6236ab44de2983527107b5c6d6478ed0c62fff939e5dedd233"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-libraryloader-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "2a11de2af02baf8ca4536a4af4472afe05dee5b939e9090815b282162b5a7022"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-localization-l1-2-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "758592dc54908e26b4381f26a23398d2d9cd09fa59da08334325fb77a688cac8"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-memory-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "783b998fa426dd3c67fb13d28a5c69d35966c625d016bfe0509ab2c2dc15f457"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-namedpipe-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c6c48547c64233df343aa4e63ed5fc8ae33c7f2f43105beb44ef6724295c9323"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-processenvironment-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0ba19d457691c1a6a9097e66f41bf297230d76c37b2726a3ae78aacdd5baa070"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-processthreads-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "06edff07e07df57a4dd820644a5da1b7847f9b98a975ce2b662ff7e5248d4f33"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-processthreads-l1-1-1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "783350a9d9addbfc9287c53ba04916dda0bf4066af8b6fb9a9daeb922cab7d8b"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-profile-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "dfbf6f0670a65832b2eb46e002363f47da3144d88796d5355d73bfdd16c74b35"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-rtlsupport-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "36d31e12578cd45667c3ce5b304f9f5591b32e94e3553c766709055b1d4aceff"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-string-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5e5f07cf28732ac4cf9277bafc921856fba12f2c0f50efd4e717e629d15c2a8f"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-synch-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d693f4a9d0a4ed5e5a434bdf803ea64c9a673813f078d760d9a9f80495bd9cc1"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-synch-l1-2-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e44c8ab98a94f66f29dbe04f0326f06dcf07649234f949a201cb977a8827863d"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-sysinfo-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d1569df07fb4ba7ddc4a13a5c37be0b84390ef98d3ae1c00ce4aaf49d48dc652"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-timezone-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b09ea0c41ea785007f78a00c26c940303238ddc51b8d004d8c2871f04a16463a"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-core-util-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "13262cb0f66011cc71e60a4f8274d5d150fe9c5055057e3044fd8923bc7dfe5f"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-conio-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5a491b12da855030c853370a2b1b06511843a2eedd3dd2551390848042413d7a"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-convert-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "eef6a2de9291b222b4b0f1dc8d8d9b9e0f87bf5211d07ca97718ff65beb0497c"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-environment-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e0e24ea579e8d6fa9179d0831fb5220f97bfd9aa92e16731791dbf1cde79de1d"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-filesystem-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d07e308650524fcb0ffd0445c115a93e5ef8cd548343af65d2e02f189a748af7"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-heap-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8f46f948711f32faf55947ec0c81dd25bf41f0360a73f526970ba1b3566b9b8c"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-locale-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "287054455824d9492eb5bbc9272b7adff067691024e86ea5985a5cc57978eb8f"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-math-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5b0c2d91576d6cf0689bba9497597705c5116f8ac4b7e5f55b216d7cc88f976b"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-process-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0fff505ceb45ea626973f51ff3ed65cbb5a38999dcc51ed44a975621b5b3a842"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-runtime-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "47580554375b61e0b02be85407dbf4e6f673ade467d50a519c77a054d78eb72a"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-stdio-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e5ec82f25ac00f451766bf9a88863c5c91125f8871153c895c3e740110e93af5"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-string-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d28d1fbf00e098970fc8d1fea3d5123ec1c2b75a78a573c3b0f380ecd09a8a70"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-time-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7b6d197771d91c79e27d836557bbcdfe68e08d0b084639aa30d1783c81eaffde"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/api-ms-win-crt-utility-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6aefb9ff0a242a6c9713a2eeea93812f3d963e96896127d4716969d06899e4ac"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/base_library.zip",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "29803a5b5ba1f535a5aaff143beb4c8946cd4bd64792760950ef3ce3a05317d5"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/libffi-8.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/MSVCP140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0fdfeb79ecd1012eca5be64f04c45f56c82d08b59d1dfabfe99ed077b935620c"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/MSVCP140_1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0583e9d052fde0c2b91dfa3b326afb429879bbd9a25a8edec4676782c5ffe171"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/MSVCP140_2.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "270a847fc813c720782cf8a6710e2e9fce80c45f331213456ba082b3e5d51b41"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/plugins/platforms/qwindows.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "aed2c28d2419e7cbf410f143947d68740df0bc04fb9ab2b94440e9b39ffc679d"
+    }
+   ],
+   "version": "6.11.3.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/pyside6.abi3.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0f6f86d84e8044def327b61ea365752bb90e502ecfd8f105b9d71559f6f11c17"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt6Core.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d2308a473d2dce5b169bd754855db7e9e61085f47330b0c470e05ed7cb6fa73a"
+    }
+   ],
+   "version": "6.11.3.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt6Gui.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f2f8082db68d100369fd46b657c8b59d9325965e63ae8b52a063dad7e9247457"
+    }
+   ],
+   "version": "6.11.3.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt6PrintSupport.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "027d80a7ab07ecd414c04a7c480ec4ee011e1d3c0eb06274da38107c755e66c9"
+    }
+   ],
+   "version": "6.11.3.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/Qt6Widgets.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "375d202cdc417240656d222664dbedf429650b98464f633e6ae058393c80bfae"
+    }
+   ],
+   "version": "6.11.3.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtCore.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c4c74fd76173a57c0f20466f3c868e7f62762eccd803c335e99064017d5306d3"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtGui.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "57e71c240446c68ae689195f64d9c35ffd9eeefb5abb1b4dad6fcbaecf83676e"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtPrintSupport.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "be9e2c1304ed5c41b5d2d18b3c561beff3ac625a31684a0cb3569b814c0615a8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/QtWidgets.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "196e5a821fa586cca26fd710417619af322c82c9743ce58ddb76c9f184c3d6d8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/translations/qtbase_de.qm",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ed828a83dfaa51944f166c842155b48ab3bd7cb2c46dcd96269eb5d48af4f63f"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/VCRUNTIME140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "869ea7d55c73237cbf5cfd809182e4be893833938e034f3ad2a613d4cc6d4fe5"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/PySide6/VCRUNTIME140_1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e5235ad48a4c34cee1d36aee1f288f01b639ca9056cf603fe65c1d841b8e97ea"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/python3.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7bb0a7df2d5cb829319dd8d122039843e2a762361bb5a61bb5d24ca34f4040b5"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/python314.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d8a06cc6ca3348925ea29e343e1c5c5895fe0bb433ff913e1cee44caf358aa6a"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/select.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0da869c017fd3231cfc1c1e4c4bef1bb7bf5cba38236e6d7bf1630c3507c5a1d"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/MSVCP140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c17f8a04d9b58ce533ee79d7540616868b4615d0213db43131ff76a7eeb8f7a8"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/Shiboken.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "bd14268fc6224a1e5184f2b78a242187756e435612f111792cdb432e00ac517f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/shiboken6.abi3.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5c8709fa6d33ec2186950e2d7e61dcf857299a34cbac7580f56bfea2055fa63d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/VCRUNTIME140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ec021f7c115629e5c336b9aaa6f150b0c7266d3d79156e56048a0b4a85023613"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/shiboken6/VCRUNTIME140_1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7581b594463e32e1cb29d75c5607f85eef06d54a6b88e718f8f2c3e8b30d8368"
+    }
+   ],
+   "version": "14.44.35211.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Qt/PySide6"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/ucrtbase.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c04daeba7e7c4b711d33993ab4c51a2e087f98f4211aea0dcb3a216656ba0ab7"
+    }
+   ],
+   "version": "10.0.22000.194",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/unicodedata.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4c4e9f9e71e299a7e0093830e79f955f2b12b4eb0a6bb45003d42256b6e5985d"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/VCRUNTIME140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7"
+    }
+   ],
+   "version": "14.51.36247.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "_internal/VCRUNTIME140_1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e"
+    }
+   ],
+   "version": "14.51.36247.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "dll-positivliste.json",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8e1410b84ea2163186d3fdacf1208363bd268e8ed47af9615d92cd1d3b610f13"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_asyncio.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c833cfdab82da58163acdada02cdb2b92d42bc543e1b5519dbcbe4d3805a98fc"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_bz2.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9590a3f4b7c0801cd379341d40bb89b5dc9a4e232c9498b6f3bc6b5e99d4ae7f"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_ctypes.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "adf71d85781a2fe937fcc44c0961498e2cf30849f9863ff7b5f7510817cea952"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_decimal.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9605f332fb52636d77a3125abc7e42ba22b3838dcf136d81f37fe5875cbd62d6"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_elementtree.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "77707cb19dc91eb634d70f31b21022ee4c6ea5ce834c6952bc56ba00c6fd644d"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_hashlib.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9052a85ac9947afbbdfdd62b0cad7501b668e6107832cefaa4b76377d710dae0"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_lzma.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9ff9f63ad79f161722106e029b4c3afc6494848fd73f9bcc2ed5434a15c71bde"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_multiprocessing.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7606f4044ffc923eac208f5bc5acb1dea14fe8edf2efe08a63e11177f4c7a016"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_overlapped.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8f35ff35e76a2308ce0a50200fb01b55569f30952098239f7e000f3da1393a61"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_queue.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "51a3d8e40b061db4fc77f9a3b18e6c2f912c4edf467e46c95ac325d35f2be4df"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_socket.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "11f2ace2a37e59bf0f2fcfcc2523307408fa2e7f0aec561bc7531a8db130a83c"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_uuid.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ad949327a9730feefc7f2c14db9b1b43f4351df1aad3688dc1e68e4a23f7e81c"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_wmi.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c8f6705d2da1be12b10050a1311b7c865fd79f11404cfad1a70b3f8962051056"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/_zstd.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7a7b50c580428daf3d43c87b121988d2e8c7af9533fa2195f1aef8652fc2c489"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-console-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "fc281e93caec3da26268e216037b2cf4cab91d56180ca06a6ecbe58cfb478f64"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-datetime-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "391fe529d4bbe6b6831c323251b5458498111bac84892ae4c25e2093f61101dc"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-debug-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "2446deddbab43a62aa2ff32430b1d57ae50049809c80e009fec48eb942be7c63"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-errorhandling-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d77f779ed7f75d1a7aaf2fa89eb5b0c21373dbf640b634fb36c763c5dfd6c979"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-fibers-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c83191c8c308d2d31b8e23918d6aacb481ddfe794ac3ddd9569dda6c0166cb8c"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-file-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b058de8c31ccf771b2e277220789d97845ebec890a60a56481a4814e3e735389"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-file-l1-2-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0dde87fdc224938c5c275274b88cd04cac4b9b2bd1aefced57829d6ff32d3d85"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-file-l2-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f957a4c261506484b53534a9be8931c02ec1a349b3f431a858f8215cecfec3f7"
+    }
+   ],
+   "version": "10.0.22000.194",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-handle-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1d87e8a0d13f4cd5f3429bce434cdaa4322be1775a94d3f701174112c37b1501"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-heap-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "ec68fc4dc857a5ebad0d66013b66045f038bc9ddacd4c6ff0d1ba8845ba70c6e"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-interlocked-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "f9952810196d8e6236ab44de2983527107b5c6d6478ed0c62fff939e5dedd233"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-libraryloader-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "2a11de2af02baf8ca4536a4af4472afe05dee5b939e9090815b282162b5a7022"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-localization-l1-2-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "758592dc54908e26b4381f26a23398d2d9cd09fa59da08334325fb77a688cac8"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-memory-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "783b998fa426dd3c67fb13d28a5c69d35966c625d016bfe0509ab2c2dc15f457"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-namedpipe-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c6c48547c64233df343aa4e63ed5fc8ae33c7f2f43105beb44ef6724295c9323"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-processenvironment-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0ba19d457691c1a6a9097e66f41bf297230d76c37b2726a3ae78aacdd5baa070"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-processthreads-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "06edff07e07df57a4dd820644a5da1b7847f9b98a975ce2b662ff7e5248d4f33"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-processthreads-l1-1-1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "783350a9d9addbfc9287c53ba04916dda0bf4066af8b6fb9a9daeb922cab7d8b"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-profile-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "dfbf6f0670a65832b2eb46e002363f47da3144d88796d5355d73bfdd16c74b35"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-rtlsupport-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "36d31e12578cd45667c3ce5b304f9f5591b32e94e3553c766709055b1d4aceff"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-string-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5e5f07cf28732ac4cf9277bafc921856fba12f2c0f50efd4e717e629d15c2a8f"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-synch-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d693f4a9d0a4ed5e5a434bdf803ea64c9a673813f078d760d9a9f80495bd9cc1"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-synch-l1-2-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e44c8ab98a94f66f29dbe04f0326f06dcf07649234f949a201cb977a8827863d"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-sysinfo-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d1569df07fb4ba7ddc4a13a5c37be0b84390ef98d3ae1c00ce4aaf49d48dc652"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-timezone-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b09ea0c41ea785007f78a00c26c940303238ddc51b8d004d8c2871f04a16463a"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-core-util-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "13262cb0f66011cc71e60a4f8274d5d150fe9c5055057e3044fd8923bc7dfe5f"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-conio-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5a491b12da855030c853370a2b1b06511843a2eedd3dd2551390848042413d7a"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-convert-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "eef6a2de9291b222b4b0f1dc8d8d9b9e0f87bf5211d07ca97718ff65beb0497c"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-environment-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e0e24ea579e8d6fa9179d0831fb5220f97bfd9aa92e16731791dbf1cde79de1d"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-filesystem-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d07e308650524fcb0ffd0445c115a93e5ef8cd548343af65d2e02f189a748af7"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-heap-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8f46f948711f32faf55947ec0c81dd25bf41f0360a73f526970ba1b3566b9b8c"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-locale-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "287054455824d9492eb5bbc9272b7adff067691024e86ea5985a5cc57978eb8f"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-math-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "5b0c2d91576d6cf0689bba9497597705c5116f8ac4b7e5f55b216d7cc88f976b"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-process-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0fff505ceb45ea626973f51ff3ed65cbb5a38999dcc51ed44a975621b5b3a842"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-runtime-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "47580554375b61e0b02be85407dbf4e6f673ade467d50a519c77a054d78eb72a"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-stdio-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e5ec82f25ac00f451766bf9a88863c5c91125f8871153c895c3e740110e93af5"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-string-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d28d1fbf00e098970fc8d1fea3d5123ec1c2b75a78a573c3b0f380ecd09a8a70"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-time-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7b6d197771d91c79e27d836557bbcdfe68e08d0b084639aa30d1783c81eaffde"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/api-ms-win-crt-utility-l1-1-0.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6aefb9ff0a242a6c9713a2eeea93812f3d963e96896127d4716969d06899e4ac"
+    }
+   ],
+   "version": "10.0.26100.9457",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/base_library.zip",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "39b61b138806ea0dc8d1482b2fcead81557e0f93610d5d0ba550089f56fd1dd2"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/libffi-8.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/msvcp140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "59d325227321d52b9a523ea401ce6787a5d59f78229a0ff3a6f124e5d3445685"
+    }
+   ],
+   "version": "14.52.37029.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pyexpat.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "87b0f7401749bd19bddf8872c17965a99142928fdefab0b513ded9c116f3da6b"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/_extra.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "82a25f85a12c075fe50b34c7679996ffb86718f407a27fb320c65f09123ff773"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/_mupdf.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "133ad627558edb2091540663a724e5fcb7e8cbf337c73a473849c8e69eb3cc3f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/pymupdf/mupdfcpp64.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9bc111e712d90067dbab5dd8c466c38c6490ebae8c510903ba9afe548ed57e5d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PyMuPDF/MuPDF (gehärtet)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/python3.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "7bb0a7df2d5cb829319dd8d122039843e2a762361bb5a61bb5d24ca34f4040b5"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/python314.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "d8a06cc6ca3348925ea29e343e1c5c5895fe0bb433ff913e1cee44caf358aa6a"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/select.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0da869c017fd3231cfc1c1e4c4bef1bb7bf5cba38236e6d7bf1630c3507c5a1d"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/ucrtbase.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c04daeba7e7c4b711d33993ab4c51a2e087f98f4211aea0dcb3a216656ba0ab7"
+    }
+   ],
+   "version": "10.0.22000.194",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/unicodedata.pyd",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4c4e9f9e71e299a7e0093830e79f955f2b12b4eb0a6bb45003d42256b6e5985d"
+    }
+   ],
+   "version": "3.14.10150.1013",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Python-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/vcruntime140.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"
+    }
+   ],
+   "version": "14.52.37029.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/_internal/vcruntime140_1.dll",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63"
+    }
+   ],
+   "version": "14.52.37029.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "Microsoft Visual C++ / UCRT-Laufzeit"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/dll-positivliste.json",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6757b0f1aff9937334ae1e13cf8163ae46725b661a49197caf3a48b78de3cdc0"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor-Dienst/PDF-Editor-Dienst.exe",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "31fbdad2a7384536e649a3e8d062f290ba442008f3468e4a2af08003f61efc4b"
+    }
+   ],
+   "version": "2.0.1.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PDF Editor (PyInstaller-Startprogramm, PDF-Dienst)"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "name": "PDF-Editor.exe",
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "8ef78c7acda03d0b9e23641b68b66559917d6216ed08cbe3d6317593e6b5463e"
+    }
+   ],
+   "version": "2.0.1.0",
+   "properties": [
+    {
+     "name": "pdf-editor:component",
+     "value": "PDF Editor (PyInstaller-Startprogramm, Oberfläche)"
+    }
+   ]
+  }
+ ],
+ "vulnerabilities": [
+  {
+   "id": "CVE-2026-15037",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt@6.11.3"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Qt XML ist nicht im Programm (build.py: prune + verify_bundle, Test qt_test). Entfernen, sobald PySide6 >= 6.12.1 verwendet wird. (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-116337",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt@6.11.3"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Qt Network ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113679",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.1.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113680",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.1.1"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113679",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-harfbuzz@14.6.0"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-113680",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-harfbuzz@14.6.0"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-107080",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "openjpeg@2.5.4"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Nur Encoder betroffen; JPX wird im Programm nie kodiert (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-6192",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "low"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "openjpeg@2.5.4"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Nur der JPEG-2000-Encoder ist betroffen. Der PDF Editor kodiert nie JPX: MuPDF ruft opj_encode/opj_start_compress nur in source/fitz/encode-jpx.c (fz_write_pixmap_as_jpx) auf; PyMuPDF bietet keine JPX-Ausgabe an und der Programmcode (engine.py, service.py) verwendet sie nicht. Der Decoder (JPXDecode in PDF-Dateien) ist nicht betroffen.",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "WS-2026-0126",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "openjpeg@2.5.4"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Bounds-Check im gebauten Stand vorhanden (Code-Prüfung) (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-38076",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "jbig2dec@0.20"
+    }
+   ],
+   "analysis": {
+    "state": "resolved",
+    "detail": "Korrektur cc37d0931aa7 im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)"
+   }
+  },
+  {
+   "id": "CVE-2026-85091",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-76844",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-85091",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "high"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-76844",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt-zlib@1.3.2"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "CVE-2026-118968",
+   "source": {
+    "name": "cve_review.json"
+   },
+   "ratings": [
+    {
+     "severity": "medium"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "qt@6.11.3"
+    }
+   ],
+   "analysis": {
+    "state": "not_affected",
+    "detail": "Qt Multimedia ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)",
+    "justification": "code_not_reachable"
+   }
+  },
+  {
+   "id": "OSV-2026-962",
+   "source": {
+    "name": "api.osv.dev (Commit 70b812d8d2fb)"
+   },
+   "ratings": [
+    {
+     "severity": "unknown"
+    }
+   ],
+   "affects": [
+    {
+     "ref": "harfbuzz@13.1.1"
+    }
+   ],
+   "analysis": {
+    "state": "exploitable",
+    "detail": "OSV meldet eine Lücke für diesen Commit, die in cve_review.json noch nicht bewertet ist: Use-of-uninitialized-value in iup_delta_optimize"
+   }
+  }
+ ]
+}

@@ -1,37 +1,32 @@
 # -*- coding: utf-8 -*-
 """
-Tests «Text schwärzen» (ab 1.9.2, ab 1.9.3 zeichengenau): über den Text ziehen und genau die ausgewählten
-Buchstaben schwärzen – auch Teile eines Wortes.
-Das bisherige «Bereich schwärzen» bleibt unverändert und wird hier zusätzlich kurz geprüft.
+Tests «Text schwärzen» (zeichengenau): über den Text ziehen und genau die ausgewählten Buchstaben schwärzen –
+auch Teile eines Wortes. «Bereich schwärzen» wird zusätzlich kurz geprüft. Ab 2.0 über den PDF-Dienst.
 Nur mit selbst erzeugten Test-PDFs in einem temporären Ordner. Aufruf: python tests/textredact_test.py
 """
 import os
-import shutil
 import sys
-import tempfile
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-_WORK = tempfile.mkdtemp(prefix="pdfeditor-textredact-")
-os.chdir(_WORK)
-
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+_WORK = ts.workdir("pdfeditor-textredact-")
+ts.allow_dev_engine()
 import security as sec  # noqa: E402
 sec.block_network()
-import pymupdf as fz  # noqa: E402
-fz.TOOLS.mupdf_display_errors(False)
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
 
 import dialogs as dg  # noqa: E402
+import pdf_editor as pe  # noqa: E402
+fz = ts.engine()                     # Prüfstand
+import engine as eng  # noqa: E402  (Funktionen des Dienstes, hier als Einheit geprüft)
 
-RESULTS = []
+check, RESULTS = ts.check, ts.RESULTS
 
 
-def check(name, cond, info=""):
-    RESULTS.append((name, bool(cond)))
-    print(("OK  " if cond else "FAIL"), name.ljust(70), str(info)[:110])
+def D():
+    return ts.snap(w)
 
 
 app = QApplication(sys.argv)
@@ -50,8 +45,6 @@ for _n in ("information", "warning", "critical"):
     setattr(QMessageBox, _n, staticmethod(lambda *a, _n=_n, **k: (MSGS.append((_n, a[2] if len(a) > 2 else "")),
                                                                   QMessageBox.Ok)[1]))
 dg.SanitizeDialog.exec = lambda self: QDialog.Rejected
-
-import pdf_editor as pe  # noqa: E402
 
 SECRET = "GEHEIMWORT"
 SECRET2 = "ZWEITZEILE"
@@ -103,18 +96,19 @@ def drag(pno, a_pt, b_pt, record=True):
 
 
 def word_rect(pno, word):
-    return fz.Rect(next(x[:4] for x in w.doc[pno].get_text("words") if x[4] == word))
+    return fz.Rect(next(x[:4] for x in D()[pno].get_text("words") if x[4] == word))
 
 
 def gone_text(page, rects):
     """Entfernte Zeichen der Probe-Schwärzung, nach Zeile und x geordnet, als Text."""
-    keys = sorted(sec._dry_run_removed(page, rects).elements(), key=lambda k: (k[2], k[1]))
+    keys = sorted(eng._dry_run_removed(page, [fz.Rect(tuple(r)) for r in rects]).elements(),
+                  key=lambda k: (k[2], k[1]))
     return "".join(k[0] for k in keys)
 
 
 def char_keys(page, word, sub=None, nth=0):
     """Zeichen-Schlüssel von sub (Teil von word; Standard: ganzes Wort) im nth Vorkommen von word."""
-    cs = sec.page_chars(page)
+    cs = eng.page_chars(page)
     txt = "".join(c[1] for c in cs)
     i = -1
     for _ in range(nth + 1):
@@ -126,8 +120,9 @@ def char_keys(page, word, sub=None, nth=0):
 
 def sub_rect(pno, word, sub):
     """Rechteck der Zeichen von sub innerhalb von word (für das Ziehen mit der Maus)."""
-    cs = sec.page_chars(w.doc[pno])
-    keys = char_keys(w.doc[pno], word, sub)
+    dd = D()
+    cs = eng.page_chars(dd[pno])
+    keys = char_keys(dd[pno], word, sub)
     rr = [c[2] for c in cs if c[0] in keys]
     r = fz.Rect(rr[0])
     for x in rr[1:]:
@@ -136,7 +131,7 @@ def sub_rect(pno, word, sub):
 
 
 def words(pno):
-    return [(x[4], round(x[0], 1), round(x[1], 1)) for x in w.doc[pno].get_text("words")]
+    return [(x[4], round(x[0], 1), round(x[1], 1)) for x in D()[pno].get_text("words")]
 
 
 # --------------------------------------------------------------------------
@@ -165,10 +160,10 @@ check("Über das Wort ziehen: genau eine Markierung", len(marks) == 1, marks)
 m = marks[0] if marks else fz.Rect()
 check("Markierung umfasst das Wort in der ganzen Breite", m.x0 <= r.x0 + 0.1 and m.x1 >= r.x1 - 0.1
       and m.intersects(r), (m, r))
-gone = gone_text(w.doc[0], marks)
+gone = gone_text(D()[0], marks)
 check("Probe-Schwärzung entfernt genau das Wort (keine Nachbarwörter, keine Zeile darunter)",
       gone == SECRET, gone)
-check("Vorschau: Inhalt noch vollständig vorhanden", SECRET in w.doc[0].get_text())
+check("Vorschau: Inhalt noch vollständig vorhanden", SECRET in D()[0].get_text())
 check("Vorschau sichtbar (dunkel schraffiert, roter Rahmen)", len(v.mark_items.get(0, [])) >= 2,
       len(v.mark_items.get(0, [])))
 w.undo()
@@ -183,7 +178,7 @@ b = word_rect(0, SECRET2)
 drag(0, (a.x0 + 1, (a.y0 + a.y1) / 2), (b.x1 - 1, (b.y0 + b.y1) / 2))
 marks = w.marks(0)
 check("Zwei Zeilen ausgewählt: je Zeile eine Markierung", len(marks) == 3, len(marks))
-gone = sorted(gone_text(w.doc[0], marks))
+gone = sorted(gone_text(D()[0], marks))
 check("Probe-Schwärzung: genau die ausgewählten Wörter", gone == sorted(SECRET + "Anfang" + SECRET2), "".join(gone))
 
 # --------------------------------------------------------------------------
@@ -200,7 +195,7 @@ g = word_rect(1, "DREHGEHEIM")
 drag(1, (g.x0 + 1, (g.y0 + g.y1) / 2), (g.x1 - 1, (g.y0 + g.y1) / 2))
 gm = w.marks(1)
 check("Gedrehte Seite: genau das Wort markiert",
-      len(gm) == 1 and sorted(gone_text(w.doc[1], gm)) == sorted("DREHGEHEIM"), gm)
+      len(gm) == 1 and sorted(gone_text(D()[1], gm)) == sorted("DREHGEHEIM"), gm)
 
 # --------------------------------------------------------------------------
 print("\n== Bereich schwärzen (bisherige Variante) unverändert ==")
@@ -221,7 +216,8 @@ cp.insert_text((72, 214), "Strasse 12 in 3000 Bern", fontsize=12)
 cd.save(path("zeichen.pdf"))
 assert w.open_file(path("zeichen.pdf"))
 w.set_tool(pe.T_REDACT_TEXT)
-pg = w.doc[0]
+pgd = D()
+pg = pgd[0]
 
 
 def drag_sub(word, sub):
@@ -267,11 +263,12 @@ check("Vorschau beim Ziehen zeigt nur die ausgewählten Buchstaben",
               w.select_char_lines(0, fz.Point(rn.x0 + 1, (rn.y0 + rn.y1) / 2), fz.Point(rn.x1 - 1, (rn.y0 + rn.y1) / 2))))
 # Anwenden: Teil-Wort entfernt, Rest des Wortes und Nachbarzeile an gleicher Stelle
 drag_sub("Kontonummer", "nummer")
-before_c = {(c[1], round(c[3].x, 1), round(c[3].y, 1)) for c in sec.page_chars(pg) if c[1].strip()}
+before_c = {(c[1], round(c[3].x, 1), round(c[3].y, 1)) for c in eng.page_chars(pg) if c[1].strip()}
 ANSWERS[:] = [QMessageBox.Yes]
 ok = w.apply_redaction_marks()
-pg = w.doc[0]
-after_c = {(c[1], round(c[3].x, 1), round(c[3].y, 1)) for c in sec.page_chars(pg) if c[1].strip()}
+pgd = D()
+pg = pgd[0]
+after_c = {(c[1], round(c[3].x, 1), round(c[3].y, 1)) for c in eng.page_chars(pg) if c[1].strip()}
 line1 = pg.get_text().split("\n")[0]
 check("Angewendet: «Konto» bleibt, «nummer» entfernt", ok and line1.startswith("Konto ") is False
       and "Konto" in line1 and "Kontonummer" not in line1 and "Kontonummer" in pg.get_text(), line1)
@@ -294,7 +291,7 @@ for font in ("helv", "tiro", "cour"):
         tp.insert_text((72, 100 + gap), "Unten bleibt alles Égal", fontsize=12, fontname=font)
         tp.insert_text((72, 100 - gap), "Oben bleibt alles gpqy", fontsize=12, fontname=font)
         keys = char_keys(tp, "ENGGEHEIMgpq")
-        rr = sec.text_redaction_rects(tp, keys)
+        rr = eng.text_redaction_rects(tp, keys)
         for q in rr:
             tp.add_redact_annot(q)
         tp.apply_redactions(images=0, graphics=0, text=0)
@@ -307,7 +304,7 @@ tp = t.new_page()
 tp.insert_text((72, 100), "UEBERLAPPT", fontsize=12)
 tp.insert_text((74, 101), "ANDERS", fontsize=12)
 try:
-    sec.text_redaction_rects(tp, char_keys(tp, "UEBERLAPPT"))
+    eng.text_redaction_rects(tp, char_keys(tp, "UEBERLAPPT"))
     refused = False
 except sec.SecurityError as ex:
     refused = "Bereich schwärzen" in str(ex)
@@ -335,11 +332,11 @@ print("\n== Anwenden und Speichern ==")
 ANSWERS[:] = [QMessageBox.Yes]
 ok = w.apply_redaction_marks()
 after = words(0)
-txt0 = w.doc[0].get_text()
+txt0 = D()[0].get_text()
 check("Anwenden erfolgreich, Markierungen weg", ok and w.mark_count() == 0)
 check("Geschwärzte Wörter entfernt (auch gedrehte Seite, Bereich)", all(s not in txt0 for s in
                                                                          (SECRET, SECRET2, "Anfang", "FLAECHE123"))
-      and "DREHGEHEIM" not in w.doc[1].get_text())
+      and "DREHGEHEIM" not in D()[1].get_text())
 keep = {"Vorher", "sichtbar", "nachher", "Direkt", "darunter", "bleibt", "alles", "Erste", "Zeile", "endet",
         "mit", "und", "Rest", "der", "Bereich", "Test"}
 check("Nachbarwörter und Zeile darunter bleiben erhalten", keep <= {x[0] for x in after}, keep - {x[0] for x in after})
@@ -351,14 +348,12 @@ ANSWERS[:] = []
 res = w.save()
 raw = open(path("text_out.pdf"), "rb").read() if os.path.exists(path("text_out.pdf")) else b""
 chk = fz.open(path("text_out.pdf")) if raw else None
-left = sec.pdf_residues(chk, [SECRET, SECRET2, "DREHGEHEIM", "FLAECHE123"], True, path("text_out.pdf"))[0] if chk \
+left = eng.pdf_residues(chk, [SECRET, SECRET2, "DREHGEHEIM", "FLAECHE123"], True, raw)[0] if chk \
     else None
 check("Gespeichert; Begriffe weder im Text noch in Objekten/Datenströmen/Rohdaten", res is True and left == {}
       and SECRET not in chk[0].get_text(), (res, left))
 check("Schwärzungsbericht angezeigt", any("Gespeichert:" in m_[1] for m_ in MSGS if m_[0] == "information"))
 
 w.modified = False
-ok_n = sum(1 for _, c in RESULTS if c)
-print("\n%d/%d Tests bestanden" % (ok_n, len(RESULTS)))
-shutil.rmtree(_WORK, ignore_errors=True)
-sys.exit(0 if ok_n == len(RESULTS) else 1)
+w.svc.shutdown()
+sys.exit(ts.finish(_WORK))

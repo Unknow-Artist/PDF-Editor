@@ -18,31 +18,28 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-_WORK = tempfile.mkdtemp(prefix="pdfeditor-redaction-")
-os.chdir(_WORK)
-
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+_WORK = ts.workdir("pdfeditor-redaction-")
+ts.allow_dev_engine()
 import security as sec  # noqa: E402
 sec.block_network()
-import pymupdf as fz  # noqa: E402
-fz.TOOLS.mupdf_display_errors(False)
-fz.TOOLS.mupdf_display_warnings(False)
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 import dialogs as dg  # noqa: E402
+import pdf_editor as pe  # noqa: E402
+fz = ts.engine()                     # Prüfstand: Testdateien erzeugen und Ergebnisse prüfen wie ein Angreifer
+import engine as eng  # noqa: E402
+import service as service_mod  # noqa: E402
 
-RESULTS = []
+check, RESULTS = ts.check, ts.RESULTS
 
 
-def check(name, cond, info=""):
-    RESULTS.append((name, bool(cond)))
-    print(("OK  " if cond else "FAIL"), name.ljust(66), str(info)[:120])
+def D():
+    return ts.snap(w)
 
 
 app = QApplication(sys.argv)
@@ -62,8 +59,6 @@ for _n in ("information", "warning", "critical"):
     setattr(QMessageBox, _n, staticmethod(lambda *a, _n=_n, **k: (MSGS.append((_n, a[2] if len(a) > 2 else "")),
                                                                   QMessageBox.Ok)[1]))
 dg.SanitizeDialog.exec = lambda self: QDialog.Accepted
-
-import pdf_editor as pe  # noqa: E402
 
 
 def path(n):
@@ -253,8 +248,9 @@ QTest.qWait(50)
 for k, r in Z.items():
     drag(r)
 check("Aufziehen erstellt nur Markierungen (Vorschau)", w.mark_count() == len(Z), w.mark_count())
-check("Vorschau: Inhalt noch vollständig vorhanden", S["text"] in w.doc[0].get_text()
-      and len(list(w.doc[0].widgets())) == 1)
+dd = D()
+check("Vorschau: Inhalt noch vollständig vorhanden", S["text"] in dd[0].get_text()
+      and len(list(dd[0].widgets())) == 1)
 QTest.qWait(30)
 check("Vorschau ist sichtbar markiert (dunkel schraffiert, roter Rahmen)",
       len(v.mark_items.get(0, [])) == 2 * len(Z), len(v.mark_items.get(0, [])))
@@ -270,13 +266,13 @@ w.redo()
 pe.TextDialog.exec = lambda self: QDialog.Accepted
 w.edit_text_at(0, fz.Point(80, 556))
 check("Anderer Text bearbeitet: Markierungen werden NICHT still angewendet",
-      w.mark_count() == len(Z) and S["text"] in w.doc[0].get_text() and OUTSIDE in w.doc[0].get_text())
+      w.mark_count() == len(Z) and S["text"] in D()[0].get_text() and OUTSIDE in D()[0].get_text())
 # Ablehnen der Bestätigung -> nichts geschwärzt
 ANSWERS[:] = [QMessageBox.No]
 MSGS.clear()
 ok = w.apply_redaction_marks()
 check("Bestätigung abgelehnt: nichts geschwärzt, Markierungen bleiben",
-      ok is False and S["text"] in w.doc[0].get_text() and w.mark_count() == len(Z)
+      ok is False and S["text"] in D()[0].get_text() and w.mark_count() == len(Z)
       and any("endgültig schwärzen" in m[1] for m in MSGS if m[0] == "question"))
 # Speichern mit offenen Markierungen -> Rückfrage; Abbrechen = nicht gespeichert
 QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (path("vorschau.pdf"), ""))
@@ -303,11 +299,12 @@ check("Nach dem Anwenden: Hinweisleiste verschwindet (Unterschied Markierung / a
 # B) Zustand im Arbeitsspeicher nach dem Anwenden
 # --------------------------------------------------------------------------
 print("\n== B) Dokument nach dem Anwenden ==")
-pg = w.doc[0]
+dd = D()
+pg = dd[0]
 txt = pg.get_text()
 for k in ("text", "ocr", "unsichtbar", "weiss", "unter", "ebene"):
     check("Text entfernt: %s" % k, S[k] not in txt and not pg.search_for(S[k]))
-check("Text ausserhalb bleibt erhalten", OUTSIDE in txt and OUTSIDE in w.doc[1].get_text())
+check("Text ausserhalb bleibt erhalten", OUTSIDE in txt and OUTSIDE in dd[1].get_text())
 check("Anmerkungen im Bereich entfernt (Notiz, Freitext)",
       not [a for a in pg.annots() if a.type[0] != fz.PDF_ANNOT_REDACT])
 check("Formularfeld und Link entfernt", not list(pg.widgets()) and not pg.get_links())
@@ -366,8 +363,8 @@ check("Metadaten und Lesezeichen ohne Geheimnis",
       and S["text"] not in (chk.get_xml_metadata() or ""))
 check("Genau eine Revision, keine früheren Fassungen", raw.count(b"startxref") == 1
       and "/Prev" not in (chk.pdf_trailer() or ""), raw.count(b"startxref"))
-check("Keine nicht referenzierten Objekte", not sec.file_structure_problems(OUT, chk),
-      sec.file_structure_problems(OUT, chk))
+check("Keine nicht referenzierten Objekte", not eng.file_structure_problems(raw, chk),
+      eng.file_structure_problems(raw, chk))
 check("Kein Vorschaubild, keine privaten Daten der Seite",
       all(chk.xref_get_key(chk[0].xref, k)[0] == "null" for k in ("Thumb", "PieceInfo")))
 if shutil.which("qpdf"):
@@ -475,14 +472,17 @@ assert w.open_file(path("suche.pdf"))
 w.search_edit.setText("Musterfirma")
 ANSWERS[:] = [QMessageBox.No]            # zuerst nur markieren
 w.redact_all_hits()
-check("Suchtreffer werden zuerst nur markiert", w.mark_count() >= 2 and "Musterfirma" in w.doc[0].get_text())
+check("Suchtreffer werden zuerst nur markiert", w.mark_count() >= 2 and "Musterfirma" in D()[0].get_text())
 ANSWERS[:] = [QMessageBox.Yes]
 w.apply_redaction_marks()
 OUT2 = path("suche_geschwaerzt.pdf")
 QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (OUT2, ""))
 ANSWERS[:] = []
+MSGS.clear()
 w.save()
-raw2 = open(OUT2, "rb").read().lower()
+if not os.path.exists(OUT2):
+    print("     Meldungen:", MSGS[-4:])
+raw2 = open(OUT2, "rb").read().lower() if os.path.exists(OUT2) else b"musterfirma"
 c2 = fz.open(OUT2)
 blob2 = raw2 + b"".join((c2.xref_stream(x) or b"").lower() for x in range(1, c2.xref_length()) if c2.xref_is_stream(x))
 check("Begriff überall weg (Text, Notiz, Metadaten, Lesezeichen, Anhang, gross/klein)",
@@ -495,14 +495,49 @@ print("\n== F) Fehlerfälle ==")
 assert w.open_file(src)
 w.set_tool(pe.T_REDACT)
 w.mark_redaction(0, Z["text"])
-orig_verify = sec.verify_redaction
-sec.verify_redaction = lambda page, rects, digests=None: ["Text in der geschwärzten Fläche gefunden"]
+# 1) Im PDF-Dienst selbst (als Einheit im Prüfstand): Prüfung schlägt fehl -> Fehler «redaction», der letzte
+#    bestätigte Stand gilt weiter (transaktional), nichts wird als sicher gemeldet.
+U = service_mod.Service()
+_rid = [0]
+
+
+def H(op, payload=b"", **a):
+    _rid[0] += 1
+    return service_mod.handle(U, {"id": _rid[0], "op": op, "args": a}, payload)
+
+
+r_open, cp_open, _ = H("open", open(src, "rb").read(), password=None)
+r_mark, cp_mark, _ = H("add_marks", pno=0, rects=[list(Z["text"])])
+orig_verify = eng.verify_redaction
+eng.verify_redaction = lambda page, rects, digests=None: ["Text in der geschwärzten Fläche gefunden"]
+try:
+    r_app, cp_app, _ = H("apply_redactions", terms=[])
+finally:
+    eng.verify_redaction = orig_verify
+check("Dienst: fehlgeschlagene Prüfung -> Fehler «redaction», kein neuer Stand",
+      r_open["ok"] and r_mark["ok"] and not r_app["ok"] and r_app["error"]["code"] == "redaction"
+      and "nicht bestätigt" in r_app["error"]["message"] and cp_app == b"", r_app.get("error"))
+check("Dienst: Stand zurückgesetzt (Text und Markierung noch da)",
+      U.checkpoint == cp_mark and S["text"] in U.doc[0].get_text()
+      and len(list(U.doc[0].annots(types=[fz.PDF_ANNOT_REDACT]))) == 1)
+# 2) In der Oberfläche: Fehler des Dienstes -> deutliche Warnung, keine Erfolgsmeldung, nichts geändert
+_real_call = w.svc.call
+
+
+def _failing_call(op, payload=b"", timeout=None, **a):
+    if op == "apply_redactions":
+        raise pe.svcmod.ServiceError("redaction", r_app["error"]["message"])
+    return _real_call(op, payload, timeout, **a)
+
+
+w.svc.call = _failing_call
+cp_before = w.checkpoint
 MSGS.clear()
 ANSWERS[:] = [QMessageBox.Yes]
 ok = w.apply_redaction_marks()
-sec.verify_redaction = orig_verify
+w.svc.call = _real_call
 check("Prüfung schlägt fehl: deutliche Warnung, keine Erfolgsmeldung, nichts geändert",
-      ok is False and S["text"] in w.doc[0].get_text() and w.mark_count() == 1
+      ok is False and S["text"] in D()[0].get_text() and w.mark_count() == 1 and w.checkpoint == cp_before
       and any(m[0] in ("critical", "warning") and "nicht bestätigt" in m[1] for m in MSGS)
       and not any("Inhalt entfernt" in m[1] for m in MSGS if m[0] == "information"), MSGS[-1:])
 # Beschädigte Datei sicher abgelehnt
@@ -515,8 +550,5 @@ except Exception:
     crashed = True
 check("Beschädigte PDF: kein Absturz", not crashed)
 w.modified = False
-
-ok_n = sum(1 for _, c in RESULTS if c)
-print("\n%d/%d Tests bestanden" % (ok_n, len(RESULTS)))
-shutil.rmtree(_WORK, ignore_errors=True)
-sys.exit(0 if ok_n == len(RESULTS) else 1)
+w.svc.shutdown()
+sys.exit(ts.finish(_WORK))

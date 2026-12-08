@@ -35,3 +35,19 @@ desktop.ini
 
 # --- Test- und eigene PDFs nicht versehentlich einchecken ---
 *.pdf
+
+# 2.0: Engine-Build (Arbeitsordner, Umgebung, Wheel)
+.venv-engine/
+build-engine/
+# Engine-Wheel: Windows-Wheel der gehärteten Engine wird mitgeliefert (kein Neubau mit Visual Studio nötig);
+# alles andere in engine-dist bleibt lokal
+engine-dist/*
+!engine-dist/*-win_amd64.whl
+!engine-dist/msvc-runtime/
+build-engine-alt-*/
+
+
+# Protokolle der Test-VM (tools/vm)
+logs/
+*.log
+!docs/nachweise/**/*.log

@@ -1,0 +1,7 @@
+Negativtests DLL-Positivliste am Linux-Testbuild 2.0.1 (2026-12-07)
+
+Unverändert                                                Oberfläche-DLL ok=True, Dienst ok=True ['']
+Dienst: geladene Bibliothek verändert (libmupdfcpp.so.28.7) Oberfläche-DLL ok=True, Dienst ok=False ['SandboxError: Sandbox nicht bestätigt: Nur zugelassene Bibliotheken geladen (Positivliste) (/home/claude/ext/neg/b/PDF-Editor-Dienst/_internal/pymupdf/libmupdfc']
+Oberfläche: Qt-Bibliothek verändert (libQt6Widgets.so.6)   Oberfläche-DLL ok=False, Dienst ok=True ['/home/claude/ext/neg/c/_internal/PySide6/Qt/lib/libQt6Widgets.so.6: Inhalt verändert (SHA-256 stimmt nicht)']
+Oberfläche: unbekannte Bibliothek (LD_PRELOAD aus Temp)    Oberfläche-DLL ok=False, Dienst ok=True ['/home/claude/ext/neg/libharmlos.so: ausserhalb von Programm- und Systemordnern']
+Dienst: Positivliste fehlt                                 Oberfläche-DLL ok=True, Dienst ok=False ['SandboxError: Sandbox nicht bestätigt: Nur zugelassene Bibliotheken geladen (Positivliste) (Positivliste fehlt; /home/claude/ext/neg/e/PDF-Editor-Dienst/_intern']

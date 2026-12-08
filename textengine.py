@@ -59,6 +59,35 @@ _IGNORABLE = {"\u200d", "\ufe0e", "\ufe0f", "\u200b", "\u2060"}   # ZWJ, Variant
 
 _font_cache = {}
 _fallbacks = None
+_REGISTERED = {}            # Pfad -> Schriftdaten (von der Oberfläche übergeben; ab 2.0)
+_FONT_SUFFIXES = (".ttf", ".otf", ".ttc")
+
+
+def register_font(path, data):
+    """Schriftdatei, die der Dienst in der Sandbox nicht selbst lesen darf (z. B. benutzerinstallierte Schrift):
+    Die Oberfläche liest sie (nur Pfade aus ihrem eigenen Schriftenverzeichnis) und übergibt die Bytes.
+    Die Daten werden sofort mit der PDF-Engine geprüft."""
+    f = fz.Font(fontbuffer=bytes(data))          # wirft bei ungültigen Daten
+    _REGISTERED[path] = bytes(data)
+    _font_cache[path] = f
+    _FS_CACHE.clear()
+    return f
+
+
+def _allowed_font_file(spec):
+    """Nur Schriftdateien in den bekannten Schriftordnern (keine beliebigen Pfade, z. B. aus fremden PDFs)."""
+    if not isinstance(spec, str) or not spec.lower().endswith(_FONT_SUFFIXES):
+        return False
+    try:
+        real = os.path.normcase(os.path.realpath(spec))
+    except (OSError, ValueError):
+        return False
+    for d in FONT_DIRS:
+        if d and os.path.isabs(d):
+            base = os.path.normcase(os.path.realpath(d))
+            if real.startswith(base + os.sep):
+                return True
+    return False
 
 
 def find_file(names):
@@ -71,10 +100,19 @@ def find_file(names):
 
 
 def load_font(spec):
-    """spec: Dateipfad oder Name einer eingebauten Schrift ('helv', 'cjk', …)."""
+    """spec: Dateipfad (nur in den Schriftordnern oder von der Oberfläche übergeben) oder Name einer
+    eingebauten Schrift ('helv', 'cjk', …)."""
     if spec not in _font_cache:
         try:
-            _font_cache[spec] = fz.Font(fontfile=spec) if os.path.isfile(spec) else fz.Font(spec)
+            if spec in _REGISTERED:
+                f = fz.Font(fontbuffer=_REGISTERED[spec])
+            elif _allowed_font_file(spec) and os.path.isfile(spec):
+                f = fz.Font(fontfile=spec)
+            elif re.fullmatch(r"[a-z0-9-]{2,20}", spec or ""):
+                f = fz.Font(spec)                       # eingebaute Schrift
+            else:
+                f = None
+            _font_cache[spec] = f
         except Exception:
             _font_cache[spec] = None
     return _font_cache[spec]

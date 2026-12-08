@@ -19,19 +19,17 @@ import tempfile
 import zlib
 import struct
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-
-import pymupdf as fz                                   # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts                               # noqa: E402
+ts.allow_dev_engine()
 import security as sec                                 # noqa: E402
 
 sec.block_network()                                    # wie im echten Programm
-fz.TOOLS.mupdf_display_errors(False)                   # wie im echten Programm
-fz.TOOLS.mupdf_display_warnings(False)
 
-import pdf_editor as pe                                # noqa: E402
+import pdf_editor as pe                                # noqa: E402  (Oberfläche ohne PDF-Engine)
 import dialogs as dg                                   # noqa: E402
+import formats                                         # noqa: E402
+fz = ts.engine()                                       # Prüfstand: Testdateien erzeugen/prüfen
 from PySide6.QtCore import QSettings, Qt               # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog, QFileDialog  # noqa: E402
 from PySide6.QtTest import QTest                       # noqa: E402
@@ -44,6 +42,10 @@ SECRET = "GEHEIM4711"
 def check(name, cond, info=""):
     RESULTS.append((name, bool(cond)))
     print(("OK  " if cond else "FAIL"), name.ljust(58), info)
+
+
+def D():
+    return ts.snap(w)
 
 
 def path(name):
@@ -189,12 +191,15 @@ builtins.open = real_open
 sec.MAX_FILE_BYTES = old
 check("Zu grosse Datei abgelehnt, ohne sie einzulesen", big_ok is False and not read_calls and "zu gross" in MSG[0])
 
-oldp = sec.MAX_PAGES
-sec.MAX_PAGES = 50
-many = make_pdf("many.pdf", 60)
+# Die Seitengrenze gilt im PDF-Dienst (eigener Prozess): echte Überschreitung statt geänderter Grenze
+dm = fz.open()
+for _i in range(sec.MAX_PAGES + 1):
+    dm.new_page(width=50, height=50)
+dm.save(path("many.pdf"))
+del dm
 MSG.clear()
-check("Zu viele Seiten abgelehnt", w.open_file(many) is False and "zu viele Seiten" in MSG[0])
-sec.MAX_PAGES = oldp
+check("Zu viele Seiten abgelehnt (im Dienst)", w.open_file(path("many.pdf")) is False and MSG
+      and "zu viele seiten" in MSG[0].lower(), MSG[0][-80:] if MSG else "")
 
 d = fz.open()
 d.new_page(width=14400, height=14400).insert_text((100, 100), "Riesige Seite", fontsize=40)
@@ -217,18 +222,24 @@ def png_header_only(w_, h_):
 
 open(path("bomb.png"), "wb").write(png_header_only(30000, 30000))
 try:
-    sec.check_image_file(path("bomb.png"))
+    formats.sniff_image(open(path("bomb.png"), "rb").read())
     bomb = False
-except sec.SecurityError as ex:
-    bomb = "Auflösung" in str(ex)
-check("Bild-Bombe (30000×30000 px, 200 Byte) abgelehnt", bomb)
+except formats.ImageFormatError as ex:
+    bomb = "Pixel" in str(ex) or "gross" in str(ex)
+check("Bild-Bombe (30000×30000 px, 200 Byte): Kennungsprüfung lehnt ab", bomb)
+try:
+    w._import_image_file(path("bomb.png"))
+    bomb2 = False
+except sec.SecurityError:
+    bomb2 = True
+check("…auch beim Einfügen (Prüfung im Dienst, vor dem Dekodieren)", bomb2)
 
 oldu = sec.UNDO_BUDGET_BYTES
 w.open_file(make_pdf("undo.pdf", 40, "Undo Budget " * 20))
-size = len(w.doc.tobytes())
+size = len(w.checkpoint)
 sec.UNDO_BUDGET_BYTES = size * 3
 for i in range(10):
-    w._modify(0, lambda page: page.insert_text((72, 200 + i * 5), "x%d" % i))
+    w.mutate("add_note", pno=0, point=[72, 200 + i * 5], text="x%d" % i)
 total = sum(map(len, w.undo_stack))
 check("Rückgängig-Speicher begrenzt", total <= sec.UNDO_BUDGET_BYTES and len(w.undo_stack) >= 1,
       "%d Schritte, %d KB (Budget %d KB)" % (len(w.undo_stack), total // 1024, sec.UNDO_BUDGET_BYTES // 1024))
@@ -249,34 +260,36 @@ print("\n== C) Sicheres Speichern ==")
 orig = make_pdf("orig.pdf", 3)
 h0 = sha(orig)
 w.open_file(orig)
-w._modify(0, lambda page: page.insert_text((72, 300), "Änderung", fontsize=12))
-real_save = fz.Document.save
+w.mutate("add_note", pno=0, point=[72, 300], text="Änderung")
+real_fsync = os.fsync
 
 
-def failing_save(self, filename, *a, **k):
-    with real_open(filename, "wb") as f:
-        f.write(b"%PDF-1.7 halb geschrieben")
-    raise RuntimeError("Simulierter Fehler: Festplatte voll")
+def failing_fsync(fd):
+    raise OSError(28, "Simulierter Fehler: Festplatte voll")
 
 
-fz.Document.save = failing_save
+os.fsync = failing_fsync
 MSG.clear()
 res = w.save()
-fz.Document.save = real_save
+os.fsync = real_fsync
 check("Fehler beim Schreiben: Original unverändert", res is False and sha(orig) == h0 and "nicht verändert" in MSG[0])
 check("Fehler beim Schreiben: keine Temp-Dateien übrig", not temp_leftovers(WORK), str(temp_leftovers(WORK)))
+_real_call = w.svc.call
 
 
-def corrupt_save(self, filename, *a, **k):
-    with real_open(filename, "wb") as f:
-        f.write(b"%PDF-1.7\nkein gueltiger Inhalt")
+def corrupt_export(op, payload=b"", timeout=None, **a):
+    res_, data_ = _real_call(op, payload, timeout, **a)
+    if op == "export":                    # fehlerhafter/manipulierter Dienst liefert kaputte Bytes
+        data_ = b"%PDF-1.7\nkein gueltiger Inhalt"
+    return res_, data_
 
 
-fz.Document.save = corrupt_save
+w.svc.call = corrupt_export
 MSG.clear()
 res = w.save()
-fz.Document.save = real_save
-check("Defekte Ausgabe wird vor dem Ersetzen erkannt", res is False and sha(orig) == h0 and not temp_leftovers(WORK))
+w.svc.call = _real_call
+check("Defekte Ausgabe wird vor dem Ersetzen erkannt (Prüfung im frischen Dienst)",
+      res is False and sha(orig) == h0 and not temp_leftovers(WORK), MSG[-1:])
 
 real_replace = os.replace
 
@@ -294,15 +307,15 @@ check("Schreibschutz/gesperrte Datei: Original bleibt", res is False and sha(ori
 
 res = w.save()
 d2 = fz.open(orig)
-check("Normales Speichern atomar + geprüft", res is True and "Änderung" in d2[0].get_text()
-      and not temp_leftovers(WORK))
+check("Normales Speichern atomar + geprüft", res is True
+      and any("Änderung" in (a.info.get("content") or "") for a in d2[0].annots()) and not temp_leftovers(WORK))
 
 # Externe Änderung erkennen
 open(orig, "ab").write(b"\n% extern geaendert\n")
 h_ext = sha(orig)
 QUESTION_ANSWER[0] = QMessageBox.No
 QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: ("", ""))
-w._modify(0, lambda page: page.insert_text((72, 320), "Noch eine", fontsize=12))
+w.mutate("add_note", pno=0, point=[72, 320], text="Noch eine")
 res = w.save()
 QUESTION_ANSWER[0] = QMessageBox.Yes
 check("Externe Änderung erkannt, nicht überschrieben", res is False and sha(orig) == h_ext)
@@ -350,7 +363,8 @@ w.open_file(src_p)
 for r in (fz.Rect(70, 85, 400, 105), fz.Rect(70, 150, 380, 260), fz.Rect(70, 280, 400, 320),
           fz.Rect(70, 395, 310, 425), fz.Rect(70, 445, 310, 470), fz.Rect(140, 485, 260, 505)):
     w.redact_rect(0, r)
-pg = w.doc[0]
+dd = D()
+pg = dd[0]
 check("Notizen/Formularfelder/Links im Bereich entfernt",
       not list(pg.annots()) and not list(pg.widgets()) and not pg.get_links())
 QUESTION_ANSWER[0] = QMessageBox.Yes          # Angebot «versteckte Informationen entfernen» annehmen
@@ -385,7 +399,8 @@ print("\n== E) Datenschutz ==")
 w.open_file(make_pdf("priv.pdf", 1))
 w.set_tool(pe.T_HIGHLIGHT)
 w.add_mark(0, fz.Point(72, 95), fz.Point(200, 95), pe.T_HIGHLIGHT)
-pg = w.doc[0]
+dd = D()
+pg = dd[0]
 titles = [a.info.get("title") for a in pg.annots()]
 check("Kein Windows-Benutzername in Anmerkungen", titles and all(not t for t in titles), str(titles))
 captured = {}
@@ -477,6 +492,7 @@ check("Keine HTTP-/URL-Bibliotheken geladen",
 
 # --------------------------------------------------------------------------
 w.modified = False
+w.svc.shutdown()
 QSettings("Timo-Test", "PDF Editor Test").clear()
 shutil.rmtree(WORK, ignore_errors=True)
 failed = [n for n, r in RESULTS if not r]
