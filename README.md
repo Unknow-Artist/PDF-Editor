@@ -6,7 +6,7 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 
 | | |
 |---|---|
-| **Version** | 1.9.3 |
+| **Version** | 2.0.1 |
 | **Plattform** | Windows 10 / 11, 64 Bit |
 | **Oberfläche** | Deutsch, helles und dunkles Design |
 
@@ -35,8 +35,8 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 **Echtheit des Setups prüfen** (empfohlen, PowerShell im Download-Ordner):
 
 ```powershell
-(Get-FileHash .\PDF-Editor-Setup-1.9.3.exe -Algorithm SHA256).Hash
-Get-Content .\PDF-Editor-Setup-1.9.3.exe.sha256
+(Get-FileHash .\PDF-Editor-Setup-2.0.1.exe -Algorithm SHA256).Hash
+Get-Content .\PDF-Editor-Setup-2.0.1.exe.sha256
 ```
 
 Beide Werte müssen übereinstimmen. Ist das Setup signiert, zusätzlich: Rechtsklick → *Eigenschaften → Digitale Signaturen*.
@@ -45,10 +45,16 @@ Beide Werte müssen übereinstimmen. Ist das Setup signiert, zusätzlich: Rechts
 
 Ist noch kein Setup vorhanden, lässt es sich aus diesem Ordner erstellen:
 
-1. **Python 3.11 – 3.14** installieren: `winget install -e --id Python.Python.3.14` (nicht die Microsoft-Store-Version).
-2. Den Ordner herunterladen (auf GitHub: **Code → Download ZIP**) und entpacken (Rechtsklick → *Alle extrahieren…*).
-3. Im entpackten Ordner **`build.bat` doppelklicken**. Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
-4. Nach 2–4 Minuten öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-1.9.3.exe`, der Prüfsumme `.sha256`, der Stückliste `-sbom.cdx.json` und dem Bericht der Sicherheitsprüfung der Bibliotheken `cve-report.json`. Dieses Setup wie oben ausführen.
+1. **Python 3.14** (≥ 3.14.10) installieren: `winget install -e --id Python.Python.3.14` (nicht die Microsoft-Store-Version). Nur 3.14 wird unterstützt – die mitgelieferte PDF-Engine ist dafür gebaut.
+2. Sonst nichts: Die **gehärtete PDF-Engine liegt fertig gebaut bei** (`engine-dist\pymupdf-1.28.2-cp314-abi3-win_amd64.whl`, SHA-256 in `engine-build.lock.json`, gebaut am 08.12.2026 unter Windows 11 26H2 mit Visual Studio 2026). Ebenso die passende Microsoft-C++-Laufzeit für den PDF-Dienst (`engine-dist\msvc-runtime`, Prüfsummen in `runtime.lock.json`, Microsoft-Signatur wird beim Bauen geprüft). `build.bat` prüft alles und baut nur noch Programm und Setup – **ohne git, ohne Visual Studio, ohne lange Pfade**. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
+   - Nur wer die Engine selbst aus den Quellen bauen will (z. B. zum Nachprüfen): `engine-dist` und `engine-build.lock.json` löschen; dann braucht es **git** und **Visual Studio 2026** (oder 2022 mit «MSVC v142 – VS 2019 C++-x64/x86-Buildtools») mit «Desktopentwicklung mit C++» sowie Internet (github.com, pypi.org). Erzwingen: `PDFED_VS_YEAR=2022` bzw. `2026`. Hilfsskripte für eine Test-VM: `tools/vm/`.
+3. Den Ordner herunterladen (auf GitHub: **Code → Download ZIP**) und entpacken (Rechtsklick → *Alle extrahieren…*).
+4. Im entpackten Ordner **`build.bat` doppelklicken** (im Explorer, keine Administrator-Konsole nötig). Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft; mit der mitgelieferten Engine dauert der ganze Build etwa 5–10 Minuten. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
+5. Danach öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-2.0.1.exe`, der Prüfsumme `.sha256`, der Stückliste `-sbom.cdx.json`, der Dateiliste `-dateien.txt`, dem Bericht der Sicherheitsprüfung der Bibliotheken `cve-report.json` und dem Bericht der Update-Prüfung `update-report.json`. Dieses Setup wie oben ausführen.
+
+**Neuere Versionen der Bestandteile finden (Update-Prüfung):** Bei jedem `build.bat` prüft der Build, ob es von den verwendeten Bestandteilen neuere Versionen gibt – Python-Pakete (pypi.org), PyMuPDF, MuPDF und die Fremdbibliotheken der Engine (FreeType, HarfBuzz, OpenJPEG, Brotli, zlib, jbig2dec), Python und Inno Setup (Versions-Tags auf github.com). Ohne Build: **`updates.bat`** doppelklicken. Die Liste zeigt je Bestandteil `ok` (aktuell), `!!` (Fehlerbehebung derselben Reihe), `+` (neuere Version) oder `?` (nicht prüfbar – nie als «aktuell» gewertet) und wo im Projekt ein Update einzutragen wäre. **Es wird nichts automatisch geändert oder installiert**: Versionen bleiben mit SHA-256 festgelegt, ein Update ist eine bewusste Änderung mit anschliessenden Tests und CVE-Prüfung. Abschalten: `python build.py --no-update-check`. Das fertige Programm selbst sucht nie nach Updates.
+
+> **Stand 2.0.1:** Am 08.12.2026 unter Windows 11 Pro 26H2 gebaut; Sandbox-Selbsttest (AppContainer, 26 innere + 34 äussere Prüfungen) und DLL-Positivliste bestanden. Noch offen: Tests als Standardbenutzer und mit Virenschutz, manuelle Tests, Setup/Update/Deinstallation (siehe `docs/SECURITY_AUDIT_2.0.1.md`). Bricht der Build beim Sandbox-Selbsttest ab, ist das gewollt (kein unsicherer Rückfall); Diagnose: `dist\PDF-Editor\PDF-Editor.exe --sandbox-diagnose`.
 
 ---
 
@@ -232,8 +238,10 @@ Die vollständige, durchsuchbare Liste öffnet sich im Programm unter **Hilfe �
         -Program "$env:ProgramFiles\PDF Editor\PDF-Editor.exe"
     # bei «Nur für mich»: -Program "$env:LOCALAPPDATA\Programs\PDF Editor\PDF-Editor.exe"
     ```
-- **Sicheres Öffnen:** Jede PDF wird zuerst in einem eigenen **Prüfprozess** mit Zeit- und Speichergrenze geöffnet und dort neu geschrieben; das Programm öffnet nur diese geprüfte Fassung. Beschädigte oder manipulierte PDFs werden abgelehnt, statt das Programm abstürzen zu lassen. Lassen sich die Grenzen nicht aktivieren, wird die PDF nicht geöffnet. JavaScript, PDF-Aktionen, Links und Anhänge werden **nie** ausgeführt.
-- **Sicheres Speichern:** Zwischendatei → prüfen → ersetzen. Bei Fehlern bleibt das Original unverändert.
+    Der PDF-Dienst braucht keine Firewall-Regel: Als AppContainer ohne Netzwerkberechtigung sperrt ihn Windows selbst.
+- **Isolierter PDF-Dienst (ab 2.0):** Die Oberfläche (`PDF-Editor.exe`) enthält **keine PDF-Engine** mehr. Öffnen, Darstellen, Bearbeiten, Schwärzen, Prüfen und Speichern übernimmt ein eigenes Programm (`PDF-Editor-Dienst\PDF-Editor-Dienst.exe`) in einer **Windows-Sandbox**: AppContainer ohne Berechtigungen (kein Netzwerk, kein Zugriff auf deine Dateien), eingeschränktes Token, Job-Objekt mit Speichergrenze, Prozessmitigationen. Die Sandbox wird bei jedem Start von innen und aussen geprüft; ist sie nicht bestätigt, öffnet das Programm **keine** PDF (kein unsicherer Rückfall). Stürzt die PDF-Engine an einer manipulierten Datei ab, bleibt das Fenster bedienbar.
+- **Gehärtete PDF-Engine:** MuPDF 1.28.7 (selbst gebaut, Korrektur für CVE-2026-112036, Brotli 1.2.1, FreeType 2.15.0) **ohne** PDF-JavaScript. JavaScript, PDF-Aktionen, Links und Anhänge werden **nie** ausgeführt.
+- **Sicheres Speichern:** Zwischendatei → von einem **frischen** PDF-Dienst unabhängig prüfen (bei Schwärzungen inkl. Restsuche in der gespeicherten Datei) → ersetzen. Bei Fehlern bleibt das Original unverändert.
 - **Keine persönlichen Daten in PDFs** (kein Windows-Benutzername in Anmerkungen). Die Unterschrift wird nur auf Wunsch und verschlüsselt (Windows DPAPI) gespeichert.
 - **Keine Hintergrunddienste**, keine Autostart-Einträge, keine Logdateien, keine Adminrechte im Betrieb.
 - Gespeicherte Daten anzeigen und löschen: **Datei → Datenschutz & gespeicherte Daten…**
@@ -246,7 +254,8 @@ Alle Details (Grenzen, Speicherorte, Abhängigkeiten, bekannte Grenzen): **[DOKU
 |---|---|
 | Einstellungen, Verlauf | Registry `HKEY_CURRENT_USER\Software\Timo\PDF Editor` |
 | Unterschrift (nur wenn gewünscht, verschlüsselt) | `%APPDATA%\Timo\PDF Editor\` |
-| Programm | `C:\Program Files\PDF Editor\` bzw. `%LOCALAPPDATA%\Programs\PDF Editor\` |
+| Programm (Oberfläche + Unterordner `PDF-Editor-Dienst\`) | `C:\Program Files\PDF Editor\` bzw. `%LOCALAPPDATA%\Programs\PDF Editor\` |
+| Sandbox-Profil des PDF-Dienstes (von Windows angelegt, wird bei der Deinstallation entfernt) | `%LOCALAPPDATA%\Packages\timo.pdfeditor.pdfservice\` |
 
 ---
 
@@ -272,14 +281,15 @@ Manuelles Aufräumen (mit PowerShell-Skript): [DOKUMENTATION.md](DOKUMENTATION.m
 
 | Problem | Lösung |
 |---|---|
+| «Der PDF-Dienst wurde nicht sicher gestartet» / «Sandbox nicht bestätigt» | Die Schutzumgebung konnte nicht eingerichtet oder bestätigt werden – aus Sicherheitsgründen werden dann keine PDFs geöffnet. Programm neu installieren (setzt die nötigen Leserechte für den Dienst). Diagnose: `PDF-Editor.exe --sandbox-diagnose` in PowerShell im Programmordner |
+| Entwicklung: Start mit `python pdf_editor.py` unter Windows meldet «Sandbox nicht bestätigt» | Der Dienst läuft im AppContainer und braucht Leserechte auf den Projekt-, Python- und `.venv`-Ordner: `icacls <Ordner> /grant *S-1-15-2-1:(OI)(CI)(RX) /T` (siehe DOKUMENTATION 4.3) |
 | `build.bat` meldet «Es fehlen Dateien» | ZIP zuerst entpacken – nicht aus der ZIP-Vorschau starten |
 | «Python nicht gefunden» oder Microsoft Store öffnet sich | Python über `winget install -e --id Python.Python.3.14` installieren, Fenster neu öffnen |
 | «Python-Version nicht unterstützt» | Python 3.11 – 3.14 verwenden (fontTools braucht mindestens 3.11, PySide6 6.11.3 unterstützt keine neuere Version als 3.14) |
 | Beim Erstellen: «hashes do not match» | Internetverbindung prüfen, den Unterordner `.venv` löschen und `build.bat` erneut starten |
 | Inno Setup fehlt | Frage beim Erstellen mit `j` bestätigen oder `winget install -e --id JRSoftware.InnoSetup` |
 | Windows SmartScreen warnt beim Setup | Das Setup ist nicht signiert → Prüfsumme kontrollieren (Abschnitt 1) |
-| PDF wird nicht geöffnet («Prüfung fehlgeschlagen») | Die Datei ist beschädigt oder zu komplex – sie wurde absichtlich abgelehnt, um Abstürze zu vermeiden |
-| Meldung «Ressourcenbegrenzung … konnte nicht aktiviert werden» | Windows erlaubt dem Programm die Schutzgrenzen nicht – aus Sicherheitsgründen werden dann keine PDFs geöffnet. Programm neu starten; tritt es weiter auf, den PC neu starten |
+| PDF wird nicht geöffnet («… unerwartet beendet» / «nicht rechtzeitig geantwortet») | Die Datei hat die PDF-Engine zum Absturz gebracht oder ist zu komplex – sie wurde im isolierten Dienst abgefangen und absichtlich nicht geöffnet |
 | Beim Speichern einer Schwärzung: «… konnte NICHT geprüft werden» | Meist ein Anhang (Bild, passwortgeschützt). Mit «Nein» abbrechen und *Datei → Dokument bereinigen…* (Anhänge entfernen) ausführen, dann erneut speichern |
 | Beim Start erscheint eine Netzwerk-Sicherheitswarnung | Die Netzwerksperre konnte sich nicht vollständig bestätigen → Firewall-Regel aus Abschnitt 4 einrichten |
 | Gescannte PDF: Text lässt sich nicht markieren/bearbeiten | Scans enthalten Bilder statt Text (keine Texterkennung eingebaut). Notizen, Stempel, Zeichnungen funktionieren |
