@@ -1,0 +1,11 @@
+Messung HarfBuzz-Erreichbarkeit (gdb, Haltepunkte fzhb_shape_plan_execute/fzhb_face_create)
+eingebettete Schrift (TrueType)                                Treffer:   0   Ergebnis: ok
+viele eingebettete Schriften (60)                              Treffer:   0   Ergebnis: ok
+beschädigte eingebettete Schrift                               Treffer:   0   Ergebnis: ok
+grosse Schrift (Datei 4x)                                      Treffer:   0   Ergebnis: ok
+externe/Benutzerschrift (register_font)                        Treffer:   0   Ergebnis: ok
+beschädigte Benutzerschrift                                    Treffer:   0   Ergebnis: ok
+Formel (eingebaute Schriften)                                  Treffer:   0   Ergebnis: ok
+Rich-Text-Anmerkung neu erzeugt                                Treffer:   3   Ergebnis: ok
+Rich-Text-Anmerkung aus fremder PDF ohne Erscheinungsbild      Treffer:   0   Ergebnis: ok
+fremde Rich-Text-Anmerkung (Stil: Dokumentschrift) bearbeitet  Treffer:   0   Ergebnis: ok
