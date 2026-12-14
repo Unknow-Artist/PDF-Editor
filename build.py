@@ -60,6 +60,15 @@ NAME = "PDF-Editor"
 ENGINE_LOCK = ROOT / "engine-build.lock.json"
 ENGINE_DIST = ROOT / "engine-dist"
 APPCONTAINER_ALL_PACKAGES = "*S-1-15-2-1"          # «ALLE ANWENDUNGSPAKETE» (für den Dienst im AppContainer)
+APPCONTAINER_ALL_RESTRICTED = "*S-1-15-2-2"        # «ALLE EINGESCHRÄNKTEN ANWENDUNGSPAKETE» (nur mit LPAC, ab 2.0.2)
+
+
+def lpac_enabled():
+    """sandbox.LPAC_ENABLED aus dem Quelltext (ohne Import): True nur bei genau «LPAC_ENABLED = True»."""
+    m = re.search(r"^LPAC_ENABLED = (True|False)\s*$", (ROOT / "sandbox.py").read_text(encoding="utf-8"), re.M)
+    if not m:
+        sys.exit("[FEHLER] sandbox.py: LPAC_ENABLED nicht eindeutig gesetzt.")
+    return m.group(1) == "True"
 RELEASE = "--release" in sys.argv or os.environ.get("PDFEDITOR_RELEASE", "").strip() == "1"
 CVE_REPORT = None
 ENGINE = None                                       # geprüfte Angaben zur Engine (verify_engine)
@@ -219,7 +228,8 @@ SERVICE_SCRIPT = ROOT / "pdf_service.py"
 SERVICE_DIRNAME = "PDF-Editor-Dienst"                  # = sandbox.SERVICE_DIR
 SERVICE_MODULES = ("service", "engine", "boxes", "textengine", "formula", "textblocks", "formats", "protocol",
                    "ipc", "geom", "sandbox", "security", "fonts", "fontTools.subset", "pymupdf")
-GUI_HIDDEN = ("client", "ipc", "protocol", "geom", "sandbox", "fonts", "dialogs", "theme", "security")
+GUI_HIDDEN = ("client", "ipc", "protocol", "geom", "sandbox", "fonts", "dialogs", "theme", "security",
+              "protectedview")              # ab 2.0.2: geschützte Ansicht
 GUI_EXCLUDE_ENGINE = ("pymupdf", "fitz", "mupdf", "engine", "service", "boxes", "textengine", "formula", "textblocks",
                       "formats", "fontTools")
 GUI_EXCLUDE_QT = ("PySide6.QtNetwork", "PySide6.QtWebEngineCore", "PySide6.QtSvg", "PySide6.QtSvgWidgets",
@@ -323,30 +333,6 @@ def _ms_signed(paths):
     return bad
 
 
-MSVC_RUNTIME_DIR = ROOT / "engine-dist" / "msvc-runtime"
-
-
-def _bundled_msvc_runtime():
-    """Mitgelieferte C++-Laufzeit (engine-dist/msvc-runtime, aus derselben Visual-Studio-Installation wie das
-    Engine-Wheel): {name: Pfad} nach SHA-256-Prüfung gegen runtime.lock.json, sonst (None, None) wenn nicht
-    vorhanden. Abweichende Prüfsumme = Abbruch (kein stiller Wechsel auf eine andere Quelle)."""
-    lockf = MSVC_RUNTIME_DIR / "runtime.lock.json"
-    if not lockf.is_file():
-        return None, None
-    try:
-        lock = json.loads(lockf.read_text(encoding="utf-8"))
-        files = lock["files"]
-    except (OSError, ValueError, KeyError, TypeError):
-        sys.exit("[FEHLER] %s ist nicht lesbar." % lockf)
-    out = {}
-    for name, want in files.items():
-        f = MSVC_RUNTIME_DIR / name
-        if not f.is_file() or sha256_file(f) != want:
-            sys.exit("[FEHLER] Mitgelieferte C++-Laufzeit %s fehlt oder SHA-256 weicht von %s ab." % (f, lockf))
-        out[name.lower()] = f
-    return out, "%s (mitgeliefert, Version %s, SHA-256 geprüft)" % (MSVC_RUNTIME_DIR, lock.get("version", "?"))
-
-
 def service_msvc_runtime(sdir):
     r"""
     Windows, PDF-Dienst: Microsoft-C++-Laufzeit definiert bereitstellen.
@@ -373,19 +359,16 @@ def service_msvc_runtime(sdir):
         shutil.rmtree(d)
     needed |= {f.name.lower() for f in internal.iterdir() if f.is_file() and MSVC_RUNTIME.match(f.name)
                and not f.name.lower().startswith(("api-ms-win-", "ucrtbase"))}
-    have, crt = _bundled_msvc_runtime()
-    if have is None:                                    # keine mitgelieferte Laufzeit: Redist der Engine-Toolchain
-        vs = _vs_install_for_engine()
-        crts = sorted((vs / "VC" / "Redist" / "MSVC").glob("*/x64/Microsoft.VC14*.CRT") if vs else [],
-                      key=lambda p: [int(x) if x.isdigit() else 0 for x in p.parents[1].name.split(".")])
-        if not crts:
-            sys.exit("[FEHLER] C++-Laufzeit weder mitgeliefert (engine-dist\\msvc-runtime) noch in Visual Studio "
-                     "(VC\\Redist\\MSVC\\...\\x64\\Microsoft.VC14x.CRT) gefunden.")
-        crt = crts[-1]
-        have = {f.name.lower(): f for f in crt.iterdir() if f.is_file()}
+    vs = _vs_install_for_engine()
+    crts = sorted((vs / "VC" / "Redist" / "MSVC").glob("*/x64/Microsoft.VC14*.CRT") if vs else [],
+                  key=lambda p: [int(x) if x.isdigit() else 0 for x in p.parents[1].name.split(".")])
+    if not crts:
+        sys.exit("[FEHLER] C++-Laufzeit (VC\\Redist\\MSVC\\...\\x64\\Microsoft.VC14x.CRT) in %s nicht gefunden." % vs)
+    crt = crts[-1]
+    have = {f.name.lower(): f for f in crt.iterdir() if f.is_file()}
     missing = sorted(needed - set(have))
     if missing:
-        sys.exit("[FEHLER] In der C++-Laufzeit (%s) fehlen: %s" % (crt, ", ".join(missing)))
+        sys.exit("[FEHLER] Im Redist-Ordner %s fehlen: %s" % (crt, ", ".join(missing)))
     src = [have[n] for n in sorted(needed)]
     bad = _ms_signed(src)
     if bad:
@@ -430,8 +413,10 @@ def grant_appcontainer_access(appdir):
     """
     if sys.platform != "win32":
         return
-    subprocess.run(["icacls", str(appdir), "/grant", "%s:(OI)(CI)(RX)" % APPCONTAINER_ALL_PACKAGES, "/T", "/Q"],
-                   check=True, stdout=subprocess.DEVNULL)
+    sids = [APPCONTAINER_ALL_PACKAGES] + ([APPCONTAINER_ALL_RESTRICTED] if lpac_enabled() else [])
+    for sid in sids:          # nur Lesen/Ausführen; mit LPAC zusätzlich für eingeschränkte Pakete (sonst nicht)
+        subprocess.run(["icacls", str(appdir), "/grant", "%s:(OI)(CI)(RX)" % sid, "/T", "/Q"],
+                       check=True, stdout=subprocess.DEVNULL)
 
 
 def verify_bundle(appdir):
@@ -503,6 +488,8 @@ def selftest_problems(st, engine, windows=None):
     # ab 2.0.1: sichere DLL-Suchreihenfolge, Positivliste der Oberfläche, widerspruchsfreie Grenzen
     if not (st.get("dll_search") or [False])[0]:
         p.append("Sichere DLL-Suchreihenfolge nicht gesetzt: %s" % (st.get("dll_search") or ["-", "fehlt"])[1])
+    if not (st.get("image_load") or [False])[0]:       # ab 2.0.2
+        p.append("DLL-Laderichtlinie der Oberfläche nicht gesetzt: %s" % (st.get("image_load") or ["-", "fehlt"])[1])
     dg = st.get("dll_gui") or {}
     if not dg.get("ok") or not dg.get("manifest"):
         p.append("DLL-Positivliste der Oberfläche nicht bestanden: %s" % (dg.get("violations") or "Liste fehlt"))
@@ -1163,6 +1150,8 @@ def build_installer(version):
     step("Setup erstellen")
     OUTPUT.mkdir(exist_ok=True)
     args = [iscc, "/Q", "/DMyAppVersion=" + version]
+    if lpac_enabled():         # Setup: Programmordner zusätzlich für S-1-15-2-2 lesbar (nur mit LPAC)
+        args.append("/DLPAC")
     sc = sign_cmd()
     if sc:   # Setup und Deinstallationsprogramm signieren (Inno ruft signtool selbst auf)
         args += ["/DSIGN", "/Ssigntool=" + subprocess.list2cmdline(sc) + " $f"]

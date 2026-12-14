@@ -12,9 +12,26 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+# Quellmodus unter Windows: Der PDF-Dienst läuft im AppContainer und braucht Leserecht (RX) auf Python/Quelltext.
+# Im fertigen Programm vergibt build.py dieses Recht auf den Programmordner; aus dem Quelltext heraus fehlt es,
+# und der Dienst startet nicht. Einmalig vor allen Tests nachholen (nur Lesen/Ausführen; im fertigen Programm und
+# ausserhalb von Windows wirkungslos). Siehe sandbox.grant_source_mode_read_access.
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+try:
+    import sandbox
+    _granted = sandbox.grant_source_mode_read_access()
+    if _granted:
+        print("AppContainer-Leserecht (RX) für Quellmodus gesetzt auf: " + ", ".join(_granted), flush=True)
+except Exception as _ex:                                         # Prüfstand darf hieran nicht scheitern
+    print("Hinweis: AppContainer-Leserecht konnte nicht gesetzt werden (%s)" % _ex, flush=True)
+
 TESTS = ["architecture_test.py", "security_test.py", "function_test.py", "pages_test.py", "boxes_test.py",
          "objects_test.py", "hardening_test.py", "redaction_test.py", "review_test.py", "textredact_test.py",
-         "deps_test.py", "qt_test.py", "streams_test.py", "dll_test.py", "harfbuzz_test.py", "update_check_test.py"]
+         "deps_test.py", "qt_test.py", "streams_test.py", "dll_test.py", "harfbuzz_test.py", "update_check_test.py",
+         "v202_test.py", "textinline_test.py", "reboot_resistance_test.py", "editing_regression_test.py"]
 failed, summary = [], []
 for t in TESTS:
     print("\n" + "=" * 70 + "\n" + t + "\n" + "=" * 70, flush=True)

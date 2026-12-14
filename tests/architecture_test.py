@@ -142,6 +142,9 @@ QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 w = pe.MainWindow()
 ok = w.open_file(%(pdf)r)
 img, sc = w.render_image(0, 1.0)
+# ab 2.0.2: Datei liegt im Temp-Ordner -> geschützte Ansicht; Bearbeiten erst nach ausdrücklicher Freigabe
+blocked_edit = w.mutate("add_note", pno=0, point=[72.0, 300.0], text="gesperrt") is None if w.protected else None
+w.enable_editing()
 note = w.mutate("add_note", pno=0, point=[72.0, 300.0], text="Notiz")
 w.path = %(out)r
 saved = w.save()
@@ -160,7 +163,7 @@ w.modified = False
 w.svc.shutdown()
 print("ERG=" + json.dumps({"ok": bool(ok), "img": img is not None, "note": note is not None,
                           "saved": bool(saved) and os.path.exists(%(out)r), "loaded": loaded,
-                          "blocked": blocked and blocked2}))
+                          "blocked": blocked and blocked2, "protected_blocked_edit": blocked_edit}))
 ''' % {"root": ROOT, "pdf": path("arch.pdf"), "out": path("arch_out.pdf"), "mods": sorted(ENGINE_MODS)}
 env = dict(os.environ)
 p = subprocess.run([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300,
@@ -171,6 +174,8 @@ check("Kompletter Ablauf ohne Engine in der Oberfläche (öffnen, darstellen, be
       erg.get("ok") and erg.get("img") and erg.get("note") and erg.get("saved"),
       erg or p.stderr.decode("utf-8", "replace")[-400:])
 check("Danach keine Engine-Module im Oberflächenprozess", erg.get("loaded") == [], erg.get("loaded"))
+check("Geschützte Ansicht (2.0.2): Datei aus dem Temp-Ordner -> Bearbeiten bis zur Freigabe gesperrt",
+      erg.get("protected_blocked_edit") is True, erg.get("protected_blocked_edit"))
 check("Import der Engine in der Oberfläche wird abgewiesen (Importsperre)", erg.get("blocked") is True)
 chk = fz.open(path("arch_out.pdf")) if os.path.exists(path("arch_out.pdf")) else None
 check("Gespeicherte Datei (vom Prüfstand gelesen) enthält die Bearbeitung",

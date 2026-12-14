@@ -1,0 +1,53 @@
+Nachweis OSV-2026-962 (HarfBuzz iup_delta_optimize) – Erreichbarkeit aus MuPDF 1.28.7
+Erstellt 2026-12-08 (KI-gestützt, vom Inhaber zu bestätigen). Quelle: git clone --branch 1.28.7 https://github.com/ArtifexSoftware/mupdf (sparse: source, include) + Makelists
+Commit: 7f219ad862f17bb33eb1f4f716a8c03c1b588d9e
+
+1) Übersetzte HarfBuzz-Subset-Quellen (Makelists HARFBUZZ_SRC):
+136:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset.cc
+137:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-cff1.cc
+138:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-cff2.cc
+139:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-cff-common.cc
+140:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-input.cc
+141:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-instancer-iup.cc
+142:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-instancer-solver.cc
+143:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-plan.cc
+144:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-plan-layout.cc
+145:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-plan-var.cc
+146:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-table-cff.cc
+147:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-table-color.cc
+148:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-table-layout.cc
+149:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-table-other.cc
+150:HARFBUZZ_SRC += thirdparty/harfbuzz/src/hb-subset-table-var.cc
+
+2) Von MuPDF aufgerufene HarfBuzz-Funktionen (grep in source/, Anzahl Aufrufstellen):
+      8 hb_context(
+      7 hb_unlock(
+      7 hb_lock(
+      4 hb_glyph_info_get_glyph_flags(
+      2 hb_shape(
+      2 hb_buffer_set_cluster_level(
+      2 hb_buffer_destroy(
+      2 hb_buffer_create(
+      1 hb_ucdn_script_translate(
+      1 hb_shaper_data(
+      1 hb_realloc(
+      1 hb_malloc(
+      1 hb_language_from_string(
+      1 hb_ft_font_create(
+      1 hb_free(
+      1 hb_font_destroy(
+      1 hb_calloc(
+      1 hb_buffer_set_script(
+      1 hb_buffer_set_language(
+      1 hb_buffer_set_direction(
+      1 hb_buffer_guess_segment_properties(
+      1 hb_buffer_get_glyph_positions(
+      1 hb_buffer_get_glyph_infos(
+      1 hb_buffer_clear_contents(
+
+3) Aufrufe von hb_subset* in source/ und include/:
+   keine
+
+4) Python-Bindung (PyMuPDF 1.28.2, pymupdf.mupdf): Namen mit 'hb_subset' -> siehe tests/v202_test.py (Ergebnis: keine)
+
+Ergebnis: Die betroffene Funktion (Subsetter mit Instanziierung) ist im Binärprogramm enthalten, wird aber von keinem Codepfad des PDF Editors aufgerufen. Korrektur ab HarfBuzz 14.4.0 (Fix 6c2107ace765).

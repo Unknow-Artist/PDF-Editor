@@ -407,6 +407,22 @@ def original_images_left(doc, digests):
     return problems, unchecked
 
 
+IMAGES_NOT_SEARCHABLE = "Bildinhalte: %d Bildobjekt(e) in der Datei – Begriffe IN Bildern (z. B. eingescannter " \
+                        "Text) sind ohne Texterkennung (OCR) nicht prüfbar"
+
+
+def image_object_count(doc):
+    """Anzahl Bildobjekte der Datei (ab 2.0.2, für die Endprüfung von Begriff-Schwärzungen, Befund F09/O4)."""
+    n = 0
+    for x in range(1, doc.xref_length()):
+        try:
+            if doc.xref_is_stream(x) and doc.xref_get_key(x, "Subtype")[1] == "/Image":
+                n += 1
+        except Exception:
+            n += 1                                    # nicht lesbar -> vorsichtshalber als Bild zählen
+    return n
+
+
 def _redraw_simple(page, drawings):
     """Einfache Formen, die beim zweiten Durchgang mit entfernt wurden, hinter dem Inhalt neu zeichnen."""
     if not drawings:
@@ -1459,6 +1475,14 @@ RISKY_ACTIONS = {"/JavaScript": "JavaScript", "/Launch": "Programmstart (Launch)
                  "/URI": "Webadresse (Link)", "/Rendition": "Medienwiedergabe", "/Sound": "Ton",
                  "/Movie": "Film", "/RichMediaExecute": "RichMedia"}
 AUTO_KEYS = ("OpenAction", "AA")
+# ab 2.0.2: Aktionsarten, die der PDF Editor kennt und die nichts ausführen/übertragen (Sprung, Ebenen, Anzeige).
+# Jede ANDERE Aktionsart (auch fehlende/unlesbare /S) gilt als «unbekannt» -> Dokument «nicht vollständig
+# überprüft» (secstate). Ausgeführt wird ohnehin keine Aktion.
+BENIGN_ACTIONS = {"/GoTo", "/GoToDp", "/Thread", "/Named", "/SetOCGState", "/Hide", "/ResetForm", "/Trans",
+                  "/GoTo3DView", "/NOP", "/SetState"}
+UNKNOWN_ACTION = "Unbekannte Aktion (nicht vollständig überprüfbar)"
+XFA_FORM = "XFA-Formular (Skripte möglich, nicht unterstützt)"
+ACTION_KEYS = ("A", "OpenAction", "Next")
 
 
 def active_content(doc, max_objects=None):
@@ -1473,12 +1497,24 @@ def active_content(doc, max_objects=None):
     n = doc.xref_length()
     if max_objects is not None:
         n = min(n, max_objects)
+    action_refs = set()                       # Aktionen als eigene Objekte (über /A, /OpenAction, /AA, /Next)
+
+    def classify(t2, v2):
+        if t2 == "name" and v2 in RISKY_ACTIONS:
+            add(RISKY_ACTIONS[v2])
+        elif not (t2 == "name" and v2 in BENIGN_ACTIONS):
+            add(UNKNOWN_ACTION)
+
     def inline(x, key):
-        """Aktion direkt im Objekt (nicht als eigenes Objekt) – sonst zählt sie über ihr eigenes /S."""
-        if doc.xref_get_key(x, key)[0] == "dict":
-            t2, v2 = doc.xref_get_key(x, key + "/S")
-            if t2 == "name" and v2 in RISKY_ACTIONS:
-                add(RISKY_ACTIONS[v2])
+        """Aktion direkt im Objekt (Wörterbuch) bewerten; als Verweis -> Objekt merken und später bewerten."""
+        t1, v1 = doc.xref_get_key(x, key)
+        if t1 == "dict":
+            classify(*doc.xref_get_key(x, key + "/S"))
+        elif t1 == "xref":
+            try:
+                action_refs.add(int(v1.split()[0]))
+            except (ValueError, IndexError):
+                add(UNKNOWN_ACTION)
     for x in range(1, n):
         try:
             t, v = doc.xref_get_key(x, "S")
@@ -1487,8 +1523,8 @@ def active_content(doc, max_objects=None):
             for key in AUTO_KEYS:
                 if doc.xref_get_key(x, key)[0] not in ("null", ""):
                     add("Automatische Aktion (/%s)" % key)
-            inline(x, "A")
-            inline(x, "OpenAction")
+            for key in ACTION_KEYS:
+                inline(x, key)
             if doc.xref_get_key(x, "AA")[0] == "dict":
                 for trig in AA_TRIGGERS:
                     inline(x, "AA/" + trig)
@@ -1499,10 +1535,22 @@ def active_content(doc, max_objects=None):
                 add("Dateianhang (Anmerkung)")
         except Exception:
             add("Unlesbares Objekt")
+    for r in sorted(action_refs):               # Aktionsart der verwiesenen Aktions-Objekte (riskante Arten sind
+        try:                                    # oben schon über ihr eigenes /S gezählt)
+            if 0 < r < doc.xref_length():
+                t2, v2 = doc.xref_get_key(r, "S")
+                if not (t2 == "name" and (v2 in BENIGN_ACTIONS or v2 in RISKY_ACTIONS)):
+                    add(UNKNOWN_ACTION)
+            else:
+                add(UNKNOWN_ACTION)
+        except Exception:
+            add("Unlesbares Objekt")
     try:
         cat = doc.pdf_catalog()
         if doc.xref_get_key(cat, "Names/JavaScript")[0] != "null":
             add("Dokument-JavaScript")
+        if doc.xref_get_key(cat, "AcroForm/XFA")[0] not in ("null", ""):
+            add(XFA_FORM)
         if doc.embfile_count():
             add("Eingebettete Datei", doc.embfile_count())
     except Exception:
@@ -1543,7 +1591,9 @@ def remove_active_content(doc, keep_uri=True):
             if doc.xref_get_key(x, "OpenAction")[0] != "null" and action_type(x, "OpenAction") != "/GoTo":
                 doc.xref_set_key(x, "OpenAction", "null")
                 removed += 1
-            if doc.xref_get_key(x, "A")[0] != "null" and action_type(x, "A") in risky:
+            # ab 2.0.2: jede NICHT als harmlos bekannte Aktionsart (auch unbekannte) wird entfernt
+            if doc.xref_get_key(x, "A")[0] != "null" and (action_type(x, "A") in risky or action_type(x, "A")
+                                                          not in BENIGN_ACTIONS | ({"/URI"} if keep_uri else set())):
                 doc.xref_set_key(x, "A", "null")
                 removed += 1
             if doc.xref_get_key(x, "S")[0] == "name" and doc.xref_get_key(x, "Next")[0] != "null":
@@ -1555,6 +1605,9 @@ def remove_active_content(doc, keep_uri=True):
     cat = doc.pdf_catalog()
     if doc.xref_get_key(cat, "Names/JavaScript")[0] != "null":
         doc.xref_set_key(cat, "Names/JavaScript", "null")
+        removed += 1
+    if doc.xref_get_key(cat, "AcroForm/XFA")[0] not in ("null", ""):     # ab 2.0.2: XFA (Skripte) entfernen;
+        doc.xref_set_key(cat, "AcroForm/XFA", "null")                    # die AcroForm-Felder bleiben
         removed += 1
     drop_null_keys(doc)
     return removed
@@ -1589,7 +1642,7 @@ def drop_null_keys(doc):
 SANITIZE_DEFAULTS = dict(metadata=True, javascript=True, embedded=True, thumbnails=True,
                          links=False, hidden_text=False)
 _ACTIVE_LEFT = ("JavaScript", "Automatische", "Programmstart", "Übermittlung", "Import", "andere Datei",
-                "eingebettete Datei")
+                "eingebettete Datei", "Unbekannte Aktion", "XFA")
 
 
 def sanitize(doc, options=None):

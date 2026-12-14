@@ -12,7 +12,11 @@ Windows 11 (Produktivbetrieb) – Start durch die Oberfläche, Rechte werden VOR
        - kein Zugriff auf Benutzerdateien (Dokumente, Desktop, Downloads, %TEMP% …),
        - kein Schreiben ausserhalb des eigenen AppContainer-Ordners.
   3. Job-Objekt: höchstens 1 Prozess, Speichergrenze, Prozessende beim Schliessen, Absturz ohne Dialog,
-     UI-Einschränkungen (Zwischenablage, Desktop, Systemeinstellungen, globale Atome, fremde Fenster-Handles).
+     UI-Einschränkungen (Zwischenablage, Desktop, Systemeinstellungen, globale Atome, fremde Fenster-Handles),
+     ab 2.0.2 harte CPU-Ratenbegrenzung (limits.SERVICE_CPU_RATE_PERCENT; zusätzlich zur Zeitgrenze je Anfrage).
+  3a. LPAC (Less Privileged AppContainer, ab 2.0.2 eingebaut, standardmässig AUS – siehe LPAC_ENABLED): ohne die
+     Gruppe «ALLE ANWENDUNGSPAKETE»; Zugriff nur noch auf Objekte, die «ALLE EINGESCHRÄNKTEN ANWENDUNGSPAKETE»
+     (S-1-15-2-2) ausdrücklich freigeben.
   4. Prozessmitigationen: keine Kindprozesse, kein dynamischer Code (ACG – vom Dienst selbst als erster Schritt
      gesetzt, vor der Engine; siehe ACG_CREATION_BIT), DLLs nur lokal und nicht mit
      niedriger Integritätsstufe (vom Dienst selbst geschriebene DLLs sind nicht ladbar), System32 bevorzugt,
@@ -45,11 +49,17 @@ import sys
 APPCONTAINER_NAME = "Timo.PDFEditor.PdfService"
 APPCONTAINER_DISPLAY = "PDF Editor – PDF-Dienst"
 SERVICE_ARG = "--pdf-service"
-from limits import SERVICE_MEMORY_MB, LINUX_MEMORY_MB    # noqa: E402  (zentral, ab 2.0.1)
+from limits import SERVICE_MEMORY_MB, LINUX_MEMORY_MB, SERVICE_CPU_RATE_PERCENT    # noqa: E402  (zentral)
 SERVICE_JOB_MEMORY_MB = SERVICE_MEMORY_MB
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TEST_NET_ADDR = ("192.0.2.1", 443)       # TEST-NET-1 (RFC 5737): nie erreichbar, wird nur für die Sperrprobe genutzt
-
+# LPAC (ab 2.0.2): vollständig eingebaut (Startattribut, Prüfung von aussen und innen, Programmordner-Recht für
+# S-1-15-2-2 in build.py und Setup), aber standardmässig AUS, bis es unter Windows 11 getestet ist (offener Punkt O8).
+# Einschalten: hier True setzen, neu bauen – build.py prüft den Start im Selbsttest; schlägt er fehl, wird nichts
+# ausgeliefert (kein Rückfall auf den normalen AppContainer zur Laufzeit). Kein Schalter zur Laufzeit.
+LPAC_ENABLED = False
+APPCONTAINER_ALL_PACKAGES = "*S-1-15-2-1"              # «ALLE ANWENDUNGSPAKETE» (Dienst im AppContainer)
+APPCONTAINER_ALL_RESTRICTED_PACKAGES = "*S-1-15-2-2"  # «ALLE EINGESCHRÄNKTEN ANWENDUNGSPAKETE» (nur mit LPAC)
 
 class SandboxError(Exception):
     """Sandbox konnte nicht eingerichtet oder nicht bestätigt werden – keine PDF-Verarbeitung."""
@@ -79,6 +89,39 @@ def service_command():
                                % os.path.join(SERVICE_DIR, SERVICE_EXE))
         return [exe, SERVICE_ARG]
     return [sys.executable, "-I", os.path.join(ROOT, "pdf_service.py"), SERVICE_ARG]
+
+
+def grant_source_mode_read_access():
+    """
+    NUR Entwicklung/Prüfstand (Windows, Quellmodus). Vergibt KEINE neuen Rechte im ausgelieferten Programm.
+
+    Der PDF-Dienst läuft im AppContainer OHNE Fähigkeiten und braucht Lese-/Ausführrecht (RX) auf die Dateien,
+    aus denen er startet. Im fertigen Programm vergibt build.py (und das Setup) genau dieses Recht auf den
+    Programmordner; aus dem Quellcode heraus – z. B. tests/run_all.py mit der .venv – fehlt es, der Container kann
+    Python/Engine/Quelltext nicht lesen, und CreateProcessW startet den Dienst gar nicht erst
+    («Verbindung unterbrochen, 0 Bytes»). Diese Hilfe vergibt dasselbe RX-Recht (nur Lesen/Ausführen – niemals
+    Schreiben) auf die Quell-, Python- und venv-Ordner, damit der Dienst auch im Quellmodus startet.
+
+    Fail-closed bleibt erhalten: im fertigen Programm (sys.frozen) und ausserhalb von Windows tut die Funktion
+    nichts; sie verändert weder die Sandbox noch den Start des ausgelieferten Dienstes. Idempotent (RX ist schon da
+    → icacls bestätigt nur). Gibt die Liste der Ordner zurück, denen das Recht (neu) zugesichert wurde.
+    """
+    if sys.platform != "win32" or frozen():
+        return []
+    sids = [APPCONTAINER_ALL_PACKAGES] + ([APPCONTAINER_ALL_RESTRICTED_PACKAGES] if LPAC_ENABLED else [])
+    # Ordner, aus denen der Dienst im Quellmodus startet: Quelltext, venv, Basis-Python (stdlib/DLLs), Interpreter.
+    targets, seen = [], set()
+    for d in (ROOT, sys.prefix, sys.base_prefix, sys.exec_prefix,
+              os.path.dirname(os.path.abspath(sys.executable))):
+        key = os.path.normcase(os.path.abspath(d)) if d else ""
+        if d and os.path.isdir(d) and key not in seen:
+            seen.add(key)
+            targets.append(d)
+    for d in targets:
+        for sid in sids:          # nur (RX); /T rekursiv, /C bei gesperrten Einzeldateien weiterlaufen, /Q still
+            subprocess.run(["icacls", d, "/grant", "%s:(OI)(CI)(RX)" % sid, "/T", "/C", "/Q"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return targets
 
 
 # ==========================================================================
@@ -144,6 +187,10 @@ class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
     _fields_ = [("UIRestrictionsClass", DWORD)]
 
 
+class JOBOBJECT_CPU_RATE_CONTROL_INFORMATION(ctypes.Structure):
+    _fields_ = [("ControlFlags", DWORD), ("CpuRate", DWORD)]       # Union CpuRate/Weight/Min-Max: 4 Byte
+
+
 class SID_AND_ATTRIBUTES(ctypes.Structure):
     _fields_ = [("Sid", c_void_p), ("Attributes", DWORD)]
 
@@ -169,10 +216,18 @@ PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
 PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
 PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY = 0x0002000E
 PROCESS_CREATION_CHILD_PROCESS_RESTRICTED = 0x01
+PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY = 0x0002000F
+PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT = 0x01
 TOKEN_QUERY, TOKEN_DUPLICATE, TOKEN_ASSIGN_PRIMARY = 0x0008, 0x0002, 0x0001
 TOKEN_ADJUST_DEFAULT = 0x0080
 TokenPrivileges, TokenIntegrityLevel, TokenIsAppContainer, TokenCapabilities, TokenAppContainerSid = 3, 25, 29, 30, 31
+TokenIsLessPrivilegedAppContainer = 46
 JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation = 4, 9
+JobObjectCpuRateControlInformation = 15
+JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x1
+JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x4
+JOB_CPU_FLAGS = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP
+JOB_CPU_RATE = SERVICE_CPU_RATE_PERCENT * 100          # Einheit: 1/100 Prozent der gesamten Rechenleistung
 JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
 JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
@@ -225,6 +280,12 @@ ProcessDynamicCodePolicy = 2
 # ab 2.0.1: Positivliste – im Dienst-Token darf NUR dieses Privileg übrig sein (alle anderen werden am angehaltenen
 # Prozess mit SE_PRIVILEGE_REMOVED endgültig entfernt und von aussen geprüft)
 ALLOWED_PRIVILEGES = {"SeChangeNotifyPrivilege"}
+# Privilegien, die einen Neustart/Herunterfahren erlauben würden (lokal/aus der Ferne). Der Dienst besitzt
+# keines davon (strip_privileges lässt nur SeChangeNotifyPrivilege übrig), darum kann eine bösartige PDF aus dem
+# Dienst heraus den Rechner NICHT neu starten. Ein Neustart bräuchte sonst eines dieser Privilegien ODER den
+# Start von shutdown.exe (Kindprozess) – beides ist gesperrt. reboot_resistance_checks weist das nach, OHNE je
+# eine Herunterfahren-Funktion (ExitWindowsEx/InitiateSystemShutdown) aufzurufen.
+SHUTDOWN_PRIVILEGES = {"SeShutdownPrivilege", "SeRemoteShutdownPrivilege"}
 SE_PRIVILEGE_REMOVED = 0x00000004
 TOKEN_ADJUST_PRIVILEGES = 0x0020
 ERROR_NOT_ALL_ASSIGNED = 1300
@@ -361,6 +422,9 @@ def token_checks(k32, adv, hprocess, expect_sid=None):         # pragma: no cove
         ncap = DWORD.from_buffer_copy(buf.raw[:4]).value
         out.append(("Keine AppContainer-Fähigkeiten (kein Netzwerk, keine Bibliotheken)", ncap == 0,
                     "%d Fähigkeiten" % ncap))
+        if LPAC_ENABLED:
+            lp = DWORD.from_buffer_copy(_token_info(adv, tok, TokenIsLessPrivilegedAppContainer).raw[:4]).value
+            out.append(("LPAC (ohne «ALLE ANWENDUNGSPAKETE»)", lp == 1, "TokenIsLessPrivilegedAppContainer=%d" % lp))
         if expect_sid is not None:
             buf = _token_info(adv, tok, TokenAppContainerSid)
             sid = c_void_p.from_buffer(buf).value
@@ -407,6 +471,12 @@ def job_checks(k32, hjob, hprocess):                           # pragma: no cove
     ok = k32.QueryInformationJobObject(hjob, JobObjectBasicUIRestrictions, byref(ui), sizeof(ui), None)
     out.append(("Job: UI-Einschränkungen", bool(ok) and (ui.UIRestrictionsClass & JOB_UI_LIMITS) == JOB_UI_LIMITS,
                 "0x%X" % ui.UIRestrictionsClass))
+    cpu = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION()
+    ok = k32.QueryInformationJobObject(hjob, JobObjectCpuRateControlInformation, byref(cpu), sizeof(cpu), None)
+    out.append(("Job: CPU-Grenze (harte Obergrenze %d %%)" % SERVICE_CPU_RATE_PERCENT,
+                bool(ok) and (cpu.ControlFlags & JOB_CPU_FLAGS) == JOB_CPU_FLAGS and 0 < cpu.CpuRate <= JOB_CPU_RATE,
+                ("Flags 0x%X, Rate %d" % (cpu.ControlFlags, cpu.CpuRate)) if ok
+                else "Abfrage fehlgeschlagen (Windows-Fehler %d)" % ctypes.get_last_error()))
     return out
 
 
@@ -505,11 +575,18 @@ class _WinProc:                                                # pragma: no cove
             ui = JOBOBJECT_BASIC_UI_RESTRICTIONS(JOB_UI_LIMITS)
             if not k32.SetInformationJobObject(self.job, JobObjectBasicUIRestrictions, byref(ui), sizeof(ui)):
                 raise _err("Job-UI-Einschränkungen")
+            # ab 2.0.2: harte CPU-Obergrenze (Befund O9) – eine präparierte PDF kann den Rechner nicht auslasten;
+            # die Zeitgrenze je Anfrage (protocol.py) beendet den Dienst zusätzlich. Fehler -> kein Start.
+            cpu = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION(JOB_CPU_FLAGS, JOB_CPU_RATE)
+            if not k32.SetInformationJobObject(self.job, JobObjectCpuRateControlInformation, byref(cpu),
+                                               sizeof(cpu)):
+                raise _err("Job-CPU-Grenze")
             # --- Attribute ---
+            n_attr = 6 if LPAC_ENABLED else 5
             size = c_size_t(0)
-            k32.InitializeProcThreadAttributeList(None, 5, 0, byref(size))
+            k32.InitializeProcThreadAttributeList(None, n_attr, 0, byref(size))
             attr = ctypes.create_string_buffer(size.value)
-            if not k32.InitializeProcThreadAttributeList(attr, 5, 0, byref(size)):
+            if not k32.InitializeProcThreadAttributeList(attr, n_attr, 0, byref(size)):
                 raise _err("InitializeProcThreadAttributeList")
             caps = SECURITY_CAPABILITIES(psid.value, None, 0, 0)
             handles = (HANDLE * 2)(in_r.value, out_w.value)
@@ -517,12 +594,16 @@ class _WinProc:                                                # pragma: no cove
             mit = (c_uint64 * 2)(w1, w2)
             child = DWORD(PROCESS_CREATION_CHILD_PROCESS_RESTRICTED)
             jobs = (HANDLE * 1)(self.job.value)
+            lpac = DWORD(PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT)
+            attrs = [(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, caps),
+                     (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles),
+                     (PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mit),
+                     (PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, child),
+                     (PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs)]
+            if LPAC_ENABLED:
+                attrs.append((PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, lpac))
             # Werte müssen bis nach CreateProcessW leben (lokale Variablen oben)
-            for a, val in ((PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, caps),
-                           (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles),
-                           (PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mit),
-                           (PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, child),
-                           (PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs)):
+            for a, val in attrs:
                 if not k32.UpdateProcThreadAttribute(attr, 0, a, ctypes.addressof(val), sizeof(val), None, None):
                     raise _err("UpdateProcThreadAttribute(0x%X)" % a)
             si = STARTUPINFOEXW()
@@ -841,6 +922,42 @@ def _probe_spawn():
     return False, "Programmstart möglich!"
 
 
+def reboot_vector_config():
+    """Plattformunabhängige Nachweis-Fakten, dass ein Neustart aus dem Dienst baulich ausgeschlossen ist
+    (für Tests ohne Windows prüfbar): kein Shutdown-Privileg erlaubt, Kindprozess-Sperre aktiv."""
+    return {
+        "allowed_privileges": sorted(ALLOWED_PRIVILEGES),
+        "shutdown_privilege_allowed": bool(ALLOWED_PRIVILEGES & SHUTDOWN_PRIVILEGES),
+        "child_process_blocked": PROCESS_CREATION_CHILD_PROCESS_RESTRICTED == 0x01,
+        "child_policy_attr": PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY == 0x0002000E,
+    }
+
+
+def reboot_resistance_checks(k32, adv, hprocess):              # pragma: no cover - nur Windows
+    """
+    Weist nach, dass der Dienst den Rechner NICHT neu starten/herunterfahren kann. Ruft KEINE
+    Herunterfahren-Funktion auf – prüft nur, dass die nötigen Rechte fehlen:
+      1. keines der Shutdown-Privilegien ist im Token vorhanden (kann ohne Vorhandensein auch nicht aktiviert
+         werden – AdjustTokenPrivileges aktiviert nur bereits vorhandene Privilegien),
+      2. der Programmstart ist gesperrt (shutdown.exe wäre ein Kindprozess) – über _probe_spawn.
+    """
+    out = []
+    tok = HANDLE()
+    if not adv.OpenProcessToken(hprocess, TOKEN_QUERY, byref(tok)):
+        return [("Neustart ausgeschlossen: Token lesbar", False,
+                 "OpenProcessToken: %d" % ctypes.get_last_error())]
+    try:
+        names = {n for _luid, n in _token_privilege_luids(adv, tok)}
+    finally:
+        k32.CloseHandle(tok)
+    have = sorted(names & SHUTDOWN_PRIVILEGES)
+    out.append(("Kein Shutdown-Privileg im Dienst-Token (kein Neustart möglich)", not have,
+                "vorhanden: %s" % ", ".join(have) if have else "keines (nur %s)" % ", ".join(sorted(names))))
+    ok, d = _probe_spawn()
+    out.append(("shutdown.exe nicht startbar (Kindprozess-Sperre)", ok, d))
+    return out
+
+
 def inner_checks(canary):
     """
     Vom Dienst VOR jeder PDF-Verarbeitung ausgeführt (bei der Begrüssung). Rückgabe [(name, ok, detail)].
@@ -859,6 +976,7 @@ def _inner_checks(canary):
         k32, adv, _ue = _win()
         me = k32.GetCurrentProcess()
         out += token_checks(k32, adv, me)
+        out += reboot_resistance_checks(k32, adv, me)    # bösartige PDF kann den PC nicht neu starten
         out += job_checks(k32, None, me)
         out += mitigation_checks(k32, me, late=True)
         # DLL-Positivliste: geprüft im Dienst NACH dem Laden der Engine (service.serve, dllguard)
@@ -925,4 +1043,5 @@ def struct_sizes():
             "PROCESS_INFORMATION": sizeof(PROCESS_INFORMATION), "SECURITY_CAPABILITIES": sizeof(SECURITY_CAPABILITIES),
             "JOBOBJECT_BASIC_LIMIT_INFORMATION": sizeof(JOBOBJECT_BASIC_LIMIT_INFORMATION),
             "JOBOBJECT_EXTENDED_LIMIT_INFORMATION": sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION),
-            "SECURITY_ATTRIBUTES": sizeof(SECURITY_ATTRIBUTES), "LUID_AND_ATTRIBUTES": sizeof(LUID_AND_ATTRIBUTES)}
+            "SECURITY_ATTRIBUTES": sizeof(SECURITY_ATTRIBUTES), "LUID_AND_ATTRIBUTES": sizeof(LUID_AND_ATTRIBUTES),
+            "JOBOBJECT_CPU_RATE_CONTROL_INFORMATION": sizeof(JOBOBJECT_CPU_RATE_CONTROL_INFORMATION)}

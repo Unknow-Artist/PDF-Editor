@@ -24,6 +24,23 @@ RESULTS = []
 SKIPPED = []
 
 
+def _editable_test_documents():
+    """
+    Prüfstand (ab 2.0.2): Die Test-PDFs liegen im Temp-Ordner und enthalten teils ABSICHTLICH aktive Inhalte –
+    die geschützte Ansicht würde darum jede Bearbeitung sperren. Für die Funktions- und Sicherheitstests der
+    Bearbeitung gilt sie hier als ausdrücklich freigegeben (wie nach «Bearbeitung aktivieren»). Die Regeln der
+    geschützten Ansicht selbst prüft tests/v202_test.py mit den ECHTEN Funktionen (protectedview._real_reasons),
+    tests/architecture_test.py prüft sie in einem eigenen Prozess ohne diese Hilfe.
+    """
+    import protectedview
+    if not hasattr(protectedview, "_real_reasons"):
+        protectedview._real_reasons = protectedview.reasons
+        protectedview.reasons = lambda *a, **k: []
+
+
+_editable_test_documents()
+
+
 def skip(name, why):
     """Ausdrücklich NICHT ausgeführt (z. B. nur unter Linux/Windows möglich) – zählt nie als bestanden."""
     SKIPPED.append(name)

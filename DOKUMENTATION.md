@@ -196,7 +196,8 @@ Ab 2.0.1 stehen **alle** Werte zentral in `limits.py` (eine Quelle für Oberflä
 **Sandbox (Windows 11):** Der Dienst wird angehalten erzeugt (ab 2.0.1 `CreateProcessW` mit AppContainer-Attribut, `CREATE_SUSPENDED` – braucht kein Privileg, funktioniert auch für Standardbenutzer) mit
 - **Privilegien:** am angehaltenen Prozess werden alle Privilegien ausser SeChangeNotify endgültig entfernt (`SE_PRIVILEGE_REMOVED`); geprüft wird gegen eine Positivliste (nur SeChangeNotify erlaubt),
 - **AppContainer** «Timo.PDFEditor.PdfService» **ohne Fähigkeiten** (Integritätsstufe niedrig): kein Netzwerk (auch nicht localhost), kein Zugriff auf Benutzerdateien, kein Schreiben ausserhalb des eigenen Profils,
-- **Job-Objekt:** höchstens 1 Prozess, 4 GB, Ende beim Schliessen, Absturz ohne Dialog, UI-Einschränkungen (Zwischenablage, Desktop, Systemeinstellungen, globale Atome, fremde Fenster),
+- **Job-Objekt:** höchstens 1 Prozess, 4 GB, Ende beim Schliessen, Absturz ohne Dialog, UI-Einschränkungen (Zwischenablage, Desktop, Systemeinstellungen, globale Atome, fremde Fenster), ab 2.0.2 **harte CPU-Obergrenze 50 %** der gesamten Rechenleistung (zusätzlich zur Zeitgrenze je Anfrage),
+- **LPAC** (ab 2.0.2 eingebaut, **standardmässig aus**): `sandbox.LPAC_ENABLED = True` + neu bauen schaltet den Dienst auf «Less Privileged AppContainer» (ohne «ALLE ANWENDUNGSPAKETE»); build.py und Setup geben dann den Programmordner zusätzlich für S-1-15-2-2 frei. Erst nach dem Windows-11-Test einschalten (SECURITY_TESTPLAN_WINDOWS.md, W-LPAC).
 - **Mitigationen:** keine Kindprozesse, kein dynamischer Code, DLLs nur lokal/nicht mit niedriger Integrität/System32 bevorzugt, keine Nicht-System-Schriften über GDI, keine Erweiterungspunkte, strikte Handles, ASLR, Heap-Abbruch, Modul-Manipulationsschutz, Spectre-Schutz,
 - nur den zwei **Pipe-Enden** als vererbte Handles.
 
@@ -210,13 +211,15 @@ Vor dem Fortsetzen prüft die Oberfläche **von aussen** (Token, Integritätsstu
 
 **Absturz, Hänger, ungültige Antwort:** Der Dienst wird beendet, die Oberfläche bleibt bedienbar und meldet es verständlich; beim nächsten Bedarf startet ein neuer Dienst und lädt den letzten bestätigten Stand. Antwortet ein (kompromittierter) Dienst nicht schemagerecht, wird er ebenfalls beendet – die Oberfläche führt aus seinen Antworten nie etwas aus (keine Pfade, Befehle oder Objekte, nur geprüfte Zahlen, Texte und Bildpunkte).
 
-**Aktive Inhalte** (JavaScript, automatische Aktionen, Programmstart-Links, Formular-Übermittlung, Anhänge, Multimedia) werden beim Öffnen erkannt und als **Sicherheitshinweis** gemeldet – ausgeführt wird davon nichts; die Engine enthält gar kein PDF-JavaScript mehr.
+**Aktive Inhalte** (JavaScript, automatische Aktionen, Programmstart-Links, Formular-Übermittlung, Anhänge, Multimedia, ab 2.0.2 auch XFA-Formulare und **unbekannte Aktionsarten**) werden beim Öffnen erkannt und als **Sicherheitshinweis** gemeldet – ausgeführt wird davon nichts; die Engine enthält gar kein PDF-JavaScript mehr. Unbekannte Aktionsarten, XFA und unlesbare Objekte machen den Zustand «Nicht vollständig überprüft»; «Dokument bereinigen» entfernt sie.
+
+**Geschützte Ansicht (ab 2.0.2, `protectedview.py`):** PDFs werden nur zum Lesen geöffnet (gelbe Leiste oben), wenn sie aus dem Internet stammen (Windows-Markierung «Zone.Identifier», Zone 3/4), auf einem Netzwerkpfad oder in einem Temp-/Anhang-Ordner liegen, aktive Inhalte enthalten oder «Ansicht → Alle PDFs in geschützter Ansicht öffnen» eingeschaltet ist. Lesen, Suchen, Text kopieren, Drucken und «Speichern unter» gehen; **jede ändernde Aktion ist gesperrt** (zentral: alle ändernden Dienst-Operationen), bis «Bearbeitung aktivieren» geklickt wird. Die Freigabe gilt nur für dieses Dokument. Die Sandbox bleibt immer aktiv – die geschützte Ansicht ist eine zusätzliche Stufe, kein Ersatz.
 
 ### 3.4 Speichern
-1. Schreiben in eine Zwischendatei `.~pdfeditor-*.tmp` im Zielordner (immer vollständig neu, nie «inkrementell» – keine alten Fassungen in der Datei),
+1. Schreiben in eine Zwischendatei `.~pdfeditor-*.tmp` im Zielordner (immer vollständig neu, nie «inkrementell» – keine alten Fassungen in der Datei). **Ab 2.0.2** wird sie unter Windows **ohne Schreib- und Löschfreigabe** geöffnet: Kein anderes Programm kann sie bis zum Ersetzen verändern, umbenennen oder austauschen; Rücklesen, Prüfen und Ersetzen geschehen über **denselben Handle** (Umbenennen per `SetFileInformationByHandle`). Unter Linux/macOS liegt sie in einem eigenen Unterordner mit Rechten 0700,
 2. auf die Festplatte zwingen (fsync),
 3. **Zwischendatei zurücklesen und in einem frischen PDF-Dienst prüfen**, der das bearbeitete Dokument nie gesehen hat (lesbar, Passwort korrekt, Seitenzahl stimmt, SHA-256 der gelesenen Bytes = geschriebene Bytes; bei geschwärzten Dokumenten zusätzlich die vollständige Schwärzungsprüfung der gespeicherten Datei),
-4. erst dann das Original **atomar** ersetzen.
+4. erst dann das Original **atomar** ersetzen (vorher erneuter Abgleich über den Handle; danach Nachweis, dass genau die geprüfte Datei am Ziel liegt).
 
 Bei jedem Fehler (Festplatte voll, keine Rechte, Datei gesperrt, defekte Ausgabe, Schwärzungsreste) bleibt das Original **unverändert** und die Zwischendatei wird gelöscht. Das gilt für alle Speicherwege (Speichern, Speichern unter, verkleinert, geschützt, Seiten als neue PDF). Wurde die Datei seit dem Öffnen von einem anderen Programm geändert (erkannt über Grösse **und SHA-256 des Inhalts**), fragt der Editor vor dem Überschreiben.
 
@@ -312,7 +315,7 @@ Danach wird **geprüft**, ob wirklich nichts mehr vorhanden ist; was nicht best�
 - **Passwörter** geschützter PDFs werden nie gespeichert, nur während der Sitzung im Arbeitsspeicher gehalten.
 - **Einstellungen** aus der Registry werden beim Lesen geprüft (Zahlenbereiche, Farbformat, nur PDF-Pfade); manipulierte Werte führen nicht zum Absturz.
 - **Fehlermeldungen** zeigen nur die Fehlerart, keine Fehlertexte (die Dokumentinhalte enthalten könnten).
-- **Zwischenablage** wird nur bei `Strg+V` bzw. «Bild aus Zwischenablage einfügen» gelesen.
+- **Zwischenablage** wird nur bei `Strg+V` bzw. «Bild aus Zwischenablage einfügen» gelesen. Ab 2.0.2 kopiert `Strg+C` ein ausgewähltes Textfeld bzw. eine Formel: Im Programm werden nur die geprüften Felddaten gemerkt, in die Windows-Zwischenablage kommt nur der reine Text. `Strg+V` fügt das Feld wieder über den PDF-Dienst ein, solange die Zwischenablage noch diesen Text enthält – sonst gilt der neuere Inhalt (z. B. ein Bild).
 - **Textfelder, Formeln und Bilder** sind normale PDF-Objekte. Damit sie später wieder bearbeitbar sind, stehen Text, Formatierung und Schrift zusätzlich als Daten im Objekt (`/PDFEditorBox`) – nur was im Feld sichtbar ist, **kein** Benutzername, keine Zeit, kein Dateipfad. Daten aus fremden PDFs werden streng geprüft; als Schrift wird nur eine installierte Schrift akzeptiert.
 
 ### 3.8 Netzwerk und Windows-Firewall

@@ -525,18 +525,38 @@ target = os.path.join(_WORK, "ziel.pdf")
 open(target, "wb").write(b"%PDF-1.7 alt")
 
 
-def swap(_back):                       # anderes Programm tauscht die geprüfte Zwischendatei aus
+def _tmp_files():
+    """Zwischendateien (2.0.1: im Zielordner; ab 2.0.2 unter POSIX im privaten Unterordner)."""
+    out = []
     for fn in os.listdir(_WORK):
         if fn.startswith(sec.TEMP_PREFIX):
-            open(os.path.join(_WORK, fn), "wb").write(b"%PDF-1.7 untergeschoben")
+            p = os.path.join(_WORK, fn)
+            out += [os.path.join(p, x) for x in os.listdir(p)] if os.path.isdir(p) else [p]
+    return out
 
 
-try:
-    sec.atomic_write(target, b"%PDF-1.7 neu und geprueft", verify=swap)
-    ok = False
-except sec.SecurityError as ex:
-    ok = "von aussen verändert" in str(ex)
-check("Speichern: Austausch der Zwischendatei nach der Prüfung wird erkannt und gemeldet", ok)
+def swap(_back):                       # anderes Programm schreibt während der Prüfung in die Zwischendatei
+    for p in _tmp_files():
+        with open(p, "r+b") as f:
+            f.write(b"%PDF-1.7 untergeschoben")
+
+
+def swap_entry(_back):                 # anderes Programm ersetzt den Ordnereintrag der Zwischendatei
+    for p in _tmp_files():
+        fake = p + ".fremd"
+        open(fake, "wb").write(b"%PDF-1.7 neu und geprueft")   # gleicher Inhalt, aber andere Datei
+        os.replace(fake, p)
+
+
+for label, fn in (("Inhalt verändert", swap), ("Eintrag ersetzt", swap_entry)):
+    try:
+        sec.atomic_write(target, b"%PDF-1.7 neu und geprueft", verify=fn)
+        ok = False
+    except sec.SecurityError as ex:
+        ok = "verändert" in str(ex) or "ausgetauscht" in str(ex)
+    check("Speichern (2.0.2): Austausch der Zwischendatei (%s) wird VOR dem Ersetzen erkannt – Original bleibt "
+          "(2.0.1: erst danach erkannt, Original verloren)" % label,
+          ok and open(target, "rb").read() == b"%PDF-1.7 alt" and not _tmp_files())
 sec.atomic_write(target, b"%PDF-1.7 normal", verify=lambda b: None)
 check("Speichern ohne Eingriff: Zieldatei = geprüfte Bytes", open(target, "rb").read() == b"%PDF-1.7 normal")
 

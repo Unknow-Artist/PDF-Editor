@@ -6,7 +6,7 @@ Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärz
 
 | | |
 |---|---|
-| **Version** | 2.0.1 |
+| **Version** | 2.0.2 (Sicherheitsüberarbeitung, noch nicht freigegeben – siehe `SECURITY_AUDIT.md`) |
 | **Plattform** | Windows 10 / 11, 64 Bit |
 | **Oberfläche** | Deutsch, helles und dunkles Design |
 
@@ -45,15 +45,19 @@ Beide Werte müssen übereinstimmen. Ist das Setup signiert, zusätzlich: Rechts
 
 Ist noch kein Setup vorhanden, lässt es sich aus diesem Ordner erstellen:
 
-1. **Python 3.14** (≥ 3.14.10) installieren: `winget install -e --id Python.Python.3.14` (nicht die Microsoft-Store-Version). Nur 3.14 wird unterstützt – die mitgelieferte PDF-Engine ist dafür gebaut.
-2. Sonst nichts: Die **gehärtete PDF-Engine liegt fertig gebaut bei** (`engine-dist\pymupdf-1.28.2-cp314-abi3-win_amd64.whl`, SHA-256 in `engine-build.lock.json`, gebaut am 08.12.2026 unter Windows 11 26H2 mit Visual Studio 2026). Ebenso die passende Microsoft-C++-Laufzeit für den PDF-Dienst (`engine-dist\msvc-runtime`, Prüfsummen in `runtime.lock.json`, Microsoft-Signatur wird beim Bauen geprüft). `build.bat` prüft alles und baut nur noch Programm und Setup – **ohne git, ohne Visual Studio, ohne lange Pfade**. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
-   - Nur wer die Engine selbst aus den Quellen bauen will (z. B. zum Nachprüfen): `engine-dist` und `engine-build.lock.json` löschen; dann braucht es **git** und **Visual Studio 2026** (oder 2022 mit «MSVC v142 – VS 2019 C++-x64/x86-Buildtools») mit «Desktopentwicklung mit C++» sowie Internet (github.com, pypi.org). Erzwingen: `PDFED_VS_YEAR=2022` bzw. `2026`. Hilfsskripte für eine Test-VM: `tools/vm/`.
+1. **Python 3.14** (≥ 3.14.10) installieren: `winget install -e --id Python.Python.3.14` (nicht die Microsoft-Store-Version). Für einen geprüften Release ist nur 3.14 zugelassen (3.11–3.13 bauen, gelten aber als «nicht geprüft»).
+2. **git** und **Visual Studio** mit «Desktopentwicklung mit C++» installieren – nötig, weil die PDF-Engine ab 2.0 aus den Quellen gebaut wird (gehärtete MuPDF 1.28.7, siehe DOKUMENTATION 4.1): `winget install -e --id Git.Git` und Visual Studio Community.
+   - **Visual Studio 2022:** zusätzlich die Einzelkomponente «MSVC v142 – VS 2019 C++-x64/x86-Buildtools» (MuPDF legt dieses Toolset fest).
+   - **Visual Studio 2026:** genügt ebenfalls. Fehlt VS 2022 mit v142, wählt der Build VS 2026 automatisch (Meldung im Fenster, Eintrag im Lock). Erzwingen lässt sich die Wahl mit der Umgebungsvariable `PDFED_VS_YEAR=2022` bzw. `2026` (so am 08.12.2026 gebaut, siehe `docs/AENDERUNGEN_2.0.1_WINDOWS.md`). Hilfsskripte für eine Test-VM: `tools/vm/`.
+   - Während des Engine-Baus braucht der PC **Internet** (github.com, pypi.org). Kurze Aussetzer überbrückt der Build mit bis zu vier Versuchen; ohne Verbindung bricht er mit einer klaren Meldung ab.
 3. Den Ordner herunterladen (auf GitHub: **Code → Download ZIP**) und entpacken (Rechtsklick → *Alle extrahieren…*).
-4. Im entpackten Ordner **`build.bat` doppelklicken** (im Explorer, keine Administrator-Konsole nötig). Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft; mit der mitgelieferten Engine dauert der ganze Build etwa 5–10 Minuten. Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
+4. Im entpackten Ordner **`build.bat` doppelklicken**. Das Fenster zeigt den Fortschritt. Die benötigten Pakete werden geladen und per SHA-256 geprüft, die PDF-Engine wird einmalig gebaut (20–60 Minuten). Fehlt *Inno Setup*, fragt der Vorgang, ob es installiert werden soll.
 5. Danach öffnet sich der Ordner **`output\`** mit `PDF-Editor-Setup-2.0.1.exe`, der Prüfsumme `.sha256`, der Stückliste `-sbom.cdx.json`, der Dateiliste `-dateien.txt`, dem Bericht der Sicherheitsprüfung der Bibliotheken `cve-report.json` und dem Bericht der Update-Prüfung `update-report.json`. Dieses Setup wie oben ausführen.
 
 **Neuere Versionen der Bestandteile finden (Update-Prüfung):** Bei jedem `build.bat` prüft der Build, ob es von den verwendeten Bestandteilen neuere Versionen gibt – Python-Pakete (pypi.org), PyMuPDF, MuPDF und die Fremdbibliotheken der Engine (FreeType, HarfBuzz, OpenJPEG, Brotli, zlib, jbig2dec), Python und Inno Setup (Versions-Tags auf github.com). Ohne Build: **`updates.bat`** doppelklicken. Die Liste zeigt je Bestandteil `ok` (aktuell), `!!` (Fehlerbehebung derselben Reihe), `+` (neuere Version) oder `?` (nicht prüfbar – nie als «aktuell» gewertet) und wo im Projekt ein Update einzutragen wäre. **Es wird nichts automatisch geändert oder installiert**: Versionen bleiben mit SHA-256 festgelegt, ein Update ist eine bewusste Änderung mit anschliessenden Tests und CVE-Prüfung. Abschalten: `python build.py --no-update-check`. Das fertige Programm selbst sucht nie nach Updates.
 
+> **Stand 2.0.2 (08.12.2026):** Sicherheitsüberarbeitung im Quelltext (geschützte Ansicht, sicheres Ersetzen beim Speichern, CPU-Grenze des Dienstes u. a. – `CHANGELOG.md`, `SECURITY_AUDIT.md`). **Unter Windows noch nicht gebaut und nicht getestet**; Testplan: `SECURITY_TESTPLAN_WINDOWS.md`, Freigabe: `RELEASE_CHECKLIST.md`. Die Dateinamen unten (`…-2.0.1.exe`) ändern sich mit dem nächsten Build auf 2.0.2.
+>
 > **Stand 2.0.1:** Am 08.12.2026 unter Windows 11 Pro 26H2 gebaut; Sandbox-Selbsttest (AppContainer, 26 innere + 34 äussere Prüfungen) und DLL-Positivliste bestanden. Noch offen: Tests als Standardbenutzer und mit Virenschutz, manuelle Tests, Setup/Update/Deinstallation (siehe `docs/SECURITY_AUDIT_2.0.1.md`). Bricht der Build beim Sandbox-Selbsttest ab, ist das gewollt (kein unsicherer Rückfall); Diagnose: `dist\PDF-Editor\PDF-Editor.exe --sandbox-diagnose`.
 
 ---

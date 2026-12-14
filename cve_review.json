@@ -8,9 +8,10 @@
   "«fixed_commits» = Korrektur-Commits; gelten als enthalten, wenn engine-build.lock.json sie als geprüfte Vorfahren führt.",
   "Ausnahme nur mit reason, owner, reviewed_by, date, expires (höchstens 365 Tage nach date, date nicht in der Zukunft),",
   "justification (CycloneDX: code_not_present, code_not_reachable, …) und evidence (technischer Nachweis).",
-  "Kennungen ohne CVE (z. B. WS-…, AIKIDO-…) werden wie CVE behandelt."
+  "Kennungen ohne CVE (z. B. WS-…, AIKIDO-…) werden wie CVE behandelt.",
+  "Ab 2.0.2: KI-gestützte Bewertungen (ai_assessed=true oder «KI» in exception.reviewed_by) blockieren --release, bis der Inhaber sie durchgesehen und mit «owner_confirmed»: \"JJJJ-MM-TT\" bestätigt hat."
  ],
- "reviewed": "2026-12-07",
+ "reviewed": "2026-12-08",
  "components": {
   "freetype": {
    "checked": "2026-12-01",
@@ -25,14 +26,14 @@
    "commit": "37515cf56ba3349656049edbed89ffc6f6466f2d"
   },
   "harfbuzz": {
-   "checked": "2026-12-07",
+   "checked": "2026-12-08",
    "sources": [
     "https://nvd.nist.gov",
     "https://osv.dev",
     "https://security-tracker.debian.org",
     "https://github.com/advisories"
    ],
-   "note": "Ab 2.0.1: HarfBuzz 13.1.1 (Tag-Commit 70b812d8) statt 13.0.1, mit Artifex-Symbolumbenennung als geprüftem Patch HB-ARTIFEX-001 (tools/build_pymupdf.py). Korrekturen 7b7d54e3, 708bf4a0, 2c99665d, 07a9ad2e, 91085cd9 beim Bau per git merge-base nachgewiesen. WASM-Shaper weiterhin nicht übersetzt. Erreichbarkeit gemessen (tests/harfbuzz_test.py, gdb): kein HarfBuzz bei eingebetteten, beschädigten, grossen oder Benutzerschriften.",
+   "note": "Ab 2.0.1: HarfBuzz 13.1.1 (Tag-Commit 70b812d8) statt 13.0.1, mit Artifex-Symbolumbenennung als geprüftem Patch HB-ARTIFEX-001 (tools/build_pymupdf.py). Korrekturen 7b7d54e3, 708bf4a0, 2c99665d, 07a9ad2e, 91085cd9 beim Bau per git merge-base nachgewiesen. WASM-Shaper weiterhin nicht übersetzt. Erreichbarkeit gemessen (tests/harfbuzz_test.py, gdb): kein HarfBuzz bei eingebetteten, beschädigten, grossen oder Benutzerschriften. 2026-12-08: OSV-2026-962 (Subsetter, iup_delta_optimize) bewertet – Code übersetzt, aber von MuPDF nicht aufgerufen (siehe Eintrag).",
    "version": "13.1.1",
    "commit": "70b812d8d2fb4a2b6386c04bfd8565a0fcc05f9b"
   },
@@ -1784,6 +1785,26 @@
    "reachability": "Qt5Compat ist nicht im Programm; verwendete Version 6.11.3 liegt ausserhalb der betroffenen Bereiche.",
    "sources": [
     "https://www.qt.io/blog/security-advisory-cve-2026-105925"
+   ]
+  },
+  {
+   "id": "OSV-2026-962",
+   "component": "harfbuzz",
+   "affected": [
+    {
+     "introduced": "11.5.0",
+     "last_affected": "14.3.1"
+    }
+   ],
+   "severity": "medium",
+   "summary": "Nicht initialisierter Wert in iup_delta_optimize (HarfBuzz-Subsetter: Instanziieren variabler Schriften, OT::tuple_delta_t::optimize / TupleVariationData)",
+   "reachable": false,
+   "reachability": "Code im Programm vorhanden, aber nicht erreichbar (statisch geprüft 2026-12-08): MuPDF 1.28.7 übersetzt hb-subset*.cc mit (Makelists HARFBUZZ_SRC, u. a. hb-subset-instancer-iup.cc), ruft aber in source/ und include/ ausschliesslich Shaping-Funktionen auf (hb_shape, hb_buffer_*, hb_ft_font_create, hb_font_destroy, hb_language_from_string) – keine hb_subset*-Funktion. Die betroffene Funktion wird nur beim Subsetting mit Instanziierung (hb_subset_plan/hb_subset_or_fail) erreicht. Die Python-Bindung (pymupdf/mupdf.py) stellt keine fzhb_*-Funktion bereit; der Dienst lädt keine Bibliothek per ctypes nach (ACG, Positivliste). Schriften-Subsetting der Engine (subset-ttf.c/subset-cff.c) ist eigener MuPDF-Code ohne HarfBuzz. Korrigiert ab HarfBuzz 14.4.0 (Fix-Commit 6c2107ac); ein Wechsel auf 14.x verlangt hb-ot-fetch.cc, das MuPDF 1.28.7 nicht übersetzt (tools/build_pymupdf.py).",
+   "ai_assessed": true,
+   "sources": [
+    "https://osv.dev/vulnerability/OSV-2026-962",
+    "https://github.com/harfbuzz/harfbuzz/commit/6c2107ace765f95c67d65a21f94b54a2f12d80dc",
+    "https://github.com/ArtifexSoftware/mupdf/blob/1.28.7/Makelists"
    ]
   }
  ],

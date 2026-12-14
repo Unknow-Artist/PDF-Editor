@@ -159,7 +159,11 @@ def cleanup_stale_temp(folder, max_age=STALE_TEMP_SECONDS):
         return 0
     now = time.time()
     pat = re.compile(r"^" + re.escape(TEMP_PREFIX) + r"[A-Za-z0-9_]{8}\.tmp$")
+    dpat = re.compile(r"^" + re.escape(TEMP_PREFIX) + r"[A-Za-z0-9_]{8}\.d$")      # ab 2.0.2 (POSIX)
     for fn in names:
+        if dpat.match(fn):
+            n += _cleanup_private_dir(os.path.join(folder, fn), now, max_age)
+            continue
         if not pat.match(fn):
             continue
         p = os.path.join(folder, fn)
@@ -180,58 +184,270 @@ def cleanup_stale_temp(folder, max_age=STALE_TEMP_SECONDS):
             pass
     return n
 
+def _cleanup_private_dir(d, now, max_age):
+    """Rest eines privaten Zwischenordners (POSIX, ab 2.0.2): nur eigener, echter Ordner (keine Verknüpfung),
+    älter als max_age, mit höchstens der Datei «daten.tmp» (leer oder mit PDF-Kennung). Sonst: nichts tun."""
+    import stat as _stat
+    try:
+        st = os.lstat(d)
+        if not _stat.S_ISDIR(st.st_mode) or now - st.st_mtime <= max_age:
+            return 0
+        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+            return 0
+        inner = os.listdir(d)
+        if any(x != "daten.tmp" for x in inner):
+            return 0
+        if inner:
+            p = os.path.join(d, "daten.tmp")
+            sf = os.lstat(p)
+            if not _stat.S_ISREG(sf.st_mode):
+                return 0
+            with open(p, "rb") as f:
+                head = f.read(8)
+            if head and not head.startswith(b"%PDF-"):
+                return 0
+            os.remove(p)
+        os.rmdir(d)
+        return 1
+    except OSError:
+        return 0
+
+
+def _write_all_fd(fd, data):
+    mv = memoryview(data)
+    while mv:
+        n = os.write(fd, mv[:_READ_CHUNK * 8])
+        if n <= 0:
+            raise OSError("Schreiben fehlgeschlagen")
+        mv = mv[n:]
+
+
+def _read_back_fd(fd, size):
+    """Liest die soeben geschriebene Datei über DENSELBEN Handle zurück (nicht über den Namen)."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    out = bytearray()
+    while len(out) <= size:
+        chunk = os.read(fd, min(_READ_CHUNK * 8, size + 1 - len(out)))
+        if not chunk:
+            break
+        out += chunk
+    if len(out) != size:
+        raise SecurityError("Die Zwischendatei hat eine unerwartete Grösse.")
+    return bytes(out)
+
+
+def _recheck_fd(fd, size, want):
+    """Vor dem Ersetzen: Inhalt über den Handle erneut mit dem geprüften SHA-256 vergleichen."""
+    if hashlib.sha256(_read_back_fd(fd, size)).hexdigest() != want:
+        raise SecurityError("Die Zwischendatei wurde während der Prüfung verändert – Speichern abgebrochen. Die "
+                            "vorhandene Datei wurde nicht verändert.")
+
+
+def _temp_name():
+    """Name wie tempfile.mkstemp (8 Zeichen [a-z0-9_]) – damit cleanup_stale_temp Reste wiedererkennt."""
+    import secrets
+    alphabet = "abcdefghijklmnopqrstuvwxyz0123456789_"
+    return TEMP_PREFIX + "".join(secrets.choice(alphabet) for _ in range(8)) + ".tmp"
+
+
 def atomic_write(path, data, verify=None):
     """
-    Schreibt sicher:
-    1. in eine neue temporäre Datei im Zielordner (exklusiv, zufälliger Name),
-    2. auf die Festplatte (fsync),
-    3. liest die Datei von der Festplatte zurück und vergleicht SHA-256 mit den geschriebenen Daten,
-    4. optional verify(zurückgelesene_bytes) – z. B. unabhängige Prüfung in einem frischen PDF-Dienst
+    Schreibt sicher (ab 2.0.2 gegen Austausch der Zwischendatei GESCHÜTZT, nicht nur erkannt – Befund F18/O12):
+    1. neue Zwischendatei im Zielordner, exklusiv angelegt, zufälliger Name;
+       Windows: geöffnet OHNE Schreib- und Löschfreigabe für andere Prozesse (niemand kann sie verändern,
+       umbenennen, löschen oder ersetzen, solange der Handle offen ist);
+       POSIX: in einem eigenen Unterordner mit Rechten 0700 (andere Benutzer können den Eintrag nicht tauschen),
+    2. Daten schreiben und auf die Festplatte bringen (fsync / FlushFileBuffers),
+    3. Rücklesen über DENSELBEN Handle, SHA-256-Vergleich mit den erzeugten Daten,
+    4. optional verify(zurückgelesene_bytes) – unabhängige Prüfung in einem frischen PDF-Dienst
        (wirft SecurityError/RedactionError -> Abbruch),
-    5. ersetzt erst dann atomar das Ziel und schreibt den Ordnereintrag (POSIX).
-    Bei jedem Fehler bleibt die Originaldatei unverändert und die temporäre Datei wird gelöscht.
+    5. erst dann atomar ersetzen – Windows: Umbenennen ÜBER DEN OFFENEN HANDLE (SetFileInformationByHandle,
+       FileRenameInfo), es wird also genau die geprüfte Datei zum Ziel; POSIX: rename, vorher Datei-ID geprüft,
+    6. Nachweis: Windows: Endpfad des Handles = Ziel; POSIX: Datei-ID des Ziels = geprüfte Datei; zusätzlich
+       SHA-256 des Inhalts über den Handle.
+    Bei jedem Fehler VOR Schritt 5 bleibt die Originaldatei unverändert und die Zwischendatei wird entfernt.
     """
     folder = os.path.dirname(os.path.abspath(path))
     want = hashlib.sha256(data).hexdigest()
-    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=".tmp", dir=folder)
+    if sys.platform == "win32":                                    # pragma: no cover - nur Windows
+        return _atomic_write_windows(os.path.abspath(path), folder, data, want, verify)
+    return _atomic_write_posix(os.path.abspath(path), folder, data, want, verify)
+
+
+def _posix_commit(tmp, path):
+    """Ersetzen (POSIX): atomares rename. Eigene Funktion, damit Tests eine Verweigerung nachbilden können."""
+    os.replace(tmp, path)
+
+
+def _atomic_write_posix(path, folder, data, want, verify):
+    import stat as _stat
+    priv = tempfile.mkdtemp(prefix=TEMP_PREFIX, suffix=".d", dir=folder)     # 0700
+    tmp = os.path.join(priv, "daten.tmp")
+    fd = -1
     try:
-        with os.fdopen(fd, "wb") as f:
-            mv = memoryview(data)
-            for i in range(0, len(mv), _READ_CHUNK * 8):
-                f.write(mv[i:i + _READ_CHUNK * 8])
-            f.flush()
-            os.fsync(f.fileno())
-        back = read_file_bounded(tmp, max(len(data), 1), "Die Zwischendatei")
+        fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_CLOEXEC", 0), 0o600)
+        _write_all_fd(fd, data)
+        os.fsync(fd)
+        back = _read_back_fd(fd, len(data))
         if hashlib.sha256(back).hexdigest() != want:
             raise SecurityError("Die geschriebene Datei weicht von den erzeugten Daten ab.")
         if verify is not None:
             verify(back)
         del back
-        os.replace(tmp, path)
-        # ab 2.0.1: Die ersetzte Zieldatei muss genau die geprüften Bytes enthalten (Zeitfenster zwischen
-        # Prüfung und Umbenennen – z. B. Austausch der Zwischendatei durch ein anderes Programm)
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(_READ_CHUNK), b""):
-                h.update(chunk)
-        if h.hexdigest() != want:
+        _recheck_fd(fd, len(data), want)              # während der Prüfung im Dienst unverändert geblieben?
+        st_fd = os.fstat(fd)
+        st_tmp = os.lstat(tmp)
+        if not _stat.S_ISREG(st_tmp.st_mode) or (st_tmp.st_dev, st_tmp.st_ino) != (st_fd.st_dev, st_fd.st_ino):
+            raise SecurityError("Die Zwischendatei wurde vor dem Ersetzen ausgetauscht – Speichern abgebrochen. "
+                                "Die vorhandene Datei wurde nicht verändert.")
+        _posix_commit(tmp, path)
+        st_dst = os.lstat(path)
+        if (st_dst.st_dev, st_dst.st_ino) != (st_fd.st_dev, st_fd.st_ino) \
+                or hashlib.sha256(_read_back_fd(fd, len(data))).hexdigest() != want:
             raise SecurityError("Die gespeicherte Datei wurde während des Speicherns von aussen verändert. Sie "
                                 "entspricht NICHT der geprüften Fassung – bitte erneut speichern.")
-        if hasattr(os, "O_DIRECTORY"):            # POSIX: auch den Ordnereintrag dauerhaft schreiben
+        try:                                                      # Ordnereintrag dauerhaft schreiben
+            dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(dfd)
-                finally:
-                    os.close(dfd)
-            except OSError:
-                pass
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except (OSError, AttributeError):
+            pass
     finally:
-        if os.path.exists(tmp):
-            try:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            if os.path.lexists(tmp):
                 os.remove(tmp)
-            except OSError:
-                pass
+        except OSError:
+            pass
+        try:
+            os.rmdir(priv)
+        except OSError:
+            pass
+
+
+# Windows-Konstanten für das Schreiben über einen exklusiven Handle (ab 2.0.2)
+_GENERIC_READ, _GENERIC_WRITE, _DELETE = 0x80000000, 0x40000000, 0x00010000
+_FILE_SHARE_READ, _CREATE_NEW = 0x1, 1
+_FILE_ATTRIBUTE_NORMAL, _FILE_FLAG_OPEN_REPARSE_POINT = 0x80, 0x00200000
+_FileRenameInfo, _FileDispositionInfo = 3, 4
+_ERROR_SHARING_VIOLATION, _ERROR_ACCESS_DENIED = 32, 5
+
+
+def rename_info_buffer(target):
+    """
+    FILE_RENAME_INFO für SetFileInformationByHandle (x64-Layout, auch unter Linux für den Test berechenbar):
+      BOOLEAN ReplaceIfExists (Offset 0, auf 8 ausgerichtet) · HANDLE RootDirectory (8) ·
+      DWORD FileNameLength in Bytes (16) · WCHAR FileName[] (20, mit abschliessender 0).
+    Rückgabe (bytes, grösse). target: absoluter Pfad (lange Pfade mit \\\\?\\-Präfix).
+    """
+    import struct
+    name = target.encode("utf-16-le")
+    head = struct.pack("<B7xQI", 1, 0, len(name))
+    buf = head + name + b"\x00\x00"
+    size = max(len(buf), 24)
+    return buf + b"\x00" * (size - len(buf)), size
+
+
+def verbatim_path(p):
+    """Absoluter Windows-Pfad in der wörtlichen Form «\\\\?\\C:\\…» bzw. «\\\\?\\UNC\\server\\…» (keine erneute
+    Auswertung, keine Längengrenze; so erwartet auch FILE_RENAME_INFO einen vollständigen Pfad)."""
+    if p.startswith("\\\\?\\"):
+        return p
+    if p.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + p[2:]
+    return "\\\\?\\" + p
+
+
+def _windows_commit(k32, h, path):                             # pragma: no cover - nur Windows
+    """Ersetzen (Windows): Umbenennen ÜBER DEN OFFENEN HANDLE der geprüften Zwischendatei (FileRenameInfo,
+    ReplaceIfExists). Kurze Wiederholung, falls z. B. ein Virenscanner das Ziel gerade liest. Verweigert ->
+    PermissionError (Original unverändert). Eigene Funktion, damit Tests eine Verweigerung nachbilden können."""
+    import ctypes
+    import time as _time
+    buf, size = rename_info_buffer(verbatim_path(path))
+    cbuf = ctypes.create_string_buffer(buf, size)
+    for attempt in range(5):
+        if k32.SetFileInformationByHandle(h, _FileRenameInfo, cbuf, size):
+            return
+        err = ctypes.get_last_error()
+        if err not in (_ERROR_SHARING_VIOLATION, _ERROR_ACCESS_DENIED) or attempt == 4:
+            if err in (_ERROR_SHARING_VIOLATION, _ERROR_ACCESS_DENIED):
+                raise PermissionError(13, "Zieldatei gesperrt oder schreibgeschützt (Windows-Fehler %d)" % err)
+            raise SecurityError("Die Zieldatei kann nicht ersetzt werden (Windows-Fehler %d). Die vorhandene Datei "
+                                "wurde nicht verändert." % err)
+        _time.sleep(0.2)
+
+
+def _atomic_write_windows(path, folder, data, want, verify):    # pragma: no cover - nur Windows
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k32.SetFileInformationByHandle.restype = wintypes.BOOL
+    k32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    invalid = ctypes.c_void_p(-1).value
+    # erwarteter Endpfad VOR dem Anlegen bestimmen (Ordner aufgelöst; das Ziel selbst wird nicht geöffnet)
+    expected = os.path.join(os.path.realpath(folder), os.path.basename(path))
+    h = None
+    tmp = None
+    for _ in range(20):                                         # zufälliger Name; CREATE_NEW = exklusiv
+        tmp = os.path.join(folder, _temp_name())
+        h = k32.CreateFileW(verbatim_path(tmp), _GENERIC_READ | _GENERIC_WRITE | _DELETE, _FILE_SHARE_READ, None,
+                            _CREATE_NEW, _FILE_ATTRIBUTE_NORMAL | _FILE_FLAG_OPEN_REPARSE_POINT, None)
+        if h not in (None, invalid):
+            break
+        err = ctypes.get_last_error()
+        if err == _ERROR_ACCESS_DENIED:                         # keine Schreibrechte im Zielordner
+            raise PermissionError(13, "Zugriff verweigert (Zielordner)")
+        if err != 80:                                           # ERROR_FILE_EXISTS -> neuer Name
+            raise SecurityError("Die Zwischendatei kann im Zielordner nicht angelegt werden (Windows-Fehler %d)."
+                                % err)
+    else:
+        raise SecurityError("Die Zwischendatei kann im Zielordner nicht angelegt werden.")
+    fd = msvcrt.open_osfhandle(h, os.O_RDWR | os.O_BINARY)     # fd besitzt ab hier den Handle
+    renamed = False
+    try:
+        _write_all_fd(fd, data)
+        os.fsync(fd)                                            # FlushFileBuffers
+        back = _read_back_fd(fd, len(data))
+        if hashlib.sha256(back).hexdigest() != want:
+            raise SecurityError("Die geschriebene Datei weicht von den erzeugten Daten ab.")
+        if verify is not None:
+            verify(back)
+        del back
+        _recheck_fd(fd, len(data), want)
+        _windows_commit(k32, h, path)
+        renamed = True
+        # Nachweis: Der (weiterhin exklusiv gehaltene) Handle zeigt jetzt auf das Ziel, Inhalt unverändert
+        out = ctypes.create_unicode_buffer(32768)
+        n = k32.GetFinalPathNameByHandleW(h, out, 32768, 0)
+        final = out.value[:n]
+        if final.startswith("\\\\?\\UNC\\"):
+            final = "\\\\" + final[8:]
+        elif final.startswith("\\\\?\\"):
+            final = final[4:]
+        same = bool(n) and os.path.normcase(os.path.normpath(final)) == os.path.normcase(
+            os.path.normpath(expected))
+        if not same or hashlib.sha256(_read_back_fd(fd, len(data))).hexdigest() != want:
+            raise SecurityError("Die gespeicherte Datei konnte nach dem Ersetzen nicht bestätigt werden. Bitte "
+                                "erneut speichern und die Datei prüfen.")
+    except BaseException:
+        if not renamed:                                         # nur die EIGENE Zwischendatei löschen (Handle)
+            one = ctypes.c_ubyte(1)
+            k32.SetFileInformationByHandle(h, _FileDispositionInfo, ctypes.byref(one), 1)
+        raise
+    finally:
+        os.close(fd)                                            # schliesst den Handle
 
 
 # --------------------------------------------------------------------------

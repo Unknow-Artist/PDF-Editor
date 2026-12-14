@@ -142,7 +142,7 @@ check("Lock: FreeType 2.15.0 (Override, Commit geprüft)", ft and ft[0]["version
 # =========================================================================
 print("\n== C: CVE-Prüfung (cve_check.py) ==")
 db = json.loads(read("cve_review.json"))
-T = datetime.date(2026, 12, 7)          # Prüfdatum 2.0.1
+T = datetime.date(2026, 12, 8)          # Prüfdatum 2.0.2 (cve_review.json «reviewed»)
 check("Versionsbereiche (einfach, mehrere Zweige, gfm-Suffix, libjpeg-Format)",
       cc.in_range("1.28.2", {"introduced": "1.28.0", "fixed": "1.28.7"})
       and not cc.in_range("1.28.7", {"introduced": "1.28.0", "fixed": "1.28.7"})
@@ -287,7 +287,10 @@ real_comps = cc.native_components(lock)
 real = cc.evaluate(db, real_comps, [], {}, today=T, release=True)
 rid = {(f["id"], f["component"]): f for f in real["findings"]}
 check("Echte Liste formal gültig, alle eingebauten Bestandteile geprüft (ausser Python-Zweig der Testumgebung)",
-      not [p for p in real["problems"] if not p.startswith("python")], real["problems"])
+      not [p for p in real["problems"] if not p.startswith(("python", "KI-gestützte"))], real["problems"])
+# ab 2.0.2 (O13): KI-gestützte Bewertungen blockieren den Release, bis der Inhaber sie bestätigt (owner_confirmed)
+check("Release-Sperre: KI-Bewertungen ohne Bestätigung des Inhabers werden gemeldet (O13 offen bis zur Durchsicht)",
+      any(p.startswith("KI-gestützte") for p in real["problems"]) and real["blocked"], real.get("owner_pending"))
 check("CVE-2026-112036 für MuPDF 1.28.7 behoben (kein Befund); für 1.28.6 erkannt",
       ("CVE-2026-112036", "mupdf") not in rid
       and any(f["id"] == "CVE-2026-112036" for f in cc.evaluate(db, dict(real_comps, mupdf={"version": "1.28.6"}),
