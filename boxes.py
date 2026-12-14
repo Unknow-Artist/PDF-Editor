@@ -11,6 +11,9 @@ Technik: Jedes Textfeld ist ein eigenes PDF-Formularobjekt (Form XObject) auf de
 - Schriften werden mit dem restlichen Dokument geteilt (kleine Dateien).
 
 Sicherheit: Daten aus fremden PDFs werden streng geprüft (Grösse, Typen, Wertebereiche).
+Ab 2.0.2 liest dieses Modul Inhaltsströme NUR noch begrenzt entpackt (pdfstreams, höchstens
+limits.MAX_STREAM_DECODE je Seite) – nie mehr über page.read_contents()/doc.xref_stream(), die ohne
+Obergrenze entpacken (Befund F05/O5: Dekompressionsbombe im Inhaltsstrom einer fremden Seite).
 """
 import json
 import math
@@ -20,7 +23,10 @@ import uuid
 import pymupdf as fz
 
 import formula as fm
+import limits
+import pdfstreams
 import textengine as te
+from security import SecurityError
 
 KEY = "PDFEditorBox"
 NAME_PREFIX = "PEBox"
@@ -187,6 +193,39 @@ def box_size(data):
 
 
 # --------------------------------------------------------------------------
+# Begrenztes Lesen von Inhaltsströmen (ab 2.0.2, Befund F05/O5)
+# --------------------------------------------------------------------------
+def stream(doc, xref, budget=None):
+    """
+    Datenstrom eines Objekts, begrenzt entpackt über die eigene Decoderkette (pdfstreams) – höchstens
+    limits.MAX_STREAM_DECODE bzw. das verbleibende Budget. Abgeschnittene Daten werden wie von der Engine
+    verwendet (sie stellt dieselben Bytes dar). Zu gross oder nicht sicher entpackbar -> SecurityError
+    (die ändernde Operation im Dienst wird dann vollständig zurückgenommen).
+    """
+    limit = limits.MAX_STREAM_DECODE if budget is None else max(0, min(limits.MAX_STREAM_DECODE, budget))
+    try:
+        data, _problems = pdfstreams.decode_xref(doc, xref, limit)
+    except pdfstreams.LimitExceeded:
+        raise SecurityError("Ein Inhaltsstrom der Seite ist entpackt zu gross (über %d MB)."
+                            % (limits.MAX_STREAM_DECODE // limits.MB))
+    except pdfstreams.StreamError as ex:
+        raise SecurityError("Ein Inhaltsstrom der Seite kann nicht sicher gelesen werden (%s)." % ex)
+    return data
+
+
+def page_content(doc, page):
+    """Alle Inhaltsströme einer Seite (Ersatz für page.read_contents()), zusammen höchstens
+    limits.MAX_STREAM_DECODE entpackt. Die Ströme werden mit Zeilenumbruch getrennt (kein Verschmelzen von
+    Operatoren über Stromgrenzen hinweg); Positionen dienen nur dem Vergleich innerhalb dieser Zeichenkette."""
+    parts, left = [], limits.MAX_STREAM_DECODE
+    for c in page.get_contents():
+        b = stream(doc, c, left)
+        left -= len(b)
+        parts.append(b)
+    return b"\n".join(parts)
+
+
+# --------------------------------------------------------------------------
 # Hilfsfunktionen für Seiten-Ressourcen
 # --------------------------------------------------------------------------
 def _resources_target(doc, page_xref):
@@ -213,7 +252,7 @@ def _drop_resource(doc, pno, name):
                 continue
             q = doc[i]
             t, v = doc.xref_get_key(q.xref, "Resources")
-            if t == "xref" and int(v.split()[0]) == tx and _invoked(q.read_contents(), name):
+            if t == "xref" and int(v.split()[0]) == tx and _invoked(page_content(doc, q), name):
                 return
     doc.xref_set_key(tx, prefix + "XObject/" + name, "null")
 
@@ -269,7 +308,7 @@ def create(doc, pno, top_left_view, data):
                           width=bw)
         off = PAD + bw
         te.render_items(tmp, vrect.tl + (off, off), items, data["font"], tuple(data["color"]))
-        content = tmp.read_contents()
+        content = page_content(doc, tmp)
         t, v = doc.xref_get_key(tmp.xref, "Resources")
         res = v if t in ("xref", "dict") else "<<>>"
     finally:
@@ -322,7 +361,7 @@ def create_image(doc, pno, vrect, png=None, img_xref=0, label="Bild", irot=None,
             tmp.insert_image(pr, xref=img_xref, keep_proportion=False, rotate=irot)
         else:
             tmp.insert_image(pr, stream=png, keep_proportion=False, rotate=irot)
-        content = tmp.read_contents()
+        content = page_content(doc, tmp)
         t, v = doc.xref_get_key(tmp.xref, "Resources")
         res = v if t in ("xref", "dict") else "<<>>"
     finally:
@@ -395,7 +434,7 @@ def list_boxes(doc, pno):
     """Alle Textfelder der Seite mit aktueller Lage (ungedrehte Seitenkoordinaten)."""
     page = doc[pno]
     try:
-        content = page.read_contents()
+        content = page_content(doc, page)
         xobjs = page.get_xobjects()
     except Exception:
         return []
@@ -430,7 +469,7 @@ def _cut(doc, page, name):
     """Aufruf des Objekts aus dem Seiteninhalt entfernen (Ressource bleibt)."""
     full, single = _patterns(name)
     for c in page.get_contents():
-        b = doc.xref_stream(c)
+        b = stream(doc, c)
         nb, n = full.subn(b" ", b, count=1)
         if not n:
             nb, n = single.subn(b" ", b, count=1)
@@ -444,7 +483,7 @@ def _insert_near(doc, page, ref_name, inv, after):
     """inv direkt vor/nach dem Aufruf von ref_name einfügen."""
     full, single = _patterns(ref_name)
     for c in page.get_contents():
-        b = doc.xref_stream(c)
+        b = stream(doc, c)
         m = full.search(b) or single.search(b)
         if m:
             i = m.end() if after else m.start()
@@ -456,7 +495,7 @@ def _insert_near(doc, page, ref_name, inv, after):
 def _replace_invocation(doc, page, old, inv):
     full, single = _patterns(old)
     for c in page.get_contents():
-        b = doc.xref_stream(c)
+        b = stream(doc, c)
         nb, n = full.subn(lambda _m: inv, b, count=1)
         if not n:
             nb, n = single.subn(lambda _m: inv, b, count=1)
@@ -521,7 +560,7 @@ def move(doc, pno, name, dx_view, dy_view):
     # eigene Kopie für diese Seite (falls das Objekt z. B. nach «Seite duplizieren» geteilt ist)
     newx = doc.get_new_xref()
     doc.update_object(newx, doc.xref_object(box.xref, compressed=False))
-    doc.update_stream(newx, doc.xref_stream(box.xref))
+    doc.update_stream(newx, stream(doc, box.xref))
     doc.xref_set_key(newx, "Matrix", "[%s]" % " ".join("%g" % v for v in cur))
     new_name = NAME_PREFIX + uuid.uuid4().hex[:12]
     page = doc[pno]
@@ -535,7 +574,7 @@ def move(doc, pno, name, dx_view, dy_view):
 def _rename_invocation(doc, page, old, new):
     pat = re.compile(rb"/" + re.escape(old.encode()) + rb"(\s+Do\b)")
     for c in page.get_contents():
-        b = doc.xref_stream(c)
+        b = stream(doc, c)
         nb, n = pat.subn(b"/" + new.encode() + rb"\1", b)
         if n:
             doc.update_stream(c, nb)
@@ -549,13 +588,13 @@ def remove(doc, pno, name):
     full = re.compile(rb"q\s*/" + re.escape(name.encode()) + rb"\s+Do\s*Q")
     single = re.compile(rb"/" + re.escape(name.encode()) + rb"\s+Do\b")
     for c in page.get_contents():
-        b = doc.xref_stream(c)
+        b = stream(doc, c)
         nb, n = full.subn(b" ", b)
         if not n:
             nb, n = single.subn(b" ", b)
         if n:
             doc.update_stream(c, nb)
-            if not _invoked(page.read_contents(), name):
+            if not _invoked(page_content(doc, page), name):
                 _drop_resource(doc, pno, name)
             return True
     return False

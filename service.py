@@ -278,6 +278,14 @@ class Service:
                               % (pno + 1))
         found, unchecked = self.full_check(chk, regions, a["full_terms"], a["hidden_terms"], raw=payload,
                                            digests=a["digests"])
+        # ab 2.0.2 (F09/O4): Wurden BEGRIFFE geschwärzt, kann ihr Vorkommen IN Bildern nicht per Text geprüft
+        # werden (keine OCR). Enthält die gespeicherte Datei Bilder, gilt die Schwärzung darum als «nicht
+        # verifizierbar» statt «verifiziert» – ehrlich statt grün. (Flächen-Schwärzung: Bildpunkte werden in der
+        # Fläche ersetzt und geprüft; davon unberührt.)
+        if a["full_terms"]:
+            n_img = engine.image_object_count(chk)
+            if n_img:
+                unchecked = sorted(set(unchecked) | {engine.IMAGES_NOT_SEARCHABLE % n_img})
         problems = []
         for pr in engine.file_structure_problems(payload, chk):
             problems.append("Dateistruktur: %s" % pr)

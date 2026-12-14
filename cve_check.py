@@ -185,6 +185,26 @@ def exception_status(exc, today):
     return True, "%s (%s, %s bis %s)" % (exc["reason"], exc["justification"], exc["owner"], exc["expires"])
 
 
+def needs_owner_confirmation(entry, today):
+    """
+    Ab 2.0.2 (Befund O13): Eine KI-gestützte Bewertung («nicht erreichbar» bzw. Ausnahme, erkennbar an
+    ai_assessed=true oder «KI» in exception.reviewed_by) ersetzt keine menschliche Entscheidung. Sie gilt für einen
+    Release erst, wenn der Inhaber sie durchgesehen und mit «owner_confirmed»: "JJJJ-MM-TT" (am Eintrag oder an
+    der Ausnahme; nicht in der Zukunft) bestätigt hat. Rückgabe True = Bestätigung fehlt.
+    """
+    exc = entry.get("exception") if isinstance(entry.get("exception"), dict) else {}
+    ai = bool(entry.get("ai_assessed")) or "KI" in str(exc.get("reviewed_by", ""))
+    if not ai:
+        return False
+    conf = entry.get("owner_confirmed") or exc.get("owner_confirmed")
+    if not conf:
+        return True
+    try:
+        return _date(conf) > today
+    except ValueError:
+        return True
+
+
 # --------------------------------------------------------------------------
 # Datenbank prüfen
 # --------------------------------------------------------------------------
@@ -417,6 +437,7 @@ def evaluate(db, comps, packages, pypi_results, today=None, release=False, onlin
                 problems.append(msg)
     # 2. Einträge der geprüften Liste
     known_ids = {}
+    owner_pending = []                                      # ab 2.0.2: KI-Bewertungen ohne Bestätigung
     for e in db.get("entries", []):
         comp_key = e.get("component")
         for i in [e.get("id")] + list(e.get("aliases") or []):
@@ -461,6 +482,8 @@ def evaluate(db, comps, packages, pypi_results, today=None, release=False, onlin
             continue
         blocking = sev in BLOCKING and not ok_exc              # hoch/kritisch/unbekannt braucht IMMER eine Ausnahme
         status = "Ausnahme" if ok_exc else "nicht erreichbar" if e.get("reachable") is False else "offen"
+        if status in ("Ausnahme", "nicht erreichbar") and needs_owner_confirmation(e, today):
+            owner_pending.append("%s (%s)" % (e["id"], comp_key))
         findings.append(dict(id=e["id"], component=comp_key, version=version, severity=sev,
                              status=status, blocking=blocking,
                              reachable=e.get("reachable"), source="cve_review.json",
@@ -518,12 +541,15 @@ def evaluate(db, comps, packages, pypi_results, today=None, release=False, onlin
                                  note=why if exc else "PyPI/OSV meldet eine Lücke (Schweregrad nicht angegeben)"))
     if release and not online_ok:
         problems.append("Release ohne vollständige Online-Prüfung – nicht erlaubt (fail-closed)")
+    if owner_pending and release:
+        problems.append("KI-gestützte Bewertungen ohne Bestätigung durch den Inhaber (owner_confirmed fehlt): %s"
+                        % ", ".join(owner_pending))
     blocking = [f for f in findings if f["blocking"]]
     report = {"date": today.isoformat(), "release": release, "online": online_ok,
               "components": flat_versions(comps),
               "component_details": comps,
               "packages": [{"name": n, "version": v} for n, v in packages], "findings": findings,
-              "problems": problems, "db_reviewed": db.get("reviewed")}
+              "problems": problems, "db_reviewed": db.get("reviewed"), "owner_pending": owner_pending}
     report["complete"] = bool(online_ok and not problems)
     report["blocked"] = bool(release and (blocking or problems or not online_ok))
     return report
@@ -588,6 +614,9 @@ def format_report(rep):
             " (behoben in %s)" % ", ".join(f["fixed_in"]) if f.get("fixed_in") else "", f.get("note", "")))
     for p in rep["problems"]:
         lines.append("  [PROBLEM] " + p)
+    if rep.get("owner_pending") and not rep.get("release"):
+        lines.append("  [HINWEIS] Vom Inhaber noch zu bestätigen (blockiert --release): "
+                     + ", ".join(rep["owner_pending"]))
     if not rep["findings"]:
         lines.append("  keine bekannten Lücken gefunden")
     lines.append("Ergebnis: %s" % ("RELEASE BLOCKIERT" if rep["blocked"] else

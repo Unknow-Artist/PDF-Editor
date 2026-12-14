@@ -18,15 +18,19 @@ REDACTION_OK = ("schwaerzung_ok", "Schwärzung verifiziert", "ok")
 REDACTION_UNVERIFIED = ("schwaerzung_offen", "Schwärzung nicht verifizierbar", "warn")
 REDACTION_RESIDUE = ("schwaerzung_reste", "Schwärzung mit bekannten Resten gespeichert", "bad")
 CLEAN_UNVERIFIED = ("bereinigung_offen", "Bereinigung nicht bestätigt", "warn")
+PROTECTED = ("geschuetzt", "Geschützte Ansicht (nur lesen)", "info")          # ab 2.0.2
 
 _RISKY_EXCLUDE = ("Webadresse (Link)",)
+# ab 2.0.2: Fundarten, die bedeuten, dass ein Teil des Dokuments nicht bewertet werden konnte
+_UNVERIFIABLE_ACTIVE = ("Unbekannte Aktion", "Unlesbares Objekt", "XFA")
 
 
 def document_states(info):
     """
     Zustände eines geöffneten Dokuments. info (dict):
       pages, pages_checked, active {art: anzahl}, embedded (anzahl), extended (bool), service_alive (bool),
-      open_unchecked [texte], redaction: None | "ok" | "unverified" | "residue", clean_unverified (bool)
+      open_unchecked [texte], redaction: None | "ok" | "unverified" | "residue", clean_unverified (bool),
+      protected (bool, ab 2.0.2: geschützte Ansicht aktiv)
     Rückgabe: Liste von Zuständen (Tupel wie oben). «Geprüft» nur, wenn nichts anderes zutrifft, das die
     Prüfung einschränkt.
     """
@@ -34,7 +38,8 @@ def document_states(info):
     if not info.get("service_alive", True):
         out.append(SERVICE_DOWN)
     pages, checked = int(info.get("pages") or 0), int(info.get("pages_checked") or 0)
-    incomplete = checked < pages or bool(info.get("open_unchecked"))
+    incomplete = checked < pages or bool(info.get("open_unchecked")) or any(
+        v and any(w in k for w in _UNVERIFIABLE_ACTIVE) for k, v in (info.get("active") or {}).items())
     if incomplete:
         out.append(INCOMPLETE)
     risky = {k: v for k, v in (info.get("active") or {}).items() if k not in _RISKY_EXCLUDE and v}
@@ -53,6 +58,8 @@ def document_states(info):
         out.append(REDACTION_RESIDUE)
     if info.get("clean_unverified"):
         out.append(CLEAN_UNVERIFIED)
+    if info.get("protected"):
+        out.append(PROTECTED)
     if not out or all(s[2] == "ok" for s in out):
         if not incomplete and info.get("service_alive", True):
             out.insert(0, CHECKED)
@@ -106,12 +113,12 @@ def redaction_report_lines(found, unchecked, n_regions, full_terms, n_image_dige
     if full_terms:
         hit = [t for t in full_terms if t in found]
         streams_open = "Datenströme" in unc_text or "Anhang" in unc_text or "Eingebettete" in unc_text \
-            or "Dateianhang" in unc_text
+            or "Dateianhang" in unc_text or "Bildinhalte" in unc_text            # 2.0.2: Bilder ohne OCR
         if hit:
             lines.append("⚠ Begriff(e) noch vorhanden: %s" % ", ".join("«%s»" % t for t in hit[:5]))
         elif streams_open:
             lines.append("⚠ Begriff(e) %s: in allen geprüften Bereichen nicht gefunden – einzelne Datenströme/"
-                         "Anhänge waren NICHT prüfbar" % ", ".join("«%s»" % t for t in sorted(full_terms)[:5]))
+                         "Anhänge/Bildinhalte waren NICHT prüfbar" % ", ".join("«%s»" % t for t in sorted(full_terms)[:5]))
         else:
             lines.append("✓ Begriff(e) %s: nicht mehr im Seitentext, in Metadaten, Lesezeichen, Kommentaren, Feldern, "
                          "Links, Textfeld-Daten, Anhängen, Datenströmen und Rohdaten"

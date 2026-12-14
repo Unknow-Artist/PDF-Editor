@@ -291,17 +291,18 @@ w.svc.call = _real_call
 check("Defekte Ausgabe wird vor dem Ersetzen erkannt (Prüfung im frischen Dienst)",
       res is False and sha(orig) == h0 and not temp_leftovers(WORK), MSG[-1:])
 
-real_replace = os.replace
+real_commit = (sec._posix_commit, sec._windows_commit)   # ab 2.0.2: Ersetzen über eigene Funktion (Windows:
+                                                        # über den Handle) – Verweigerung auf beiden Wegen nachbilden
 
 
-def deny_replace(a, b):
+def deny_replace(*_a):
     raise PermissionError(13, "Zugriff verweigert")
 
 
-os.replace = deny_replace
+sec._posix_commit = sec._windows_commit = deny_replace
 MSG.clear()
 res = w.save()
-os.replace = real_replace
+sec._posix_commit, sec._windows_commit = real_commit
 check("Schreibschutz/gesperrte Datei: Original bleibt", res is False and sha(orig) == h0
       and not temp_leftovers(WORK) and "Schreibrechte" in MSG[0])
 

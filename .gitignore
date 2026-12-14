@@ -39,13 +39,11 @@ desktop.ini
 # 2.0: Engine-Build (Arbeitsordner, Umgebung, Wheel)
 .venv-engine/
 build-engine/
-# Engine-Wheel: Windows-Wheel der gehärteten Engine wird mitgeliefert (kein Neubau mit Visual Studio nötig);
-# alles andere in engine-dist bleibt lokal
-engine-dist/*
-!engine-dist/*-win_amd64.whl
-!engine-dist/msvc-runtime/
+engine-dist/
 build-engine-alt-*/
 
+# Wird bei jedem Engine-Build erzeugt (Nachweise liegen unter docs/nachweise/)
+/engine-build.lock.json
 
 # Protokolle der Test-VM (tools/vm)
 logs/

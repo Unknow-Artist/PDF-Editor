@@ -28,6 +28,8 @@ import dllguard as _dg_guard                              # noqa: E402  (ohne Qt
 # ab 2.0.1: ERSTE Massnahme – sichere DLL-Suchreihenfolge (Programmordner, System32, ausdrücklich hinzugefügte
 # Ordner; NICHT PATH und nicht das aktuelle Verzeichnis, z. B. «Downloads» beim Doppelklick auf eine PDF)
 _DLL_SEARCH = _dg_guard.harden_dll_search()
+# ab 2.0.2: keine DLLs von Netzwerkpfaden / mit niedriger Integritätsstufe in der Oberfläche (Windows)
+_IMG_LOAD = _dg_guard.harden_image_loading()
 
 if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] == "--pdf-service":
     # Ab 2.0 ist der PDF-Dienst eine eigene Programmdatei (pdf_service.py / PDF-Editor-Dienst.exe). Die Oberfläche
@@ -80,6 +82,7 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--selftest
     # ab 2.0.1: Die Diagnose startet den Dienst NUR mit allen Schutzmassnahmen (keine abgeschwächten Varianten
     # mehr im Programm); sie zeigt die Einzelergebnisse der Prüfungen von aussen und innen.
     _out["dll_search"] = list(_DLL_SEARCH)
+    _out["image_load"] = list(_IMG_LOAD)
     _g_ok, _g_bad, _g_n = _dg_guard.default_guard().check()
     _out["dll_gui"] = {"ok": _g_ok, "violations": _g_bad[:50], "modules": _g_n,
                        "manifest": _dg_guard.load_manifest(_dg_guard.default_guard().app_root) is not None}
@@ -101,14 +104,14 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--selftest
     _out["engine_in_gui_after"] = sec.engine_loaded()
     os.write(1, (_json.dumps(_out, ensure_ascii=False) + "\n").encode("utf-8"))
     sys.exit(0 if (not _fail and not _bad_loaded and not _out["engine_in_gui"] and not _out["engine_in_gui_after"]
-                   and _ok and _DLL_SEARCH[0] and _g_ok and not _out["limits_problems"]) else 4)
+                   and _ok and _DLL_SEARCH[0] and _IMG_LOAD[0] and _g_ok and not _out["limits_problems"]) else 4)
 
 import html                                                # noqa: E402
 from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRectF,  # noqa: E402
-                            QSettings, QSize, QTimer, QTranslator, Signal)
+                            QEvent, QSettings, QSize, QTimer, QTranslator, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QIcon, QImage,  # noqa: E402
                            QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
-                           QTransform, QGuiApplication)
+                           QTextCharFormat, QTransform, QGuiApplication)
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,  # noqa: E402
                                QGraphicsView, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
@@ -118,6 +121,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
+import protectedview as pv                                 # noqa: E402  (ab 2.0.2: geschützte Ansicht)
+import protocol                                            # noqa: E402
 import geom                                                # noqa: E402
 import sandbox                                             # noqa: E402
 import secstate                                            # noqa: E402
@@ -125,11 +130,11 @@ import clipimg                                             # noqa: E402
 from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, SanitizeDialog, ShortcutsDialog,  # noqa: E402
                      PageNumberDialog,
                      PasswordDialog, PrivacyDialog, SignatureDialog, TextDialog, WatermarkDialog,
-                     make_stamp_png, png_bytes, swatch_icon)
+                     RichEdit, document_to_segs, make_stamp_png, png_bytes, swatch_icon)
 from theme import apply_theme                              # noqa: E402
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "2.0.1"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "2.0.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -228,6 +233,110 @@ class Obj:
     def editable(self):
         """Per Doppelklick bearbeitbar (Text oder Formel)."""
         return self.kind == "box" and self.box.data["kind"] in ("text", "formula")
+
+
+# Ab 2.0.2: kopierte Textfelder/Formeln (Strg+C / Strg+V), gemeinsam für alle Fenster. Gespeichert werden nur
+# die geprüften Felddaten (protocol.BOXDATA) – eingefügt wird über den PDF-Dienst wie beim Neuanlegen. In die
+# System-Zwischenablage kommt zusätzlich der reine Text (zum Einfügen in andere Programme); ändert sich die
+# Zwischenablage danach, fügt Strg+V wieder Bilder aus der Zwischenablage ein.
+BOX_CLIPBOARD = {"data": None, "text": None, "vrect": None, "pno": None, "win": None, "n": 0, "target": None}
+PASTE_OFFSET = 12.0          # Versatz (pt) je weiterem Einfügen auf derselben Seite
+
+STD_QT_FAMILIES = {"sans": "Arial", "serif": "Times New Roman", "mono": "Courier New"}
+
+
+class InlineTextEdit(RichEdit):
+    """
+    Ab 2.0.2: Direkteingabe für «T+ Text» – wie in Adobe Acrobat wird direkt auf der Seite geschrieben, ohne
+    Dialog. Liegt als Kind des Ansichtsfensters über der Seite (die Szene wird beim Zoomen neu aufgebaut) und
+    folgt Bildlauf und Zoom. Enter = neue Zeile; Klick daneben, Esc oder Strg+Enter = übernehmen; leer = nichts.
+    Strg+B / Strg+I = fett/kursiv, ^ und _ = hoch/tief (Schnelleingabe wie im Textdialog). Die Vorschau ist eine
+    Annäherung – das Feld selbst setzt danach der PDF-Dienst mit der gewählten Schrift.
+    """
+
+    def __init__(self, win, pno, pt, font_spec, size, color):
+        super().__init__(win.view.viewport())
+        self.win, self.pno, self.pt = win, pno, geom.Point(pt)
+        self.font_spec, self.size, self.color = dict(font_spec or {"family": "sans"}), float(size), tuple(color)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setLineWrapMode(RichEdit.LineWrapMode.NoWrap)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setAcceptRichText(False)
+        self.document().setDocumentMargin(0)
+        r, g, b = (int(round(c * 255)) for c in self.color[:3])
+        self.setStyleSheet("QTextEdit { background: rgba(255,255,255,140); color: rgb(%d,%d,%d); "
+                           "border: 1px dashed #1a73e8; }" % (r, g, b))
+        self.setToolTip("Direkt tippen · Enter = neue Zeile · Klick daneben oder Esc = fertig · "
+                        "Strg+B/I = fett/kursiv · x^2, a_n = hoch/tief · Doppelklick auf das Feld = Schrift, "
+                        "Grösse, Farbe")
+        self.document().contentsChanged.connect(self._fit)
+        self.reposition()
+
+    def qfont(self):
+        fam = STD_QT_FAMILIES.get(self.font_spec.get("family"), self.font_spec.get("name") or "Arial")
+        f = QFont(fam)
+        f.setPixelSize(max(1, int(round(self.size * self.win.view.zoom))))
+        return f
+
+    def _fit(self):
+        doc = self.document()
+        doc.adjustSize()
+        sz = doc.size()
+        fm_h = self.fontMetrics().height()
+        self.resize(int(max(sz.width(), fm_h * 0.6)) + 6, int(max(sz.height(), fm_h)) + 4)
+
+    def reposition(self):
+        """Lage/Schriftgrösse aus Seite, Punkt und aktuellem Zoom (nach Bildlauf/Zoom aufrufen)."""
+        v = self.win.view
+        if not v.doc or not (0 <= self.pno < len(v.rects)):
+            return
+        self.setFont(self.qfont())
+        self.document().setDefaultFont(self.qfont())
+        p = v.mapFromScene(v.pt_to_scene(self.pno, self.pt))
+        self.move(p.x() - 1, p.y() - 1)
+        self._fit()
+
+    def segs(self):
+        return document_to_segs(self.document())
+
+    # Tasten, die während der Direkteingabe dem Eingabefeld gehören und KEINE Programm-Kurzbefehle auslösen
+    # dürfen (z. B. Strg+B = sonst «Lesezeichen hinzufügen», Esc = sonst «Auswahl aufheben», Entf = «löschen»)
+    _OWN_KEYS = {Qt.Key_Escape, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Delete, Qt.Key_Backspace, Qt.Key_Home,
+                 Qt.Key_End, Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab}
+    _OWN_CTRL = {Qt.Key_B, Qt.Key_I, Qt.Key_A, Qt.Key_C, Qt.Key_V, Qt.Key_X, Qt.Key_Z, Qt.Key_Y,
+                 Qt.Key_Return, Qt.Key_Enter, Qt.Key_Home, Qt.Key_End, Qt.Key_Left, Qt.Key_Right}
+
+    def event(self, e):
+        if e.type() == QEvent.ShortcutOverride:
+            k, m = e.key(), e.modifiers()
+            if (m & Qt.ControlModifier and k in self._OWN_CTRL) or (not m & Qt.ControlModifier and (
+                    k in self._OWN_KEYS or e.text())):
+                e.accept()
+                return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):
+        k, m = e.key(), e.modifiers()
+        if k == Qt.Key_Escape or (k in (Qt.Key_Return, Qt.Key_Enter) and m & Qt.ControlModifier):
+            QTimer.singleShot(0, self.win.finish_inline_text)
+            return
+        if m & Qt.ControlModifier and k in (Qt.Key_B, Qt.Key_I):
+            f = QTextCharFormat()
+            cur = self.currentCharFormat()
+            if k == Qt.Key_B:
+                f.setFontWeight(QFont.Normal if cur.fontWeight() > QFont.Normal else QFont.Bold)
+            else:
+                f.setFontItalic(not cur.fontItalic())
+            self.mergeCurrentCharFormat(f)
+            return
+        super().keyPressEvent(e)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        # Klick daneben / Tab = übernehmen; Fensterwechsel, Menüs, Rückfragen = weiter bearbeiten
+        if e.reason() in (Qt.MouseFocusReason, Qt.TabFocusReason, Qt.BacktabFocusReason):
+            QTimer.singleShot(0, self.win.finish_inline_text)
 
 
 class DocModel:
@@ -366,8 +475,9 @@ TOOLS = [
      "Text bearbeiten: Auf einen Textblock klicken, um ihn zu ändern. Textfelder: Klick = auswählen, "
      "ziehen = verschieben, Rand/Ecke = Grösse, Doppelklick = bearbeiten."),
     (T_ADD, "Text hinzufügen", "T+ Text", "N",
-     "Text hinzufügen: An die gewünschte Stelle klicken – beliebige Zeichen, Hoch-/Tiefzahlen (x^y, a_n). "
-     "Vorhandene Felder: Klick = auswählen, ziehen = verschieben, Doppelklick = bearbeiten."),
+     "Text hinzufügen: An die gewünschte Stelle klicken und direkt tippen (Enter = neue Zeile, Klick daneben "
+     "oder Esc = fertig, Strg+B/I = fett/kursiv). Vorhandene Felder: Klick = auswählen, ziehen = verschieben, "
+     "Doppelklick = Schrift/Grösse/Farbe, Strg+C/Strg+V = kopieren/einfügen."),
     (T_TEXTBOX, "Textfeld (mit Umbruch, Rahmen)", "▭ Textfeld", "X",
      "Textfeld: Rechteck aufziehen (oder klicken) – Text wird umgebrochen. Vorhandene Felder: ziehen = "
      "verschieben, Rand/Ecke (ausgewählt) = Grösse, Doppelklick = bearbeiten."),
@@ -445,7 +555,7 @@ class PdfView(QGraphicsView):
         self._render_timer.setSingleShot(True)
         self._render_timer.timeout.connect(self.render_visible)
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
-        self.horizontalScrollBar().valueChanged.connect(lambda _: self.schedule_render())
+        self.horizontalScrollBar().valueChanged.connect(lambda _: (self.schedule_render(), self._follow_inline()))
 
     @property
     def doc(self):
@@ -485,6 +595,7 @@ class PdfView(QGraphicsView):
             self.centerOn(center)
         self.win.redraw_search_hits()
         self.draw_obj_selection()
+        self._follow_inline()
         self.schedule_render()
 
     def schedule_render(self):
@@ -492,7 +603,13 @@ class PdfView(QGraphicsView):
 
     def _scrolled(self, _):
         self.schedule_render()
+        self._follow_inline()
         self.win.on_view_scrolled(self.current_page())
+
+    def _follow_inline(self):
+        ed = getattr(self.win, "inline_edit", None)
+        if ed is not None:
+            ed.reposition()
 
     def render_visible(self):
         if not self.doc or not self.rects:
@@ -800,6 +917,9 @@ class PdfView(QGraphicsView):
     def mousePressEvent(self, e):
         if not self.doc:
             return super().mousePressEvent(e)
+        if getattr(self.win, "inline_edit", None) is not None:      # 2.0.2: Klick daneben = Text übernehmen
+            self.win.finish_inline_text()
+            return
         sp = self.mapToScene(e.position().toPoint())
         pno = self.page_at(sp)
         if e.button() == Qt.RightButton and pno is not None:
@@ -837,7 +957,7 @@ class PdfView(QGraphicsView):
             self.clear_overlay()
             self.win.edit_text_at(pno, pt)
         elif t == T_ADD:
-            self.win.add_text_at(pno, pt)
+            self.win.start_inline_text(pno, pt)        # 2.0.2: direkt auf der Seite schreiben (kein Dialog)
         elif t == T_NOTE:
             self.win.add_note_at(pno, pt)
         elif t == T_ERASE:
@@ -1132,6 +1252,9 @@ class MainWindow(QMainWindow):
         self.hl_width = _setting_float(self.settings, "hl_width", 14.0, 1, 40)      # Leuchtstift-Breite
         self.last_font = None
         self.last_box = {}
+        self.last_text_size = 12.0          # 2.0.2: für die Direkteingabe (zuletzt im Textdialog gewählt)
+        self.last_text_color = (0.0, 0.0, 0.0)
+        self.inline_edit = None
         self.last_formula, self.last_formula_size = "", 16.0
         self.search_hits, self.search_idx = [], -1
         self.selected_text = ""
@@ -1175,6 +1298,7 @@ class MainWindow(QMainWindow):
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(0)
+        rl.addWidget(self._build_protect_banner())
         rl.addWidget(self._build_mark_banner())
         rl.addWidget(self.view)
         split.addWidget(right)
@@ -1214,6 +1338,63 @@ class MainWindow(QMainWindow):
         if slot:
             a.triggered.connect(slot)
         return a
+
+    def _build_protect_banner(self):
+        """Ab 2.0.2: Hinweisleiste der geschützten Ansicht (PDF unbekannter Herkunft oder mit aktiven Inhalten).
+        Bearbeiten ist gesperrt, bis der Benutzer es ausdrücklich freigibt; die Sandbox bleibt immer aktiv."""
+        bar = QFrame()
+        bar.setObjectName("protectBanner")
+        bar.setStyleSheet("#protectBanner { background: #fff4ce; border-bottom: 2px solid #9a6700; }"
+                          "#protectBanner QLabel { color: #4d3800; }")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(10, 4, 10, 4)
+        self.protect_label = QLabel()
+        self.protect_label.setWordWrap(True)
+        self.protect_label.setTextFormat(Qt.PlainText)          # Gründe enthalten Bezeichnungen aus der PDF-Prüfung
+        lay.addWidget(self.protect_label, 1)
+        b = QPushButton("Bearbeitung aktivieren")
+        b.setToolTip("Bearbeiten erlauben. Aktive Inhalte werden trotzdem nie ausgeführt, die PDF bleibt im "
+                     "isolierten PDF-Dienst.")
+        b.clicked.connect(self.enable_editing)
+        lay.addWidget(b)
+        bar.setVisible(False)
+        self.protect_banner = bar
+        return bar
+
+    def _update_protect_banner(self):
+        reasons = getattr(self, "protected", None)
+        if not hasattr(self, "protect_banner"):
+            return
+        self.protect_banner.setVisible(bool(reasons) and self.doc is not None)
+        if reasons:
+            self.protect_label.setText(
+                "🛡 GESCHÜTZTE ANSICHT – nur lesen. Bearbeiten ist gesperrt, bis du es ausdrücklich aktivierst. "
+                "Aktive Inhalte, Links und Anhänge werden nie ausgeführt oder geöffnet.\nGrund: "
+                + "; ".join(reasons[:4]))
+
+    def protection_blocks(self, op=None):
+        """True (mit Hinweis), wenn die geschützte Ansicht diese Aktion sperrt (alle ändernden Dienst-Operationen)."""
+        if not getattr(self, "protected", None) or not self.doc:
+            return False
+        if op is not None and not pv.blocked(op, protocol.OPS):
+            return False
+        self.statusBar().showMessage("Geschützte Ansicht: Bearbeiten ist gesperrt. Zum Bearbeiten in der gelben "
+                                     "Leiste «Bearbeitung aktivieren» wählen.", 8000)
+        if hasattr(self, "protect_banner"):
+            self.protect_banner.setVisible(True)
+        return True
+
+    def enable_editing(self):
+        """Ausdrückliche Freigabe der Bearbeitung (gilt nur für dieses geöffnete Dokument)."""
+        self.protected = None
+        self._update_protect_banner()
+        self._update_enabled()
+        self._update_security_state()
+        self.statusBar().showMessage("Bearbeitung aktiviert. Die PDF wird weiterhin nur im isolierten PDF-Dienst "
+                                     "verarbeitet; aktive Inhalte werden nie ausgeführt.", 8000)
+
+    def toggle_protect_always(self, on):
+        self.settings.setValue("protected_always", "true" if on else "false")
 
     def _build_mark_banner(self):
         """Hinweisleiste über der Seitenansicht, solange Schwärzungs-Markierungen offen sind
@@ -1297,9 +1478,9 @@ class MainWindow(QMainWindow):
         self.a_print = A("Drucken…", self.print_dialog, "Ctrl+P", short="🖨 Drucken")
         self.a_undo = A("Rückgängig", self.undo, "Ctrl+Z", short="↶")
         self.a_redo = A("Wiederholen", self.redo, "Ctrl+Y", short="↷")
-        self.a_copy = A("Ausgewählten Text kopieren", self.copy_selection, "Ctrl+C")
-        self.a_paste = A("Einfügen aus Zwischenablage (Bild)", self.paste_clipboard, "Ctrl+V",
-                         "Bild aus der Zwischenablage einfügen")
+        self.a_copy = A("Kopieren (Text oder ausgewähltes Textfeld)", self.copy_selection, "Ctrl+C")
+        self.a_paste = A("Einfügen (Textfeld oder Bild)", self.paste_clipboard, "Ctrl+V",
+                         "Kopiertes Textfeld bzw. Bild aus der Zwischenablage einfügen")
         self.a_delete = A("Auswahl löschen", self.delete_pressed, "Del", "Ausgewähltes Textfeld/Bild löschen")
         self.a_front = A("Ganz nach vorne", lambda: self.restack_selected("front"), "Ctrl+Home",
                          "Ausgewähltes Objekt vor alles andere legen")
@@ -1602,6 +1783,10 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
         m.addAction(self.a_night)
         m.addSeparator()
+        pa = self._act("Alle PDFs in geschützter Ansicht öffnen", self.toggle_protect_always, checkable=True)
+        pa.setChecked(self.settings.value("protected_always", "false") == "true")
+        m.addAction(pa)
+        m.addSeparator()
         sa = self._act("Seitenleiste anzeigen", lambda v: self.sidebar.setVisible(v), "F4", checkable=True)
         sa.setChecked(True)
         m.addAction(sa)
@@ -1655,6 +1840,17 @@ class MainWindow(QMainWindow):
             w.setEnabled(has)
         self.a_undo.setEnabled(bool(self.undo_stack))
         self.a_redo.setEnabled(bool(self.redo_stack))
+        if has and getattr(self, "protected", None):                     # ab 2.0.2: geschützte Ansicht
+            edit = [a for t, a in self.tool_actions.items() if t not in (T_VIEW, T_SELECT)]
+            edit += [a for a in self.page_actions if a is not self.a_extract]
+            edit += [self.a_save, self.a_mark_hits, self.a_redact_hits, self.a_watermark, self.a_pagenums,
+                     self.a_bm_add, self.a_bm_ren, self.a_bm_del, self.a_undo, self.a_redo]
+            for a in edit:
+                a.setEnabled(False)
+            for w in (self.color_btn, self.width_spin, self.insert_btn, self.shape_btn, self.mark_btn,
+                      self.redact_btn):
+                w.setEnabled(False)
+        self._update_protect_banner()
         n = self.mark_count() if has else 0
         self.a_apply_marks.setEnabled(n > 0)
         self.a_clear_marks.setEnabled(n > 0)
@@ -1693,8 +1889,12 @@ class MainWindow(QMainWindow):
         self.set_tool(tool)
 
     def set_tool(self, tool):
+        if getattr(self, "inline_edit", None) is not None:
+            self.finish_inline_text()
         if not self.doc:
             return
+        if tool not in (T_VIEW, T_SELECT) and self.protection_blocks():   # ab 2.0.2: geschützte Ansicht
+            tool = T_VIEW
         self.tool_actions[tool].setChecked(True)
         if tool in SHAPE_TOOLS:
             self.shape_btn.setDefaultAction(self.tool_actions[tool])
@@ -1790,6 +1990,8 @@ class MainWindow(QMainWindow):
 
     def call(self, op, payload=b"", quiet=False, title=None, **args):
         """Operation im PDF-Dienst. Rückgabe (ergebnis, binärteil) oder None (Meldung wurde angezeigt)."""
+        if op != "new_document" and self.protection_blocks(op):      # ab 2.0.2: geschützte Ansicht
+            return None
         try:
             return self.svc.call(op, payload, **args)
         except svcmod.ServiceCrashed as ex:
@@ -1809,6 +2011,10 @@ class MainWindow(QMainWindow):
         """
         if not self.doc and op not in ("new_document",):
             return None
+        if op != "new_document" and self.protection_blocks(op):      # ab 2.0.2: geschützte Ansicht
+            return None
+        if getattr(self, "inline_edit", None) is not None:   # 2.0.2: offene Direkteingabe zuerst als eigenen Schritt anlegen
+            self.finish_inline_text()
         before = Snap(self.checkpoint or b"")
         before.meta = self._redaction_state()
         r = self.call(op, payload, quiet=quiet, title=title, **args)
@@ -1940,6 +2146,8 @@ class MainWindow(QMainWindow):
 
     def _open_bytes(self, op, data, label, **args):
         """open/insert_pdf mit Passwortabfrage. Rückgabe (ergebnis, binärteil, passwort) oder None."""
+        if op != "open" and self.protection_blocks(op):              # ab 2.0.2: geschützte Ansicht
+            return None
         password = None
         while True:
             try:
@@ -2012,6 +2220,13 @@ class MainWindow(QMainWindow):
                           "embedded": res.get("embedded", 0), "extended": getattr(self, "_last_open_extended", False)}
         self.redaction_state = None
         self.clean_unverified = False
+        # ab 2.0.2: geschützte Ansicht für Dateien unbekannter Herkunft bzw. mit aktiven Inhalten
+        self.protected = pv.reasons(path, self.active_info,
+                                    always=self.settings.value("protected_always", "false") == "true") or None
+        if self.protected:
+            self.set_tool(T_VIEW)
+        self._update_protect_banner()
+        self._update_enabled()
         self._update_security_state()
         self._show_active_info()
         if res.get("repaired"):
@@ -2020,6 +2235,9 @@ class MainWindow(QMainWindow):
         return True
 
     def _close_document(self):
+        if getattr(self, "inline_edit", None) is not None:
+            self.finish_inline_text(commit=False)
+        self.protected = None
         self.doc = None
         self.open_info, self.redaction_state, self._clean_left = {}, None, []
         self.checkpoint = b""
@@ -2036,6 +2254,7 @@ class MainWindow(QMainWindow):
         self._update_security_state()
 
     def _load_doc(self, doc, path, password=None, checkpoint=b""):
+        self.protected = None                  # neu bestimmt in open_file (eigene/neue Dokumente: nicht geschützt)
         self.doc = doc
         self.checkpoint = checkpoint
         self.path = path
@@ -2086,7 +2305,8 @@ class MainWindow(QMainWindow):
         info = dict(getattr(self, "open_info", {}) or {})
         info.update(active=self.active_info, service_alive=bool(self.svc and self.svc.running),
                     redaction=getattr(self, "redaction_state", None),
-                    clean_unverified=bool(getattr(self, "_clean_left", None)))
+                    clean_unverified=bool(getattr(self, "_clean_left", None)),
+                    protected=bool(getattr(self, "protected", None)))
         states = secstate.document_states(info)
         text, tone = secstate.summary(states)
         color = {"ok": "#1b7f3b", "info": "#555", "warn": "#9a6700", "bad": "#b42318"}[tone]
@@ -2350,6 +2570,7 @@ class MainWindow(QMainWindow):
                                 % (os.path.basename(path), "\n".join(lines))))
 
     def save(self):
+        self.finish_inline_text()
         if not self.doc:
             return False
         if not self.path:
@@ -2430,6 +2651,7 @@ class MainWindow(QMainWindow):
         return path
 
     def save_as(self, suffix=None):
+        self.finish_inline_text()
         if not self.doc:
             return False
         if suffix is None:
@@ -2626,6 +2848,7 @@ class MainWindow(QMainWindow):
 
     def maybe_save(self):
         """Vor dem Schliessen/Ersetzen: bei ungespeicherten Änderungen Speichern/Verwerfen/Abbrechen fragen."""
+        self.finish_inline_text()
         if not self.doc or not self.modified:
             return True
         self.raise_()
@@ -3392,6 +3615,22 @@ class MainWindow(QMainWindow):
                                      % len(self.selected_text), 6000)
 
     def copy_selection(self):
+        """Strg+C: ausgewähltes Textfeld/Formel (ab 2.0.2) – sonst ausgewählten Text kopieren."""
+        sel = self.view.selected_obj() if self.doc else None
+        if sel is not None:
+            pno, obj = sel
+            if obj.editable:
+                d = box_data_for_service(dict(obj.box.data))
+                text = fonts.segs_text(d.get("segs", [])) if d["kind"] == "text" else d.get("tex", "")
+                BOX_CLIPBOARD.update(data=d, text=text or obj.label, pno=pno, win=id(self), n=0, target=None,
+                                     vrect=list(self.doc[pno].page_rect_to_view(obj.rect)))
+                QGuiApplication.clipboard().setText(BOX_CLIPBOARD["text"])
+                self.statusBar().showMessage("%s kopiert – Strg+V fügt es ein." % obj.label, 4000)
+                return
+            if obj.is_image and not self.selected_text:
+                self.statusBar().showMessage("Bilder lassen sich noch nicht mit Strg+C kopieren – nur Textfelder "
+                                             "und Formeln.", 5000)
+                return
         if self.selected_text:
             QGuiApplication.clipboard().setText(self.selected_text)
             self.statusBar().showMessage("Text kopiert (%d Zeichen)." % len(self.selected_text), 3000)
@@ -3513,6 +3752,7 @@ class MainWindow(QMainWindow):
         v = dlg.values()
         if not dlg.deleted:
             self.last_font = v["font"]
+            self.last_text_size, self.last_text_color = float(v["size"]), tuple(v["color"])
         v["deleted"] = dlg.deleted
         return v
 
@@ -3562,6 +3802,43 @@ class MainWindow(QMainWindow):
         self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(v),
                          msg="Text hinzugefügt – zum Verschieben einfach ziehen.")
 
+    def start_inline_text(self, pno, pt):
+        """«T+ Text»: Eingabefeld direkt an der Klickstelle (ab 2.0.2, kein Dialog)."""
+        if not self.doc or self.protection_blocks("box_create"):
+            return
+        self.finish_inline_text()
+        self.view.select_obj(None)
+        ed = InlineTextEdit(self, pno, pt, self.last_font, self.last_text_size, self.last_text_color)
+        self.inline_edit = ed
+        ed.show()
+        ed.setFocus(Qt.OtherFocusReason)
+        self.statusBar().showMessage("Direkt tippen – Enter = neue Zeile, Klick daneben oder Esc = fertig. "
+                                     "Schrift/Grösse/Farbe: danach Doppelklick auf das Feld.", 8000)
+
+    def finish_inline_text(self, commit=True):
+        """Direkteingabe beenden: Text als Textfeld anlegen (leer = nichts). Rückgabe: Ergebnis oder None."""
+        ed, self.inline_edit = getattr(self, "inline_edit", None), None
+        if ed is None:
+            return None
+        segs, pno, pt = ed.segs(), ed.pno, ed.pt
+        data = {"segs": segs, "font": ed.font_spec, "size": ed.size, "color": ed.color, "align": 0}
+        ed.hide()
+        ed.deleteLater()
+        self.view.setFocus()
+        text = fonts.segs_text(segs)
+        if not commit or not text.strip() or not self.doc or pno >= self.doc.page_count:
+            return None
+        res = self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(data),
+                               msg="Text hinzugefügt – ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe.")
+        if res is not None:
+            self._select_after(pno, "box", res["name"])      # gleich ausgewählt: Strg+C kopiert es sofort
+            missing = self._missing_chars(data["font"], text)
+            if missing:
+                self.statusBar().showMessage("Hinweis: Die Schrift enthält nicht alle Zeichen (%s) – Doppelklick "
+                                             "auf das Feld, um eine andere Schrift zu wählen."
+                                             % "".join(missing[:10]), 8000)
+        return res
+
     def add_textbox(self, pno, rect, click_pt):
         page = self.doc[pno]
         if rect is None or rect.width < 10 or rect.height < 8:
@@ -3577,6 +3854,7 @@ class MainWindow(QMainWindow):
         data = self._box_data(v, wrap=True, w=vrect.width, h=vrect.height)
         res = self._create_box(pno, vrect.tl, data)
         if res is not None:
+            self._select_after(pno, "box", res["name"])      # 2.0.2: gleich ausgewählt (Strg+C / Strg+V)
             msg = "Textfeld eingefügt (Schriftgrösse %.1f pt)." % res["size"]
             if res["h"] > vrect.height + 0.5:
                 msg = "Hinweis: Der Text ist länger als das Feld – das Feld wurde nach unten vergrössert."
@@ -3774,6 +4052,8 @@ class MainWindow(QMainWindow):
         Grenzen prüft und dekodiert. Kopierte Bilddateien werden ebenso im Dienst geprüft."""
         if not self.doc:
             return
+        if self.paste_box():                 # 2.0.2: kopiertes Textfeld/Formel
+            return
         md = QGuiApplication.clipboard().mimeData()
         png = None
         w = h = 0
@@ -3811,6 +4091,33 @@ class MainWindow(QMainWindow):
         vr = vr + (max(0, -vr.x0), max(0, -vr.y0), max(0, -vr.x0), max(0, -vr.y0))
         rect = page.view_rect_to_page(vr) & page.unrotated_rect()
         self.place_image(pno, rect, png, T_IMAGE)
+
+    def paste_box(self):
+        """Kopiertes Textfeld/Formel einfügen – nur, solange die Zwischenablage noch den kopierten Text enthält
+        (sonst gilt der neuere Inhalt, z. B. ein Bild). Gleiche Seite: versetzt; andere Seite: gleiche Stelle."""
+        c = BOX_CLIPBOARD
+        if not c["data"]:
+            return False
+        cb = QGuiApplication.clipboard()
+        md = cb.mimeData()
+        if md is None or md.hasImage() or cb.text() != c["text"]:
+            return False
+        pno = self.view.current_page()
+        page = self.doc[pno]
+        vr = geom.Rect(c["vrect"])
+        same = c["win"] == id(self) and c["pno"] == pno
+        if c.get("target") != (id(self), pno):      # Versatz zählt je Zielseite neu
+            c["target"], c["n"] = (id(self), pno), 0
+        c["n"] += 1
+        off = PASTE_OFFSET * (c["n"] if same else c["n"] - 1)
+        pw, ph = page.rect.width, page.rect.height
+        x = min(max(0.0, vr.x0 + off), max(0.0, pw - min(vr.width, pw)))
+        y = min(max(0.0, vr.y0 + off), max(0.0, ph - min(vr.height, ph)))
+        res = self._create_box(pno, geom.Point(x, y), dict(c["data"]),
+                               msg="Eingefügt – ziehen = verschieben, Strg+V = noch einmal.")
+        if res is not None:
+            self._select_after(pno, "box", res["name"])
+        return True
 
     def prepare_image(self):
         if not self.doc:
@@ -4315,8 +4622,9 @@ class MainWindow(QMainWindow):
                  ("Datei", "Strg+S", "Speichern"), ("Datei", "Strg+Shift+S", "Speichern unter"),
                  ("Datei", "Strg+P", "Drucken"), ("Datei", "Strg+N", "Neues Dokument"),
                  ("Bearbeiten", "Strg+Z / Strg+Y", "Rückgängig / Wiederholen"),
-                 ("Bearbeiten", "Strg+C", "Ausgewählten Text kopieren"),
-                 ("Bearbeiten", "Strg+V", "Bild aus der Zwischenablage einfügen"),
+                 ("Bearbeiten", "Strg+C", "Ausgewähltes Textfeld/Formel bzw. ausgewählten Text kopieren"),
+                 ("Bearbeiten", "Strg+V", "Kopiertes Textfeld/Formel bzw. Bild aus der Zwischenablage einfügen"),
+                 ("T+ Text", "Klick, dann tippen", "Direkt auf der Seite schreiben (Esc/Klick daneben = fertig)"),
                  ("Bearbeiten", "Strg+F, F3, Shift+F3", "Suchen, nächster/vorheriger Treffer"),
                  ("Textfeld/Bild", "Klick", "Auswählen"),
                  ("Textfeld/Bild", "Doppelklick, Enter", "Bearbeiten (Textfeld/Formel)"),
@@ -4411,12 +4719,12 @@ def main():
     QImageReader.setAllocationLimit(256)    # MB
     # ab 2.0.1: DLL-Positivliste der Oberfläche (fertiges Programm: fail-closed; Entwicklung: nur Hinweis)
     g_ok, g_bad, _n = _dg_guard.default_guard().check()
-    if getattr(sys, "frozen", False) and (not g_ok or not _DLL_SEARCH[0]):
+    if getattr(sys, "frozen", False) and (not g_ok or not _DLL_SEARCH[0] or not _IMG_LOAD[0]):
         QMessageBox.critical(None, APP_NAME, "Der PDF Editor wurde nicht gestartet: Es ist eine nicht zugelassene "
                              "oder veränderte Programmbibliothek geladen.\n\n%s\n\nBitte das Setup erneut "
                              "ausführen. Ist die Datei Teil eines Sicherheitsprodukts, kann ein Administrator sie "
                              "ausdrücklich zulassen (Dokumentation: «DLL-Positivliste»)."
-                             % plain("\n".join((g_bad or [_DLL_SEARCH[1]])[:5])))
+                             % plain("\n".join((g_bad or [_DLL_SEARCH[1] if not _DLL_SEARCH[0] else _IMG_LOAD[1]])[:5])))
         sys.exit(6)
     if not g_ok:
         print("Hinweis (Entwicklung): DLL-Positivliste: %s" % "; ".join(g_bad[:5]), file=sys.stderr)

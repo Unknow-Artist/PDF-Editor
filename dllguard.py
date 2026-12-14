@@ -142,6 +142,41 @@ def harden_dll_search():
     return True, "LOAD_LIBRARY_SEARCH_DEFAULT_DIRS"
 
 
+ProcessImageLoadPolicy = 10
+IMAGE_LOAD_NO_REMOTE = 0x1              # keine DLLs von Netzlaufwerken/UNC-Pfaden
+IMAGE_LOAD_NO_LOW_LABEL = 0x2           # keine DLLs mit niedriger Integritätsstufe (z. B. aus «Downloads»-Sandboxen)
+
+
+def harden_image_loading():
+    """
+    Ab 2.0.2 für die OBERFLÄCHE (der Dienst erhält diese und weitere Mitigationen schon beim Start, sandbox.py):
+    Windows lädt ab hier keine DLLs mehr von Netzwerkpfaden und keine mit niedriger Integritätsstufe
+    (SetProcessMitigationPolicy, ProcessImageLoadPolicy; nicht wieder aufhebbar). Bewusst NICHT gesetzt:
+    «System32 bevorzugen» (ältere System-C++-Laufzeit statt der mitgelieferten würde Qt zum Absturz bringen) und
+    «Erweiterungspunkte sperren» (würde Bedienungshilfen/Eingabemethoden mit globalen Hooks ausschliessen).
+    Rückgabe (ok, detail). Unter Linux nichts zu tun.
+    """
+    if sys.platform != "win32":
+        return True, "nicht Windows"
+    import ctypes                                              # pragma: no cover - nur Windows
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.SetProcessMitigationPolicy.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t]
+    k32.SetProcessMitigationPolicy.restype = ctypes.c_int
+    k32.GetProcessMitigationPolicy.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t]
+    k32.GetProcessMitigationPolicy.restype = ctypes.c_int
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    want = IMAGE_LOAD_NO_REMOTE | IMAGE_LOAD_NO_LOW_LABEL
+    flags = ctypes.c_uint32(want)
+    if not k32.SetProcessMitigationPolicy(ProcessImageLoadPolicy, ctypes.byref(flags), 4):
+        return False, "SetProcessMitigationPolicy(ImageLoad): Fehler %d" % ctypes.get_last_error()
+    got = ctypes.c_uint32(0)
+    if not k32.GetProcessMitigationPolicy(k32.GetCurrentProcess(), ProcessImageLoadPolicy, ctypes.byref(got), 4):
+        return False, "GetProcessMitigationPolicy(ImageLoad): Fehler %d" % ctypes.get_last_error()
+    if got.value & want != want:
+        return False, "ImageLoad-Richtlinie nicht aktiv (0x%X)" % got.value
+    return True, "ImageLoad 0x%X (keine Netzwerk-DLLs, keine DLLs niedriger Integrität)" % got.value
+
+
 # --------------------------------------------------------------------------
 # Geladene Module ermitteln
 # --------------------------------------------------------------------------

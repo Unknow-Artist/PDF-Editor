@@ -172,7 +172,7 @@ try:
 except cc.CveCheckError:
     empty_ok = True
 check("Leere Bereichsliste: Fehler statt «nicht betroffen»", empty_ok)
-T = datetime.date(2026, 12, 7)          # Prüfdatum 2.0.1
+T = datetime.date(2026, 12, 8)          # Prüfdatum 2.0.2 (cve_review.json «reviewed»)
 qt_entries = [e for e in db["entries"] if e["component"] == "qt"]
 
 
@@ -185,7 +185,8 @@ f113, rep113 = qt_findings(QT_PIN)
 check("Qt %s: offen nur CVE-2026-15037 (Qt XML), -116337 (Qt Network), -118968 (Qt Multimedia), alle mit Ausnahme"
       % QT_PIN,
       set(f113) == {"CVE-2026-15037", "CVE-2026-116337", "CVE-2026-118968"} and all(f["status"] == "Ausnahme" for f in f113.values())
-      and not [f for f in f113.values() if f["blocking"]] and not rep113["problems"],
+      and not [f for f in f113.values() if f["blocking"]]
+      and not [p for p in rep113["problems"] if not p.startswith("KI-gestützte")],     # 2.0.2: O13-Sperre separat
       (sorted(f113), rep113["problems"]))
 f120, _ = qt_findings("6.12.0")
 check("Gegenprobe Qt 6.12.0: CVE-2026-105924 (Qt Core) aufgeführt, ohne Ausnahme",
@@ -243,6 +244,7 @@ ST_OK = {"network_failures": [], "forbidden_loaded": [], "engine_in_gui": [], "e
          "importable": [], "image_formats": ["bmp", "pbm", "pgm", "png", "ppm", "xbm", "xpm"],
          "qt_modules": ["PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets"],
          "dll_search": [True, "LOAD_LIBRARY_SEARCH_DEFAULT_DIRS"], "limits_problems": [],
+         "image_load": [True, "ImageLoad 0x3"],
          "dll_gui": {"ok": True, "violations": [], "modules": 40, "manifest": True},
          "service": [{"variant": "voll", "ok": True, "level": "windows-appcontainer" if sys.platform == "win32"
                       else "linux-dev", "inner": [["a", True, ""],
@@ -270,6 +272,9 @@ bad_cases = {
     "Positivliste der Oberfläche fehlt": dict(ST_OK, dll_gui={"ok": True, "violations": [], "manifest": False}),
     "Dienst ohne Positivlisten-Prüfung": dict(ST_OK, service=[dict(ST_OK["service"][0], inner=[["a", True, ""]])]),
     "widersprüchliche Grenzen": dict(ST_OK, limits_problems=["x"]),
+    # ab 2.0.2
+    "DLL-Laderichtlinie der Oberfläche fehlt": dict(ST_OK, image_load=[False, "Fehler 87"]),
+    "DLL-Laderichtlinie nicht gemeldet": {k: v for k, v in ST_OK.items() if k != "image_load"},
 }
 missed = [k for k, v in bad_cases.items() if not build.selftest_problems(v, ENG)]
 check("Selbsttest des fertigen Programms: gültiger Bericht ok, jede Abweichung bricht den Build ab",

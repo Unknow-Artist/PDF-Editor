@@ -86,6 +86,16 @@ def fake_text_exec(self):
     return QDialog.Accepted
 pe.TextDialog.exec = fake_text_exec
 
+
+def type_inline(txt):
+    """Ab 2.0.2: «T+ Text» schreibt direkt auf der Seite (kein Dialog) – Text eintippen und übernehmen."""
+    ed = w.inline_edit
+    if ed is None:
+        return False
+    ed.setPlainText(txt)
+    w.finish_inline_text()
+    return True
+
 # 1) Text bearbeiten
 show(0); w.set_tool(pe.T_EDIT)
 # v1.4.0: Der ganze Absatz (alle 25 Zeilen) wird als ein Block erkannt; geändert wird nur Zeile 05
@@ -103,8 +113,9 @@ check("Bearbeiteter Block ist verschiebbares Textfeld", len(w.boxes(0)) == 1)
 # 2) Text hinzufügen mit vielen Schriften
 w.set_tool(pe.T_ADD)
 uni = "Grüsse € ✓ → Привет Ελληνικά 中文 日本語 한국어"
-TEXT_ANSWERS.append(uni + "\nZweite Zeile")
 click(0, 330, 60)
+check("«T+ Text» öffnet die Direkteingabe statt eines Dialogs", type_inline(uni + "\nZweite Zeile")
+      and not TEXT_ANSWERS)
 t = text(0)
 check("Text hinzufügen (alle Zeichen)", all(s in t for s in ["Grüsse", "€", "Привет", "Ελληνικά", "中文", "日本語", "한국어", "Zweite Zeile"]))
 
@@ -163,8 +174,9 @@ check("Bild + Unterschrift + Stempel", annots(0).count("Stamp") == 1 and annots(
       and nimg == [2, 1], "%s %s" % (annots(0), nimg))
 
 # 8) Text in gedrehter Seite hinzufügen (muss aufrecht stehen)
-w.set_tool(pe.T_ADD); TEXT_ANSWERS.append("Aufrecht auf gedrehter Seite 中文")
+w.set_tool(pe.T_ADD)
 cp = fz.Point(60, 80) * D()[1].derotation_matrix; click(1, cp.x, cp.y)
+type_inline("Aufrecht auf gedrehter Seite 中文")
 pg = D()[1]
 dirs = [l["dir"] for b in pg.get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"] if "Aufrecht" in "".join(s["text"] for s in l["spans"])]
 check("Text auf gedrehter Seite aufrecht", bool(dirs) and dirs[0] == (0.0, -1.0) or (bool(dirs) and abs(dirs[0][1]) > 0.9), str(dirs))

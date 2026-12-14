@@ -73,6 +73,12 @@ SERVICE_MEMORY_MB = 4096                  # Windows: Job-Objekt (Prozess- und Jo
 LINUX_MEMORY_MB = 6144                    # Linux-Entwicklung: Adressraum (RLIMIT_AS)
 # Rechenzeit: jede Dienst-Anfrage hat eine eigene Zeitgrenze (protocol.py, Op.timeout). Wird sie überschritten,
 # beendet die Oberfläche den Dienst (Job-Objekt) und startet bei Bedarf einen neuen.
+# Ab 2.0.2 zusätzlich: harte CPU-Obergrenze des Dienst-Jobs (Windows, vom Betriebssystem durchgesetzt) in Prozent
+# der GESAMTEN Rechenleistung. 50 % = auf einem Rechner mit 2 Kernen ein voller Kern (die Engine rechnet
+# einfädig) – eine präparierte PDF kann den Rechner nicht auslasten, normale Dokumente werden nicht gebremst.
+# Bewusst KEINE Grenze der Gesamt-CPU-Zeit je Prozess: der Dienst lebt so lange wie das Fenster, eine solche
+# Grenze würde lange Sitzungen ohne Sicherheitsgewinn abbrechen (die Zeitgrenze je Anfrage deckt das ab).
+SERVICE_CPU_RATE_PERCENT = 50
 
 
 def consistency_problems():
@@ -100,4 +106,6 @@ def consistency_problems():
         p.append("MAX_EMBEDDED_FILES grösser als MAX_ATTACHMENT_COUNT")
     if MAX_STREAM_DECODE < MAX_SCAN_STREAM:
         p.append("MAX_STREAM_DECODE kleiner als MAX_SCAN_STREAM")
+    if not 10 <= SERVICE_CPU_RATE_PERCENT <= 100:
+        p.append("SERVICE_CPU_RATE_PERCENT (%d) muss zwischen 10 und 100 liegen" % SERVICE_CPU_RATE_PERCENT)
     return p

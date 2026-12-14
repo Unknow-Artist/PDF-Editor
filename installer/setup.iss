@@ -114,6 +114,11 @@ Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; V
 [Run]
 ; PDF-Dienst (AppContainer): Lese-/Ausführrecht für «ALLE ANWENDUNGSPAKETE» auf den Programmordner (vor dem ersten Start)
 Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-15-2-1:(OI)(CI)(RX) /T /Q"; Flags: runhidden waituntilterminated; StatusMsg: "Berechtigungen für den isolierten PDF-Dienst werden gesetzt..."
+#ifdef LPAC
+; ab 2.0.2, nur wenn der Dienst als LPAC läuft (sandbox.LPAC_ENABLED, von build.py mit /DLPAC übergeben):
+; «ALLE EINGESCHRÄNKTEN ANWENDUNGSPAKETE» (S-1-15-2-2) ebenfalls nur Lesen/Ausführen
+Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-15-2-2:(OI)(CI)(RX) /T /Q"; Flags: runhidden waituntilterminated; StatusMsg: "Berechtigungen für den isolierten PDF-Dienst werden gesetzt..."
+#endif
 ; runasoriginaluser: das Programm startet NICHT mit den Adminrechten des Setups
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
@@ -206,6 +211,10 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
   begin
+    { ab 2.0.2: Persönliche Daten NUR nach ausdrücklicher Zustimmung löschen. Bis 2.0.1 war «Ja» die Vorgabe –
+      bei einer stillen Deinstallation (/SILENT, /VERYSILENT, Softwareverteilung) wurden Einstellungen und die
+      gespeicherte Unterschrift dadurch OHNE Rückfrage gelöscht. Jetzt: Vorgabe «Nein» (auch als
+      voreingestellte Schaltfläche), still = nichts löschen. }
     if SuppressibleMsgBox(
          'Sollen auch deine persönlichen Daten des {#MyAppName} gelöscht werden?' + #13#10#13#10 +
          '  • Einstellungen (Design, Farben, zuletzt geöffnete Dateien)' + #13#10 +
@@ -214,7 +223,7 @@ begin
          'Wähle «Nein», wenn du den {#MyAppName} später wieder installieren und ' +
          'deine Einstellungen behalten möchtest.' + #13#10#13#10 +
          'Deine PDF-Dateien werden in keinem Fall gelöscht.',
-         mbConfirmation, MB_YESNO, IDYES) = IDYES then
+         mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       RemoveUserData();
   end;
 end;
