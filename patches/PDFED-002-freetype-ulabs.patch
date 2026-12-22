@@ -1,0 +1,47 @@
+PDFED-002: Gedrehter Text wird falsch gerastert (FreeType 2.15.0, include/freetype/internal/ftcalc.h)
+
+Problem: FreeType 2.15.0 (vom PDF Editor statt 2.14.3 verwendet, wegen CVE-2026-95512, siehe
+SUBMODULE_OVERRIDES in tools/build_pymupdf.py) definiert
+
+    #define ULABS( a )  ( a >= 0 ? (FT_ULong)a : 0UL - (FT_ULong)a )
+
+ohne Klammern um das Argument. FT_Matrix_Check ruft ULABS( xx * yy - xy * yx ) auf; für eine negative
+Determinante wird daraus 0UL - (FT_ULong)xx * yy - xy * yx, also |xx*yy| - xy*yx statt |xx*yy - xy*yx|.
+Für gedrehte Matrizen mit negativer Determinante ergibt das 0 oder einen zu kleinen Wert, und die Matrix gilt
+als «singulär». FT_Set_Transform (in 2.15.0 neu mit FT_Matrix_Check) ersetzt sie dann still durch die
+Einheitsmatrix.
+
+MuPDF übergibt beim Rastern von Glyphen wegen der gespiegelten y-Achse des Geräts immer eine Matrix mit
+negativer Determinante und setzt die Schriftgrösse auf 1024 pt (FT_Set_Char_Size 65536), die Verkleinerung
+steckt in der Matrix. Folge: Jeder nicht achsenparallele Text (gedrehtes Wasserzeichen, gedrehte Stempel,
+schräger Text in fremden PDFs) wurde als riesige, ungedrehte Glyphen gezeichnet. Achsenparalleler Text
+(xy = yx = 0) war nicht betroffen, ebenso nicht die gespeicherte PDF-Datei (andere Programme zeigen sie
+richtig) und nicht die Konturausgabe (SVG).
+
+Nachweis (vor der Korrektur): «VERTRAULICH», 40 pt, 45°, 40 dpi: geschwärzte Fläche 20,4 % der Seite statt
+0,50 % (wie bei 0°). FreeType 2.14.3 mit sonst gleichem Bau: korrekt. Nur ftcalc.c ODER ftobjs.c auf 2.14.3
+zurückgesetzt: korrekt. In FT_Set_Transform gemessen: xx=1005 xy=-1005 yx=-1005 yy=-1005 -> FT_Matrix_Check 0.
+
+Behebung: Argumente von ULABS (und des ungenutzten UABS) klammern – identisch mit FreeType-Master (Commit 3e8df65, 2026-10-26, «FT_Vector_NormLen:
+Fix issues»); noch in keinem FreeType-Release, MuPDF verwendet weiterhin 2.14.3. Wirkt auf alle zehn
+ULABS-Aufrufe in FreeType (u. a. FT_Matrix_Check für Schriftmatrizen in type1/cff/cid).
+
+Angewendet von tools/build_pymupdf.py (HARDEN-Liste, genau eine Ersetzung, SHA-256 der Datei im Lock),
+geprüft beim Bau (check_wheel: rotated_text_ok), bei jedem Programmbau (build.py verify_engine) und in
+tests/deps_test.py / tests/function_test.py. build.py --engine-status verlangt einen Engine-Stand mit
+PDFED-002 im Lock, sonst wird die Engine neu gebaut.
+
+--- a/include/freetype/internal/ftcalc.h
++++ b/include/freetype/internal/ftcalc.h
+@@ -77,8 +77,9 @@ FT_BEGIN_HEADER
+ #endif /* FT_INT64 */
+ 
+ 
+-#define ULABS( a )  ( a >= 0 ? (FT_ULong)a : 0UL - (FT_ULong)a )
+-#define  UABS( a )  ( a >= 0 ?  (FT_UInt)a : 0U  -  (FT_UInt)a )
++/* PDF Editor PDFED-002: Argumente geklammert (wie FreeType-Master 3e8df65) */
++#define ULABS( a )  ( (a) >= 0 ? (FT_ULong)(a) : 0UL - (FT_ULong)(a) )
++#define  UABS( a )  ( (a) >= 0 ?  (FT_UInt)(a) : 0U  -  (FT_UInt)(a) )
+ 
+ 
+   /**************************************************************************

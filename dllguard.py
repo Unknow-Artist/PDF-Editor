@@ -9,8 +9,10 @@ den Inhalt nicht geprüft. Ab 2.0.1 gilt eine Positivliste:
    SHA-256 müssen in der beim Bauen erzeugten Liste «dll-positivliste.json» stehen. Unbekannte oder veränderte
    Dateien -> Verstoss.
 2. Betriebssystem-Bibliotheken: nur aus den Systemordnern (Windows: System32 und WinSxS, über die Windows-API
-   ermittelt; Linux: /usr/lib*, /lib*), und nur wenn die Datei einem vertrauenswürdigen Besitzer gehört (Windows:
-   TrustedInstaller, SYSTEM, Administratoren; Linux: root, nicht für Gruppe/alle beschreibbar).
+   ermittelt; Linux ab 2.1.0: aus der tatsächlichen Umgebung ermittelt – linuxpaths.trusted_system_dirs(): FHS-Ordner
+   wie /usr/lib*, /lib* bzw. unter NixOS die Nix-Store-Pfade der Laufzeit-Closure, konfigurierbar über
+   «linux-pfade.json» oder PDFEDITOR_SYSTEM_LIB_DIRS), und nur wenn die Datei einem vertrauenswürdigen Besitzer
+   gehört (Windows: TrustedInstaller, SYSTEM, Administratoren; Linux: root, nicht für Gruppe/alle beschreibbar).
 3. Alles andere (Benutzerordner, Downloads, Temp, Netzlaufwerke, unbekannte Ordner) -> Verstoss. Es gibt keine
    Pauschalausnahmen.
 
@@ -38,6 +40,8 @@ TRUSTED_OWNER_SIDS = {
     "S-1-5-18",                                                          # SYSTEM
     "S-1-5-32-544",                                                      # Administratoren
 }
+# Bis 2.0.2 fest verdrahtet; ab 2.1.0 nur noch die FHS-Kandidaten – massgeblich ist linux_system_dirs()
+# (linuxpaths.trusted_system_dirs: Konfiguration -> Umgebung -> Ableitung, jeweils mit Vertrauensprüfung).
 LINUX_SYSTEM_DIRS = ("/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/local/lib")
 EXTENSIONS_WIN = (".dll", ".pyd")
 EXTENSIONS_POSIX = (".so",)
@@ -209,7 +213,12 @@ def loaded_modules():
                 if len(parts) == 6 and parts[5].startswith("/"):
                     p = parts[5].rstrip("\n")
                     if p.endswith(" (deleted)"):
-                        out.append(p)              # gelöschte, aber geladene Datei -> Verstoss
+                        # Gelöschte Datei bzw. memfd («/memfd:NAME (deleted)»): AUSFÜHRBAR eingeblendet ist das
+                        # nachgeladener Code -> Verstoss. Ab 2.1.0 (VM-Test NixOS/Wayland): nur lesbar/schreibbar
+                        # eingeblendet sind es Daten (z. B. «/memfd:wayland-cursor», gemeinsamer Speicher mit dem
+                        # Compositor) – kein Programmcode, keine Bibliothek.
+                        if "x" in parts[1]:
+                            out.append(p)
                     elif _is_lib(os.path.basename(p)):
                         out.append(p)
         return sorted(set(out))
@@ -273,6 +282,16 @@ def _win_system_dirs():                                       # pragma: no cover
     return [sysdir, os.path.join(windir, "WinSxS")]
 
 
+def linux_system_dirs(app_root=None):
+    """(Ordner, Problem) – vertrauenswürdige Linux-Systemordner (ab 2.1.0, NixOS-fähig). Problem ist None oder der
+    Grund, warum eine ausdrückliche Angabe abgelehnt wurde; dann gilt KEIN Systemordner (fail-closed)."""
+    import linuxpaths
+    try:
+        return linuxpaths.trusted_system_dirs(app_root), None
+    except linuxpaths.LinuxPathError as ex:
+        return [], "Systemordner-Konfiguration ungültig: %s" % ex
+
+
 def _linux_root_uids():
     """root und – NUR in einem eigenen User-Namensraum, in dem root von aussen nicht abgebildet ist – die
     «overflow»-Kennung, als die Dateien von root dort erscheinen (Linux-Entwicklungs-Sandbox des Dienstes).
@@ -316,13 +335,21 @@ class ModuleGuard:
                Liste zugelassen sind. Im fertigen Programm ist dev_roots leer – dort gilt nur die Positivliste.
     """
 
-    def __init__(self, app_root, manifest=None, dev_roots=(), system_dirs=None):
+    def __init__(self, app_root, manifest=None, dev_roots=(), system_dirs=None, pinned=None):
         self.app_root = os.path.realpath(app_root)
+        # ab 2.1.0 (Linux, Entwicklung): einzelne Dateien mit fester Prüfsumme (Engine-.so laut Lock), die VOR den
+        # Entwicklungsordnern geprüft werden – auch im Quellmodus lädt der Dienst nur das geprüfte Engine-Wheel.
+        self.pinned = {os.path.realpath(k): v for k, v in (pinned or {}).items()}
         self.manifest = manifest if manifest is not None else load_manifest(self.app_root)
         self.exceptions = load_exceptions(self.app_root)
         self.dev_roots = [os.path.realpath(d) for d in dev_roots if d]
+        self.config_problem = None
         if system_dirs is None:
-            system_dirs = _win_system_dirs() if sys.platform == "win32" else LINUX_SYSTEM_DIRS
+            if sys.platform == "win32":
+                system_dirs = _win_system_dirs()
+            else:                                              # ab 2.1.0: aus der Umgebung (NixOS-fähig)
+                system_dirs, self.config_problem = linux_system_dirs(self.app_root if getattr(sys, "frozen", False)
+                                                                     else None)
         self.system_dirs = [os.path.realpath(d) if sys.platform != "win32" else d for d in system_dirs]
         self.ok_cache = {}
 
@@ -365,6 +392,9 @@ class ModuleGuard:
             os.close(fd)
 
     def _classify(self, path, final, owner, digest):
+        want_pin = self.pinned.get(final)
+        if want_pin is not None:
+            return None if digest() == want_pin else "%s: Inhalt verändert (SHA-256 laut Engine-Lock)" % final
         if _under(final, self.app_root):
             if self.manifest is None:
                 if any(_under(final, d) for d in self.dev_roots):
@@ -395,7 +425,7 @@ class ModuleGuard:
         mods = loaded_modules() if modules is None else modules
         if mods is None:
             return False, ["Liste der geladenen Bibliotheken nicht ermittelbar"], 0
-        bad = []
+        bad = [self.config_problem] if self.config_problem else []
         for m in mods:
             try:
                 st = os.stat(m.replace(" (deleted)", ""))
@@ -422,4 +452,67 @@ def default_guard():
         return ModuleGuard(root)
     here = os.path.dirname(os.path.abspath(__file__))
     return ModuleGuard(here, manifest=load_manifest(here),
-                       dev_roots=[sys.prefix, sys.base_prefix, sys.exec_prefix, here])
+                       dev_roots=[sys.prefix, sys.base_prefix, sys.exec_prefix, here],
+                       pinned=engine_pins_from_lock(here) if sys.platform.startswith("linux") else None)
+
+
+ENGINE_PINS_ENV = "PDFEDITOR_ENGINE_PINS"
+
+
+def _dev_engine_pins(cfg):
+    """
+    ab 2.1.0, nur Quellmodus unter Nix (devShell im flake.nix): Die Engine stammt aus dem gegen engine-build.lock.json
+    geprüften Wheel, autoPatchelf hat die .so aber angepasst – deren Prüfsummen erzeugt der Nix-Bau in eine eigene,
+    root-eigene Datei im Store; PDFEDITOR_ENGINE_PINS zeigt darauf. Im Paket («paket» in linux-pfade.json) ignoriert.
+    Ungültig oder nicht vertrauenswürdig -> {} (dann gelten die strengeren Werte aus dem Lock: fail-closed).
+    """
+    path = os.environ.get(ENGINE_PINS_ENV)
+    if not path or cfg.get("paket"):
+        return {}
+    try:
+        import linuxpaths
+        if not os.path.realpath(path).startswith(linuxpaths.NIX_STORE + "/") \
+                or linuxpaths.trust_problem(path) is not None:
+            return {}
+        with open(path, encoding="utf-8") as f:
+            files = json.load(f).get("engine_native_files", {})
+    except (OSError, ValueError, AttributeError, ImportError):
+        return {}
+    if not isinstance(files, dict):
+        return {}
+    out = {p: d for p, d in files.items() if isinstance(p, str) and os.path.isabs(p) and isinstance(d, str)
+           and len(d) == 64 and os.path.exists(p)}
+    return out if len(out) == len(files) else {}
+
+
+def engine_pins_from_lock(root):
+    """
+    ab 2.1.0 (Linux, Quellmodus): {Pfad der installierten Engine-.so: SHA-256 laut engine-build.lock.json
+    (platforms[...]["native_files"])}. Ohne Lock oder ohne installierte Engine: leer (Entwicklungsnachweis wie bisher).
+    Die Engine wird dabei NICHT importiert (Ordner über importlib.util.find_spec).
+    """
+    try:
+        import linuxpaths
+        cfg = linuxpaths.load_config(root) or {}
+    except Exception:
+        cfg = {}
+    if cfg.get("engine_native_files"):
+        # Paket (Nix): Prüfsummen NACH autoPatchelf, im Paketbau aus dem geprüften Wheel (SHA-256 laut Lock) erzeugt
+        return {p: d for p, d in cfg["engine_native_files"].items() if os.path.exists(p)}
+    pins = _dev_engine_pins(cfg)
+    if pins:
+        return pins
+    try:
+        import enginelock
+        with open(os.path.join(root, "engine-build.lock.json"), encoding="utf-8") as f:
+            lock = enginelock.select(json.load(f))
+    except (OSError, ValueError, ImportError):
+        return {}
+    files = (lock or {}).get("native_files") or {}
+    out = {}
+    for d in linuxpaths.engine_dirs():
+        for rel, digest in files.items():
+            p = os.path.join(d, rel.split("/", 1)[1] if rel.startswith("pymupdf/") else rel)
+            if os.path.exists(p) and isinstance(digest, str) and len(digest) == 64:
+                out[p] = digest
+    return out

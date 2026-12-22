@@ -1,0 +1,15 @@
+# PDF Editor – Laufzeit-Abhängigkeiten (Linux x86_64, Python 3.13/3.14) – ab 2.1.0
+# Gleiche Versionen wie requirements.txt (Windows), aber die Linux-Wheels (manylinux) mit deren SHA-256.
+# Quelle: https://pypi.org/pypi/<paket>/<version>/json («digests.sha256»), abgeglichen am 14.12.2026.
+# Installation (macht build_linux.py automatisch):
+#   python -m pip install --require-hashes --only-binary=:all: --no-deps -r requirements-linux.txt
+# Die PDF-Engine ist NICHT hier aufgeführt: sie wird ausschliesslich als gehärtetes Wheel aus engine-dist/ installiert
+# (SHA-256 aus engine-build.lock.json, Eintrag platforms["linux-x86_64"]; build_linux.py --install-engine).
+# NixOS: nicht verwendet – dort liefert das Flake (flake.nix) PySide6 aus nixpkgs und die Engine aus engine-dist/.
+PySide6-Essentials==6.11.3 \
+    --hash=sha256:c6a5c3b58bf55aef6e09a7de690ff6133335014ab81a7f22f56363ea08e8f6a3
+shiboken6==6.11.3 \
+    --hash=sha256:e601c957011345c741b88f661a12486f478db881d6777bdf37e3dc7a8d3387c6
+fonttools==4.68.0 \
+    --hash=sha256:08851f7d2b983412f490b73a7c56f17cbda1d4d85d2ad3f857564bf15b5d9475 \
+    --hash=sha256:cbb63b26d33acc3eb61f544c22a0cadbe01682fc064b266bb0e33fa66cea853f

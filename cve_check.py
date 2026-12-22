@@ -274,11 +274,16 @@ def installed_packages():
 
 def load_engine_lock(path=LOCK_FILE):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as ex:
         raise CveCheckError("engine-build.lock.json nicht lesbar: %s" % ex)
+    # build.bat ruft build.py mit -I auf (isoliert): dann liegt der Projektordner NICHT im Importpfad
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import enginelock                       # ab 2.1.0: Windows unverändert (oberste Ebene), Linux: platforms[...]
+    return enginelock.select(data)
 
 
 def native_components(lock=None, qt=None, python=None):
@@ -531,6 +536,10 @@ def evaluate(db, comps, packages, pypi_results, today=None, release=False, onlin
             ok_exc, why = exception_status(exc, today)
             if exc and not ok_exc:
                 problems.append("Ungültige Ausnahme für %s (%s): %s" % (vul.get("id"), name, why))
+            # ab 2.1.1: auch Ausnahmen für Python-Pakete brauchen bei KI-Bewertung die Bestätigung des Inhabers
+            if exc and ok_exc and needs_owner_confirmation({"exception": exc, "ai_assessed": exc.get("ai_assessed"),
+                                                            "owner_confirmed": exc.get("owner_confirmed")}, today):
+                owner_pending.append("%s (%s)" % (vul.get("id"), name))
             cve = next((i for i in ids if i and i.startswith("CVE-")), vul.get("id"))
             if (name, cve) in seen:                   # gleiche Lücke unter GHSA- und PYSEC-Kennung
                 continue

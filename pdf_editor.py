@@ -13,6 +13,7 @@ Abhängigkeiten:  pip install -r requirements.txt  (PDF-Engine: tools/build_pymu
 Start:           python pdf_editor.py [datei.pdf]
 """
 import datetime
+import math
 import os
 import re
 import sys
@@ -134,7 +135,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import apply_theme                              # noqa: E402
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "2.0.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "2.1.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -263,10 +264,13 @@ class InlineTextEdit(RichEdit):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setAcceptRichText(False)
-        self.document().setDocumentMargin(0)
+        self.document().setDocumentMargin(self.MARGIN)
+        self._own_tabs = True                  # Tabstopps folgen Schriftgrösse und Zoom (reposition)
         r, g, b = (int(round(c * 255)) for c in self.color[:3])
+        # ab 2.1.0: Rahmen selbst gezeichnet (paintEvent) – gleichmässige Punkte, eckig, pixelgenau; der
+        # Stylesheet-Rahmen «dashed» wurde unter Windows unsauber und mit runden Ecken gezeichnet
         self.setStyleSheet("QTextEdit { background: rgba(255,255,255,140); color: rgb(%d,%d,%d); "
-                           "border: 1px dashed #1a73e8; }" % (r, g, b))
+                           "border: none; padding: 0px; margin: 0px; }" % (r, g, b))
         self.setToolTip("Direkt tippen · Enter = neue Zeile · Klick daneben oder Esc = fertig · "
                         "Strg+B/I = fett/kursiv · x^2, a_n = hoch/tief · Doppelklick auf das Feld = Schrift, "
                         "Grösse, Farbe")
@@ -279,12 +283,62 @@ class InlineTextEdit(RichEdit):
         f.setPixelSize(max(1, int(round(self.size * self.win.view.zoom))))
         return f
 
+    MARGIN = 3              # Abstand Text–Rahmen (Pixel); der Text beginnt trotzdem genau an der Klickstelle
+    FRAME = QColor("#1a73e8")
+
     def _fit(self):
+        """
+        Ab 2.1.0: Feld immer so breit wie der ganze Text (+ Platz für die Schreibmarke und das nächste Zeichen) –
+        vorher war es knapp zu schmal; Qt verschob den Inhalt dann nach links und die erste Ziffer verschwand
+        («1000» erschien als «000»).
+        """
         doc = self.document()
         doc.adjustSize()
-        sz = doc.size()
-        fm_h = self.fontMetrics().height()
-        self.resize(int(max(sz.width(), fm_h * 0.6)) + 6, int(max(sz.height(), fm_h)) + 4)
+        fm = self.fontMetrics()
+        fm_h = fm.height()
+        # Rahmen/Abstände des Stils (je nach Windows-/Linux-Stil verschieden) zusätzlich einrechnen
+        fx = max(0, self.width() - self.viewport().width())
+        fy = max(0, self.height() - self.viewport().height())
+        w = math.ceil(max(doc.idealWidth(), doc.size().width(), fm_h * 0.6)) + fm.horizontalAdvance("M") + 2
+        h = math.ceil(max(doc.size().height(), fm_h + 2 * self.MARGIN)) + 2
+        w, h = int(w), int(h)
+        w += (1 - w) % self.DOT_STEP              # Länge so, dass die Punkte genau in den Ecken enden
+        h += (1 - h) % self.DOT_STEP
+        self.resize(w + fx, h + fy)
+        self.horizontalScrollBar().setValue(0)
+        self.verticalScrollBar().setValue(0)
+
+    DOT_STEP = 3            # gepunkteter Rahmen: 1 Bildpunkt Punkt, 2 Bildpunkte Lücke
+
+    @classmethod
+    def frame_points(cls, w, h):
+        """Punkte des Rahmens: gleichmässig, an allen vier Ecken ein Punkt (Ränder symmetrisch verteilt)."""
+        def along(n):
+            if n <= 1:
+                return [0]
+            k = max(1, round((n - 1) / cls.DOT_STEP))
+            return sorted({round(i * (n - 1) / k) for i in range(k + 1)})
+        pts = set()
+        for x in along(w):
+            pts.add((x, 0))
+            pts.add((x, h - 1))
+        for y in along(h):
+            pts.add((0, y))
+            pts.add((w - 1, y))
+        return sorted(pts)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        vp = self.viewport()
+        p = QPainter(vp)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        p.setPen(QPen(self.FRAME, 0))           # 0 = immer genau 1 Bildpunkt
+        # in echten Bildschirmpunkten zeichnen: bei Windows-Skalierung (125 %, 150 %) sonst ungleiche Abstände
+        dpr = max(vp.devicePixelRatioF(), 1.0)
+        p.scale(1 / dpr, 1 / dpr)
+        pts = self.frame_points(int(round(vp.width() * dpr)), int(round(vp.height() * dpr)))
+        p.drawPoints([QPoint(x, y) for x, y in pts])
+        p.end()
 
     def reposition(self):
         """Lage/Schriftgrösse aus Seite, Punkt und aktuellem Zoom (nach Bildlauf/Zoom aufrufen)."""
@@ -293,8 +347,9 @@ class InlineTextEdit(RichEdit):
             return
         self.setFont(self.qfont())
         self.document().setDefaultFont(self.qfont())
+        self.sync_tab_stops(self.size * v.zoom)          # gleiche Tabstopps wie im PDF (fonts.TAB_EM)
         p = v.mapFromScene(v.pt_to_scene(self.pno, self.pt))
-        self.move(p.x() - 1, p.y() - 1)
+        self.move(p.x() - self.MARGIN, p.y() - self.MARGIN)
         self._fit()
 
     def segs(self):
@@ -364,10 +419,11 @@ class DocModel:
 
 class PageInfo:
     """Gelesene Inhalte einer Seite (Wörter, Textblöcke, Objekte, Anmerkungen, Felder, Markierungen)."""
-    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head")
+    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head", "text_status")
 
     def __init__(self, r):
         self.words = r["words"]
+        self.text_status = r.get("text_status", "ok")
         self.blocks = [{"rect": geom.Rect(b["rect"]), "span_rects": [geom.Rect(x) for x in b["span_rects"]],
                         "n_lines": b["n_lines"], "info": b["info"]} for b in r["blocks"]]
         self.objects = []
@@ -407,6 +463,8 @@ def scaled_box_data(d, new_size):
     old = float(d.get("size") or 12)
     f = new_size / max(old, 0.1)
     d["size"] = new_size
+    if d.get("tabs"):
+        d["tabs"] = [t * f for t in d["tabs"]]          # ab 2.1.0: Tabstopps wachsen/schrumpfen mit
     if d.get("kind") == "text" and d.get("wrap"):
         pad = BOX_PAD + (d.get("border_width", 1) if d.get("border") else 0)
         d["w"] = max(12.0, (float(d.get("w", 100)) - 2 * pad) * f + 2 * pad)
@@ -418,7 +476,7 @@ def scaled_box_data(d, new_size):
 def box_data_for_service(d):
     """Textfeld-Daten ohne Lage (die setzt der Dienst) – nur Schlüssel des Protokolls."""
     keep = ("v", "kind", "segs", "tex", "font", "size", "color", "align", "wrap", "autofit", "border",
-            "border_width", "fill", "w", "h", "line_gap", "label", "irot")
+            "border_width", "fill", "w", "h", "line_gap", "tabs", "label", "irot")
     return {k: d[k] for k in keep if k in d}
 
 
@@ -837,7 +895,11 @@ class PdfView(QGraphicsView):
 
     # ---------- Auswahl (Textfeld / Formel / Bild) ----------
     def select_obj(self, pno, obj=None):
+        prev = self.obj_sel
         self.obj_sel = None if pno is None or obj is None else (pno, obj.kind, obj.key)
+        if prev is not None and prev != self.obj_sel and prev[1] == "box":
+            # ab 2.1.0: leeres Textfeld (nur Leerraum) verschwindet, sobald daneben geklickt wird
+            QTimer.singleShot(0, lambda p=prev: self.win.drop_empty_box(p[0], p[2]))
         self.draw_obj_selection()
         self.win.on_obj_selection()
 
@@ -1336,7 +1398,13 @@ class MainWindow(QMainWindow):
         if short:
             a.setIconText(short)
         if slot:
-            a.triggered.connect(slot)
+            if checkable:
+                a.triggered.connect(slot)
+            else:
+                # ab 2.1.0: triggered(bool) NICHT an die Methode weiterreichen. PySide6 übergibt sonst «checked»
+                # (False) als ersten Parameter: save_as(suffix=False) brach mit TypeError ab,
+                # apply_redaction_marks(confirm=False) übersprang die Sicherheitsabfrage vor dem Schwärzen.
+                a.triggered.connect(lambda _checked=False, _slot=slot: _slot())
         return a
 
     def _build_protect_banner(self):
@@ -2291,6 +2359,20 @@ class MainWindow(QMainWindow):
         if self.search_edit.text():
             self.run_search()
 
+    def show_display_warning(self, text, short="⚠ X11: Eingaben/Bildschirm nicht geschützt"):
+        """ab 2.1.0 (Linux): ständige, rot hervorgehobene Warnung in der Statusleiste + Hinweis beim Start
+        (X11-Sitzung; beschreibbarer Programmordner)."""
+        labels = self.__dict__.setdefault("display_warning_labels", {})
+        lab = labels.get(short)
+        if lab is None:
+            lab = labels[short] = QLabel(short)
+            lab.setObjectName("DisplayWarning")
+            lab.setStyleSheet("QLabel#DisplayWarning { color: white; background: #b00020; padding: 1px 6px; "
+                              "font-weight: bold; }")
+            self.statusBar().addPermanentWidget(lab)
+            QMessageBox.warning(self, APP_NAME, text)
+        lab.setToolTip(text)
+
     def _update_security_state(self):
         """Ständige Anzeige des Sicherheitszustands (Statusleiste). Nie grün, wenn Prüfungen übersprungen wurden."""
         lab = getattr(self, "sec_label", None)
@@ -3231,7 +3313,7 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         m.addAction(self.a_blank_before)
         m.addAction(self.a_blank_after)
-        m.addAction("PDF hier einfügen…").triggered.connect(self.insert_pdf_dialog)
+        m.addAction("PDF hier einfügen…").triggered.connect(lambda: self.insert_pdf_dialog())
         m.addAction(self.a_images_pages)
         m.addSeparator()
         for a in (self.a_page_up, self.a_page_down, self.a_rot_left, self.a_rot_right, self.a_dup):
@@ -3461,9 +3543,24 @@ class MainWindow(QMainWindow):
         self.view.select_obj(pno, obj) if obj is not None else self.view.select_obj(None)
 
     def delete_pressed(self):
-        """Entf: löscht nur das ausgewählte Textfeld/Bild. Seiten werden nur per Rechtsklick gelöscht."""
+        """Entf: löscht das ausgewählte Textfeld/Bild – aber nur, wenn es gerade sichtbar ist.
+        Ab 2.1.0: In der Seitenübersicht löscht Entf die gewählten Seiten (mit Rückfrage), nie ein Objekt. Vorher
+        löschte Entf dort ein noch ausgewähltes, aber nicht sichtbares Textfeld einer anderen Seite ohne Hinweis."""
+        fw = QApplication.focusWidget()
+        if self.doc and fw is not None and (fw is self.thumbs or self.thumbs.isAncestorOf(fw)):
+            self.delete_pages()
+            return
         sel = self.view.selected_obj()
         if sel is not None:
+            vis = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
+            try:
+                shown = self.view.to_scene(sel[0], sel[1].rect).intersects(vis)
+            except Exception:
+                shown = False
+            if not shown:
+                self.statusBar().showMessage("Das ausgewählte %s ist nicht sichtbar (Seite %d) – nichts gelöscht."
+                                             % (sel[1].label, sel[0] + 1), 6000)
+                return
             self.delete_object(*sel)
         elif self.doc:
             self.statusBar().showMessage("Nichts ausgewählt. Seiten löschen: Rechtsklick auf die Seite im "
@@ -3488,6 +3585,32 @@ class MainWindow(QMainWindow):
         if res is not None:
             self._select_after(pno, "box", res["name"])
             self.statusBar().showMessage("%s %s." % (obj.label, texts[where]), 4000)
+
+    @staticmethod
+    def box_is_empty(data):
+        """Textfeld/Formel ohne sichtbaren Inhalt (nur Leerzeichen, Tabulatoren, Zeilenumbrüche)."""
+        if not data:
+            return False
+        if data.get("kind") == "text":
+            return not fonts.segs_text(data.get("segs") or []).strip()
+        if data.get("kind") == "formula":
+            return not (data.get("tex") or "").strip()
+        return False
+
+    def drop_empty_box(self, pno, key):
+        """Ab 2.1.0: ein leeres Textfeld löschen, wenn es nicht mehr ausgewählt ist (Klick daneben)."""
+        if not self.doc or pno >= self.doc.page_count or getattr(self, "protected", None):
+            return False                      # geschützte Ansicht: nichts still ändern
+        sel = self.view.obj_sel
+        if sel is not None and sel[0] == pno and sel[2] == key:
+            return False
+        obj = next((o for o in self.objects(pno) if o.kind == "box" and o.key == key), None)
+        if obj is None or not self.box_is_empty(obj.box.data):
+            return False
+        if self.mutate("erase", pno=pno, kind="box", key=key) is None:
+            return False
+        self.statusBar().showMessage("Leeres Textfeld entfernt (Strg+Z = rückgängig).", 4000)
+        return True
 
     def delete_object(self, pno, obj):
         self.view.select_obj(None)
@@ -3757,7 +3880,8 @@ class MainWindow(QMainWindow):
         return v
 
     def _box_data(self, v, wrap=False, w=0, h=0):
-        return {"v": 1, "kind": "text", "segs": v["segs"], "font": v["font"], "size": v["size"],
+        return {"v": 1, "kind": "text", "segs": v["segs"], "font": fonts.with_style_files(v["font"]),
+                "size": v["size"],
                 "color": list(v["color"]), "align": v["align"], "wrap": wrap,
                 "autofit": bool(v.get("autofit")) if wrap else False,
                 "border": list(v["border"]) if v.get("border") else None,
@@ -3772,12 +3896,23 @@ class MainWindow(QMainWindow):
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
         if not blk:
-            self.statusBar().showMessage("An dieser Stelle wurde kein bearbeitbarer Text gefunden. "
-                                         "(Gescannte PDFs enthalten Bilder statt Text.)", 5000)
+            pi = self.page_info(pno)
+            status = pi.text_status if pi else "ok"
+            if status == "limit":                  # ab 2.1.2: Grund nennen statt «kein Text»
+                self.statusBar().showMessage("Der Text dieser Seite überschreitet die Schutzgrenzen (extrem "
+                                             "zerstückelt oder manipuliert) – Textblöcke sind hier nicht "
+                                             "bearbeitbar. Textfelder können weiterhin hinzugefügt werden.", 8000)
+            elif status == "error":
+                self.statusBar().showMessage("Der Text dieser Seite konnte nicht ausgewertet werden – Textblöcke "
+                                             "sind hier nicht bearbeitbar.", 8000)
+            else:
+                self.statusBar().showMessage("An dieser Stelle wurde kein bearbeitbarer Text gefunden. "
+                                             "(Gescannte PDFs enthalten Bilder statt Text.)", 5000)
             return
         info = blk["info"]
+        # ab 2.1.0: Schrift des Originals übernehmen (gleichnamige installierte Schrift inkl. Fett/Kursiv)
         v = self._text_dialog("Textblock bearbeiten", "edit", segs=info["segs"], size=info["size"],
-                              font_spec={"family": guess_family(info["font"])},
+                              font_spec=fonts.match_pdf_font(info["font"], guess_family(info["font"])),
                               color=pdf_to_hex(info["color"]), allow_delete=True)
         if v is None:
             return
@@ -3785,6 +3920,8 @@ class MainWindow(QMainWindow):
         if v["text"].strip():
             data = self._box_data(v, wrap=True)
             data["line_gap"] = info["line_gap"]
+            if info.get("tabs"):
+                data["tabs"] = list(info["tabs"])          # Tabstopps an den ursprünglichen Stellen
             self._ensure_font(data.get("font"))
             data = box_data_for_service(data)
         res = self.mutate("edit_block", pno=pno, rect=list(blk["rect"]),
@@ -3910,6 +4047,9 @@ class MainWindow(QMainWindow):
                 new = self._box_data(v, wrap=d.get("wrap", False), w=base.get("w", 100),
                                      h=base.get("h", 1) if d.get("wrap") else 1)
                 new["line_gap"] = d.get("line_gap", 1.25)
+                if d.get("tabs"):
+                    f = v["size"] / max(float(d.get("size", 12)), 0.1)      # Tabstopps wachsen mit der Schrift
+                    new["tabs"] = [t * f for t in d["tabs"]]
         if new is not None:
             self._ensure_font(new.get("font"))
         res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,
@@ -4482,7 +4622,7 @@ class MainWindow(QMainWindow):
             m.addSeparator()
         if any(r.contains(pt) for r in self.marks(pno)):
             m.addAction("⬛ Markierte Bereiche endgültig schwärzen… (%d)" % self.mark_count()) \
-                .triggered.connect(self.apply_redaction_marks)
+                .triggered.connect(lambda: self.apply_redaction_marks())       # mit Sicherheitsabfrage
             m.addAction("Diese Schwärzungs-Markierung entfernen").triggered.connect(
                 lambda: self.remove_mark_at(pno, pt))
             m.addSeparator()
@@ -4646,6 +4786,7 @@ class MainWindow(QMainWindow):
                  ("Seiten", "Strg+Shift+N", "Leere Seite einfügen"), ("Seiten", "Strg+Shift+A", "PDF anhängen"),
                  ("Seiten", "Strg+Shift+↑ / ↓", "Seite nach oben / unten"),
                  ("Seiten", "Rechtsklick auf Seite (Reiter «Seiten»)", "Seite(n) löschen"),
+                 ("Seiten", "Entf (in der Seitenübersicht)", "Gewählte Seite(n) löschen (mit Rückfrage)"),
                  ("Ansicht", "Strg+Mausrad, Strg++ / Strg+−", "Zoomen"), ("Ansicht", "Strg+0 / Strg+9", "Breite / ganze Seite"),
                  ("Ansicht", "F4", "Seitenleiste ein/aus"), ("Lesezeichen", "Strg+B", "Lesezeichen hinzufügen")]
         ShortcutsDialog(self, rows).exec()
@@ -4700,7 +4841,14 @@ def _install_excepthook():
 
 def main():
     net_failures = sec.block_network()      # keinerlei Netzwerkverbindungen aus dem Programm (+ Selbsttest)
-    sec.harden_qt_environment()             # fertiges Programm: keine Qt-Diagnose-/Plugin-Variablen von aussen
+    # fertiges Programm: keine Qt-Diagnose-/Plugin-Variablen von aussen (ab 2.1.0 auch im Linux-Paket)
+    sec.harden_qt_environment(frozen=bool(getattr(sys, "frozen", False)) or svcmod.sandbox.packaged())
+    if sys.platform.startswith("linux") and svcmod.sandbox.packaged():
+        import linuxpaths                   # ab 2.1.0: Qt-Plugin-Pfade nur innerhalb der geprüften Closure
+        try:
+            sec.restrict_qt_paths(linuxpaths.trusted_system_dirs(svcmod.sandbox.app_dir()))
+        except linuxpaths.LinuxPathError:
+            sec.restrict_qt_paths([])
     _install_excepthook()
     if sys.platform == "win32":
         try:   # eigenes Taskleisten-Symbol statt Python-Symbol
@@ -4708,18 +4856,27 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Timo.PDFEditor")
         except Exception:
             pass
+    import linuxgui                         # ab 2.1.0: unter Linux Wayland bevorzugen (vor QApplication)
+    linuxgui.prefer_wayland()
     app = QApplication(sys.argv)
     app.instance_mutex = _create_mutex()   # Handle muss bis Programmende leben
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(ORG)
     app.setApplicationVersion(APP_VERSION)
+    if sys.platform.startswith("linux"):
+        app.setDesktopFileName("pdf-editor")   # ab 2.1.0: Wayland-app_id = Menüeintrag (Symbol in der Taskleiste)
     app.setStyle("Fusion")
     # Die Oberfläche dekodiert keine fremden Bilder (auch keine Zwischenablage-Bilder, ab 2.0.1); Grenze als
     # zusätzliche Absicherung für eigene Grafiken (Stempel, Unterschrift):
     QImageReader.setAllocationLimit(256)    # MB
     # ab 2.0.1: DLL-Positivliste der Oberfläche (fertiges Programm: fail-closed; Entwicklung: nur Hinweis)
     g_ok, g_bad, _n = _dg_guard.default_guard().check()
-    if getattr(sys, "frozen", False) and (not g_ok or not _DLL_SEARCH[0] or not _IMG_LOAD[0]):
+    # ab 2.1.0: auch installierte Linux-Pakete (Nix) – sandbox.packaged(); unter Windows identisch mit «frozen»
+    if (getattr(sys, "frozen", False) or svcmod.sandbox.packaged()) and (not g_ok or not _DLL_SEARCH[0]
+                                                                         or not _IMG_LOAD[0]):
+        # ab 2.1.0: vollständige Liste im Terminal (das Fenster zeigt nur die ersten fünf)
+        print("PDF Editor nicht gestartet – Verstösse der Positivliste:\n  " + "\n  ".join(
+            g_bad or [_DLL_SEARCH[1] if not _DLL_SEARCH[0] else _IMG_LOAD[1]]), file=sys.stderr)
         QMessageBox.critical(None, APP_NAME, "Der PDF Editor wurde nicht gestartet: Es ist eine nicht zugelassene "
                              "oder veränderte Programmbibliothek geladen.\n\n%s\n\nBitte das Setup erneut "
                              "ausführen. Ist die Datei Teil eines Sicherheitsprodukts, kann ein Administrator sie "
@@ -4738,6 +4895,18 @@ def main():
     win = MainWindow()
     OPEN_WINDOWS.append(win)
     win.show()
+    x11 = linuxgui.warning_text(QGuiApplication.platformName())
+    if x11:                                 # ab 2.1.0: X11 erlaubt Mitlesen/Bildschirmfotos – sichtbar warnen
+        win.show_display_warning(x11)
+    if sys.platform.startswith("linux") and svcmod.sandbox.packaged():
+        import linuxpaths                   # ab 2.1.0: Besitzprüfung des Programmordners (wie «Program Files»)
+        prob = linuxpaths.trust_problem(svcmod.sandbox.app_dir())
+        if prob:
+            win.show_display_warning(
+                "Sicherheitswarnung: Der Programmordner des PDF Editors ist nicht schreibgeschützt (%s). Andere "
+                "Programme dieses Benutzers könnten Programmdateien verändern. Bitte mit packaging/linux/install.sh "
+                "nach /opt/pdf-editor installieren (root-eigen)." % prob,
+                short="⚠ Programmordner beschreibbar")
     if net_failures:
         QMessageBox.warning(win, APP_NAME, "Sicherheitswarnung: Die interne Netzwerksperre wirkt nicht vollständig "
                             "(%s).\n\nDer PDF Editor sendet keine Daten; für eine garantierte Sperre bitte die "

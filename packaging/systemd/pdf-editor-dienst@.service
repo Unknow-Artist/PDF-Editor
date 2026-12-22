@@ -1,0 +1,62 @@
+# PDF Editor – isolierter PDF-Dienst als systemd-Instanz (ab 2.1.0, optional) – ÄUSSERE Schicht.
+# Der Dienst richtet zusätzlich seine EIGENE Sandbox ein (sandbox.apply_linux_self_sandbox: Namensräume, pivot_root,
+# Landlock, ohne Capabilities, W^X, seccomp-Positivliste seccompbpf.SERVICE_ALLOW). Die Oberfläche prüft die Werte
+# unten von aussen (systemctl show, sandbox.SYSTEMD_REQUIRED) – fehlt eine, wird kein PDF verarbeitet.
+# Grenzen = limits.py: SERVICE_MEMORY_MB (4096 MB), SERVICE_PIDS_MAX (16), CPU höchstens SERVICE_CPU_RATE_PERCENT
+# (50 %) ALLER Kerne – CPUQuota=100% ist ein Kern; die Oberfläche lehnt Werte über 50 % der Gesamtleistung ab
+# (Rechner mit einem Kern: CPUQuota=50% setzen).
+[Unit]
+Description=PDF Editor – isolierter PDF-Dienst (Verbindung %i)
+Documentation=file:///opt/pdf-editor/docs/SECURITY_LINUX_NIXOS_SANDBOX.md
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+ExecStart=/opt/pdf-editor/PDF-Editor-Dienst/PDF-Editor-Dienst --pdf-service
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+Environment=PDFEDITOR_SERVICE=1 LANG=C.UTF-8
+DynamicUser=yes
+UMask=0077
+# --- Ressourcen (cgroup v2) ---
+MemoryMax=4294967296
+MemorySwapMax=0
+TasksMax=16
+CPUQuota=100%
+# --- Dateisystem ---
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# --- Netz ---
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# --- Rechte ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+# Die innere Sandbox braucht genau diese Namensräume (eigener Benutzer-Namensraum ohne Rechte nach aussen)
+RestrictNamespaces=user mnt net ipc uts pid cgroup
+# --- Systemaufrufe: äussere Positivliste = Einrichtung der inneren Sandbox + Betrieb ---
+# Erlaubt: @system-service ohne Rechte-/Uhr-/Debug-/Modul-Gruppen; dazu nur, was die innere Sandbox zum Einrichten
+# braucht (unshare, mount/umount2/pivot_root im eigenen Namensraum, sethostname im eigenen UTS-Namensraum, capset zum
+# Abgeben, Landlock, prlimit64). Nach dem Einrichten gilt zusätzlich die innere, engere Liste (seccompbpf.py).
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete @debug @cpu-emulation @raw-io @reboot @swap @module @clock @setuid @chown @keyring
+SystemCallFilter=unshare mount umount2 pivot_root sethostname capset prlimit64 setrlimit landlock_create_ruleset landlock_add_rule landlock_restrict_self

@@ -17,6 +17,13 @@ if not getattr(sys, "frozen", False):
     _HERE = os.path.dirname(os.path.abspath(__file__))
     if _HERE not in sys.path:
         sys.path.insert(0, _HERE)
+    # ab 2.1.2, nur Quellmodus unter Windows: Pakete der venv (Basis-Interpreter direkt gestartet, siehe
+    # sandbox.service_command). Nur ein vorhandener Ordner namens site-packages; .pth-Dateien werden NICHT ausgeführt
+    # (sys.path statt site.addsitedir). Im fertigen Programm (frozen) wird die Variable nie gelesen.
+    _SITE = os.environ.get("PDFEDITOR_DEV_SITE_PACKAGES", "")
+    if sys.platform == "win32" and _SITE and os.path.basename(_SITE).lower() == "site-packages" \
+            and os.path.isabs(_SITE) and os.path.isdir(_SITE) and _SITE not in sys.path:
+        sys.path.append(_SITE)
 
 
 def main():

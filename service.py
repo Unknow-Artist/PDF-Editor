@@ -7,7 +7,8 @@ Schriften und Anhänge mit nativen Bibliotheken verarbeitet werden. Die Oberflä
 Formaten (protocol.py) und erhält nur Daten zurück: Seitengeometrie, Texte, Rechtecke, Bildpunkte, PDF-Bytes.
 
 Ablauf:
-  1. (Linux) Sandbox selbst einrichten – Windows: schon beim Start durch die Oberfläche gesetzt
+  1. (Linux) Sandbox selbst einrichten (ab 2.1.0: Namensräume, pivot_root, Landlock, ohne Capabilities, W^X,
+     seccomp; cgroup v2 setzt die Oberfläche) – Windows: schon beim Start durch die Oberfläche gesetzt
   2. Begrüssung lesen, Sandbox von innen prüfen (sandbox.inner_checks) – bei Fehler: Ende, keine Verarbeitung
   3. Netzwerksperre im Programm zusätzlich aktivieren, PDF-Engine laden, Signierfunktionen sperren
   4. Anfragen nacheinander bearbeiten. Ändernde Operationen sind transaktional: bei einem Fehler wird der
@@ -343,12 +344,10 @@ class Service:
         blocks = []
         try:
             d = page.get_text("dict", flags=fz.TEXTFLAGS_DICT & ~fz.TEXT_PRESERVE_IMAGES)
-            grouped = tb.group_blocks(d)
             own = [b.rect for b in bxs if b.data["kind"] != "image"]
+            # Text eigener Textfelder nicht mit Seitentext mischen; ab 2.1.2 mit Status statt stiller leerer Liste
+            grouped, text_status = tb.editable_blocks(d, own)
             for b in grouped:
-                c = fz.Point((b["rect"].x0 + b["rect"].x1) / 2, (b["rect"].y0 + b["rect"].y1) / 2)
-                if any(r.contains(c) for r in own):
-                    continue
                 info = tb.extract_block(b)
                 rr = R(b["rect"])
                 if rr is None:
@@ -361,9 +360,10 @@ class Service:
                                         "size": min(max(float(info["size"]), 0.0), 1000.0),
                                         "font": T(info["font"], 300),
                                         "color": [min(max(float(x), 0.0), 1.0) for x in col],
-                                        "line_gap": min(max(float(info["line_gap"]), 0.0), 10.0)}})
-        except Exception:
-            blocks = []
+                                        "line_gap": min(max(float(info["line_gap"]), 0.0), 10.0),
+                                        "tabs": [min(max(float(t), 0.0), 1e4) for t in info.get("tabs", ())][:64]}})
+        except Exception:                       # Seite bleibt anzeigbar; die Oberfläche meldet den Grund
+            blocks, text_status = [], tb.STATUS_ERROR
         objects = []
         for b in bxs:
             r = R(b.rect)
@@ -408,7 +408,7 @@ class Service:
         except Exception:
             pass
         return {"words": words, "blocks": blocks, "objects": objects, "annots": annots, "widgets": widgets,
-                "marks": marks, "text_head": T(head, 200)}, b""
+                "marks": marks, "text_head": T(head, 200), "text_status": text_status}, b""
 
     def clean_box_data(self, d):
         """Textfeld-Daten für die Oberfläche (nur die im Protokoll erlaubten Schlüssel, Werte begrenzt)."""
@@ -433,6 +433,9 @@ class Service:
             out["segs"] = [[T(s[0], 50_000), bool(s[1]), bool(s[2]), int(s[3])] for s in d["segs"]][:5000]
         if "tex" in d:
             out["tex"] = T(d["tex"], 2000)
+        if isinstance(d.get("tabs"), list):
+            out["tabs"] = [float(min(max(t, 0), 1e4)) for t in d["tabs"][:64]
+                           if isinstance(t, (int, float)) and math.isfinite(t)]
         if isinstance(d.get("font"), dict):
             f = d["font"]
             fo = {}
@@ -442,6 +445,11 @@ class Service:
                 fo["path"] = T(f["path"], 1000)
             if isinstance(f.get("name"), str):
                 fo["name"] = T(f["name"], 200)
+            if "path" in fo and isinstance(f.get("variants"), dict):
+                va = {k: T(f["variants"][k], 1000) for k in ("b", "i", "bi")
+                      if isinstance(f["variants"].get(k), str) and 0 < len(f["variants"][k]) <= 1000}
+                if va:
+                    fo["variants"] = va
             out["font"] = fo
         if "prect" in d and R(d["prect"]):
             out["prect"] = R(d["prect"])
@@ -1139,6 +1147,27 @@ def handle(svc, obj, payload):
     return resp, out_payload or b"", False
 
 
+def engine_cli_modules():
+    """
+    Ab 2.1.2: vorhandene Module der Engine-Kommandozeile (CVE-2026-82035) – pymupdf.__main__ und fitz.__main__.
+    2.1.1 prüfte nur pymupdf. fitz wird nur geprüft, wenn das Paket überhaupt im Programm ist (find_spec("fitz")
+    lädt nichts; erst dann wird nach dem Untermodul gesucht). Eine Suche, die selbst scheitert, gilt als Fund.
+    """
+    import importlib.util
+    found = []
+    for pkg in ("pymupdf", "fitz"):
+        try:
+            if importlib.util.find_spec(pkg) is None:
+                continue
+            if importlib.util.find_spec(pkg + ".__main__") is not None:
+                found.append(pkg + ".__main__")
+        except ModuleNotFoundError:
+            continue
+        except Exception as ex:
+            found.append("%s.__main__ (nicht prüfbar: %s)" % (pkg, type(ex).__name__))
+    return found
+
+
 def serve(read, write):
     # 1) Begrüssung: Sandbox von innen prüfen, BEVOR irgendetwas Fremdes verarbeitet wird
     obj, payload = ipc.read_frame(read, ipc.KIND_REQUEST, max_payload=0)
@@ -1150,7 +1179,7 @@ def serve(read, write):
     if args["version"] != ipc.PROTO_VERSION:
         return 3
     checks = sandbox.inner_checks(args["canary"])
-    level = "windows-appcontainer" if sys.platform == "win32" else "linux-dev"
+    level = sandbox.expected_level()          # Windows: «windows-appcontainer»; Linux ab 2.1.0: sandbox.linux_level()
     import security as sec
     fail = sec.block_network()                         # zusätzlich: Netzwerksperre im Programm
     checks.append(("Netzwerksperre im Programm", not fail, ", ".join(fail) or "aktiv"))
@@ -1169,6 +1198,16 @@ def serve(read, write):
         pos_ok = engine.redaction_position_selftest()
     except Exception:
         pos_ok = False
+    try:
+        rot_ok = engine.rotated_text_selftest()             # ab 2.1.0: Korrektur PDFED-002
+    except Exception:
+        rot_ok = False
+    if getattr(sys, "frozen", False) or sandbox.packaged():
+        # ab 2.1.1: CVE-2026-82035 (PyMuPDF <= 1.28.2, Pfadüberschreitung in extract_objects() der Kommandozeile
+        # pymupdf/__main__.py). Das Programm ruft sie nie auf; im fertigen Programm darf sie gar nicht vorhanden sein.
+        cli = engine_cli_modules()
+        checks.append(("Engine-Kommandozeile nicht im Programm (CVE-2026-82035)", not cli,
+                       "nicht vorhanden" if not cli else ", ".join(cli) + " vorhanden!"))
     qt = sorted(m for m in sys.modules if m.startswith("PySide6"))
     checks.append(("Kein Qt im PDF-Dienst", not qt, ", ".join(qt[:3]) or "nicht geladen"))
     # ab 2.0.1: DLL-Positivliste NACH dem Laden der Engine (alle nativen Bibliotheken sind jetzt geladen)
@@ -1184,7 +1223,7 @@ def serve(read, write):
     result = {"nonce": args["nonce"], "version": ipc.PROTO_VERSION, "sandbox": report,
               "engine": {"pymupdf": fz.VersionBind[:500], "mupdf": fz.VersionFitz[:500],
                          "js_compiled": js_compiled, "signing_blocked": int(blocked),
-                         "redaction_position_ok": bool(pos_ok)}}
+                         "redaction_position_ok": bool(pos_ok), "rotated_text_ok": bool(rot_ok)}}
     ipc.write_frame(write, ipc.KIND_RESPONSE, {"id": obj["id"], "op": "hello", "ok": True, "result": result})
     if not all(c[1] for c in checks):
         return 4                                       # Oberfläche beendet den Dienst ohnehin; nichts verarbeiten

@@ -26,13 +26,15 @@ HEX64 = Str(128, min_len=8, pattern=r"[0-9a-f]{8,128}")
 TERM = Str(MAX_TERM, min_len=1)
 TERMS = List(TERM, 100_000)
 SEG = Tuple(Str(50_000), Bool(), Bool(), Int(-1, 1))
+FONTVARIANTS = Dict(optional={"b": Str(1000, min_len=1), "i": Str(1000, min_len=1), "bi": Str(1000, min_len=1)})
 FONTSPEC = Dict(optional={"family": Enum("sans", "serif", "mono"), "path": Str(1000, min_len=1),
-                          "name": Str(200), "bold": Bool(), "italic": Bool()})
+                          "name": Str(200), "bold": Bool(), "italic": Bool(), "variants": FONTVARIANTS})
+TABS = List(Num(0, 1e4), 64, min_len=0)                                  # eigene Tabstopps (ab 2.1.0)
 BOXDATA = Dict(required={"v": Enum(1), "kind": Enum("text", "formula", "image")},
                optional={"segs": List(SEG, 5000), "tex": Str(2000), "font": FONTSPEC, "size": Num(0, 1000),
                          "color": COLOR, "align": Int(0, 2), "wrap": Bool(), "autofit": Bool(),
                          "border": Opt(COLOR), "border_width": Num(0, 100), "fill": Opt(COLOR), "prect": RECT,
-                         "w": Num(0, 1e6), "h": Num(0, 1e6), "line_gap": Num(0, 10),
+                         "w": Num(0, 1e6), "h": Num(0, 1e6), "line_gap": Num(0, 10), "tabs": TABS,
                          "label": Enum("Bild", "Unterschrift"), "irot": Enum(0, 90, 180, 270)})
 PAGE = Dict(required={"rect": RECT, "rotation": Enum(0, 90, 180, 270), "rot": MATRIX, "derot": MATRIX,
                       "xref": XREF})
@@ -43,7 +45,8 @@ DOCSTATE = Dict(required={"page_count": Int(0, MAX_PAGES), "changed": List(PNO, 
 WORD = Tuple(Num(-1e6, 1e6), Num(-1e6, 1e6), Num(-1e6, 1e6), Num(-1e6, 1e6), Str(2000),
              Int(0, 10_000_000), Int(0, 10_000_000), Int(0, 10_000_000))
 BLOCKINFO = Dict(required={"segs": List(SEG, 10_000), "size": Num(0, 1000), "font": Str(300),
-                           "color": COLOR, "line_gap": Num(0, 10)})
+                           "color": COLOR, "line_gap": Num(0, 10)},
+                 optional={"tabs": TABS})
 BLOCK = Dict(required={"rect": RECT, "span_rects": List(RECT, 50_000), "n_lines": Int(0, 1_000_000),
                        "info": BLOCKINFO})
 OBJ = Dict(required={"kind": Enum("box", "img"), "key": OneOf(NAME, XREF), "rect": RECT},
@@ -61,7 +64,8 @@ REGION_PNO = Tuple(PNO, RECT)
 FOUND = List(Tuple(Str(4000), List(Tuple(Str(500), Int(0, 10 ** 12)), 1000)), 100_000)   # [(begriff, [(ort, n)])]
 UNCHECKED = List(Str(4000), 100_000)
 ACTIVE = List(Tuple(Str(500), Int(0, 10 ** 9)), 1000)
-SANDBOX = Dict(required={"platform": Str(40), "level": Enum("windows-appcontainer", "linux-dev"),
+SANDBOX = Dict(required={"platform": Str(40), "level": Enum("windows-appcontainer", "linux-namespaces-seccomp",
+                                                              "linux-namespaces-seccomp-ohne-cgroup"),
                          "checks": List(Tuple(Str(200), Bool(), Str(500)), 200)},
                optional={"pid": Int(0, 2 ** 32)})
 CLEAN_OPTS = Dict(optional={k: Bool() for k in ("metadata", "javascript", "embedded", "thumbnails", "links",
@@ -91,7 +95,7 @@ _OPS = [
     Op("hello", Dict({"nonce": HEX64, "version": Int(0, 1000), "canary": Str(4000, min_len=1)}),
        Dict({"nonce": HEX64, "version": Int(0, 1000), "sandbox": SANDBOX, "engine": Dict(
            {"pymupdf": SHORT, "mupdf": SHORT, "js_compiled": Bool(), "signing_blocked": Int(0, 100000),
-            "redaction_position_ok": Bool()})}),
+            "redaction_position_ok": Bool(), "rotated_text_ok": Bool()})}),
        timeout=60),
     Op("font_catalog", Dict({"paths": List(Str(1000, min_len=1), 50_000)}), EMPTY),
     Op("font_register", Dict({"path": Str(1000, min_len=1)}), EMPTY, pin=MAX_FONT_BYTES),
@@ -131,7 +135,8 @@ _OPS = [
     Op("page_info", Dict({"pno": PNO}),
        Dict({"words": List(WORD, 500_000), "blocks": List(BLOCK, 50_000), "objects": List(OBJ, 50_000),
              "annots": List(ANNOT, 50_000), "widgets": List(WIDGET, 50_000), "marks": List(RECT, 50_000),
-             "text_head": Str(200)}),
+             "text_head": Str(200)},
+            optional={"text_status": Enum("ok", "partial", "limit", "error")}),   # ab 2.1.2
        timeout=60),
     Op("chars", Dict({"pno": PNO}), Dict({"chars": List(CHAR, 1_000_000)}), timeout=60),
     Op("marks", Dict({"pages": List(PNO, MAX_PAGES)}), Dict({"marks": List(Tuple(PNO, List(RECT, 50_000)), MAX_PAGES)}),

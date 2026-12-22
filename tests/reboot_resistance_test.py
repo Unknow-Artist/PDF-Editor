@@ -109,14 +109,41 @@ if WIN:                                                         # pragma: no cov
         print("   [%s] %s (%s)" % ("OK" if ok else "??", name, detail))
     check("reboot_resistance_checks läuft und liefert beide Prüfungen", len(res) == 2)
 else:
-    print("\n== Entwicklungs-Sandbox (Linux) ==")
+    print("\n== Linux-Sandbox (ab 2.1.0) ==")
+    import json as _json  # noqa: E402
+    import signal as _signal  # noqa: E402
+    import seccompbpf  # noqa: E402
+    allow = set(seccompbpf.SERVICE_POLICY["allow"])
+    check("seccomp: reboot/kexec_load/kexec_file_load NICHT in der Positivliste (Aufruf beendet den Dienst)",
+          not ({"reboot", "kexec_load", "kexec_file_load"} & allow))
+    check("seccomp: Prozessstart gesperrt (fork/vfork/execve -> Fehler, clone nur Threads)",
+          {"fork", "vfork", "execve", "execveat"} <= set(seccompbpf.SERVICE_POLICY["errno"])
+          and seccompbpf.SERVICE_POLICY["clone_threads_only"])
+    # Nachweis am laufenden, vollständig eingerichteten Dienst-Prüfling: reboot (mit ungültigen Werten – hätte selbst
+    # ohne Sandbox keine Wirkung) wird von seccomp mit Prozessende beantwortet.
+    _probe = os.path.join(ROOT, "tests", "sandbox_escape_probe.py")
+    _canary = sandbox.make_canary()
+    _p = sandbox.start_service([sandbox.source_python(), "-I", _probe, ROOT, "reboot", _canary])
+    _data = b""
+    while True:
+        _b = os.read(_p.rfd, 65536)
+        if not _b:
+            break
+        _data += _b
+    _p.p.wait(30)
+    _code = _p.p.returncode
+    _p.kill()
+    os.remove(_canary)
+    _msgs = [_json.loads(x) for x in _data.decode().splitlines() if x.startswith("{")]
+    check("Dienst-Prüfling in der echten Sandbox: reboot -> von seccomp beendet (kein Neustart)",
+          _code == 128 + _signal.SIGSYS and _msgs == [{"aktion": "reboot", "bereit": True}], (_code, _msgs))
     # Im laufenden Dienst gelten zusätzlich no_new_privs und die Kindprozess-Sperre (siehe sandbox.inner_checks,
     # geprüft in architecture_test/security_test). Ein Neustart bräuchte CAP_SYS_BOOT bzw. den Start von
     # systemctl/reboot – beides ist mit no_new_privs + gesperrtem Programmstart nicht erreichbar.
     # Verlässlich und ohne Nebenwirkung prüfbar ist hier die bauliche Vorgabe (oben) – sie schliesst den
     # Neustart für beide Plattformen baulich aus; der verbindliche Windows-Nachweis am echten Dienst-Token
     # steht in SECURITY_TESTPLAN_WINDOWS.md (W-REBOOT) und im Selbsttest.
-    check("Linux-Entwicklungs-Sandbox: Neustart baulich ausgeschlossen (kein Shutdown-Recht, Programmstart "
+    check("Linux-Sandbox: Neustart baulich ausgeschlossen (kein Shutdown-Recht, Programmstart "
           "gesperrt); Windows-Nachweis am Dienst: Testplan W-REBOOT",
           not cfg["shutdown_privilege_allowed"] and cfg["child_process_blocked"])
 

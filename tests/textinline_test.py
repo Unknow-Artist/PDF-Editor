@@ -68,8 +68,10 @@ settle()
 ed = w.inline_edit
 check("Klick mit «T+ Text»: Eingabefeld direkt auf der Seite, KEIN Dialog",
       ed is not None and ed.isVisible() and not _dialogs, (ed, len(_dialogs)))
-check("Eingabefeld sitzt an der Klickstelle", ed is not None and abs(ed.pos().x() + 1 - click.x()) <= 1
-      and abs(ed.pos().y() + 1 - click.y()) <= 1, (ed.pos() if ed else None, click))
+# ab 2.1.0: Rahmen mit Innenabstand MARGIN – der Text selbst beginnt weiterhin genau an der Klickstelle
+check("Eingabefeld sitzt an der Klickstelle (Text beginnt dort)", ed is not None
+      and abs(ed.pos().x() + ed.MARGIN - click.x()) <= 1
+      and abs(ed.pos().y() + ed.MARGIN - click.y()) <= 1, (ed.pos() if ed else None, click))
 QTest.keyClicks(ed, "Hallo PDF")
 QTest.keyClick(ed, Qt.Key_Return)
 QTest.keyClicks(ed, "Zeile 2")

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QFileDialog  # noqa: E4
 from PySide6.QtCore import Qt  # noqa: E402,F401  (wie im Originaltest)
 from PySide6.QtTest import QTest  # noqa: E402
 FAILS = []
+COUNT = [0]          # ab 2.1.2: Anzahl Prüfungen für run_all («N/M Tests bestanden»)
 
 # Testdateien: Hauptdokument 4 Seiten "A1..A4", Anhang 2 Seiten "B1,B2"
 def mk(name, labels):
@@ -33,12 +34,14 @@ def labels():
 def check(step, expect):
     got=labels(); ok = got==expect and w.thumbs.count()==len(expect) and w.page_spin.maximum()==len(expect) and len(w.view.rects)==len(expect)
     print(("OK  " if ok else "FAIL"), step.ljust(38), got)
+    COUNT[0] += 1
     if not ok:
         FAILS.append(step)
 
 
 def check_flag(step, ok, info=""):
     print(("OK  " if ok else "FAIL"), step.ljust(38), info)
+    COUNT[0] += 1
     if not ok:
         FAILS.append(step)
 
@@ -95,4 +98,5 @@ shutil.rmtree(_WORK, ignore_errors=True)
 w.modified = False
 w.svc.shutdown()
 print("\nERGEBNIS:", "alle bestanden" if not FAILS else "FEHLER: " + ", ".join(FAILS))
+print("%d/%d Tests bestanden" % (COUNT[0] - len(FAILS), COUNT[0]))
 sys.exit(1 if FAILS else 0)

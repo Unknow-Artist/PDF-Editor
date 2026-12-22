@@ -186,7 +186,16 @@ show(0); w.set_tool(pe.T_REDACT)
 r20 = D()[0].search_for("Zeile 20")[0]
 drag(0, (r20.x0 - 1, r20.y0 + 1), (r20.x1 + 1, r20.y1 - 1))
 check("Schwärzen: Aufziehen markiert nur (Vorschau)", "Zeile 20" in text(0) and w.mark_count() == 1)
-w.apply_redaction_marks()          # ab 1.9.0: erst nach Bestätigung (hier: Ja) wird geschwärzt
+# ab 2.1.0: über die Menüaktion (Strg+Umschalt+Q) – die Sicherheitsabfrage MUSS kommen (vorher übergab
+# QAction.triggered «False» als confirm und übersprang sie). Erst «Nein»: nichts geschwärzt; dann «Ja».
+_asked = []
+QMessageBox.question = staticmethod(lambda *a, **k: (_asked.append(a[1] if len(a) > 1 else ""), QMessageBox.No)[1])
+w.a_apply_marks.trigger()
+check("Schwärzen über Menü fragt vorher nach (Nein = nichts geschwärzt)",
+      _asked == ["Endgültig schwärzen"] and "Zeile 20" in text(0) and w.mark_count() == 1, str(_asked))
+QMessageBox.question = staticmethod(lambda *a, **k: (_asked.append(a[1] if len(a) > 1 else ""), QMessageBox.Yes)[1])
+w.a_apply_marks.trigger()          # ab 1.9.0: erst nach Bestätigung (hier: Ja) wird geschwärzt
+QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 check("Schwärzen entfernt Text", "Zeile 20" not in text(0) and "Zeile 19" in text(0) and "Zeile 21" in text(0))
 
 # 10) Formularfelder + Ausfüllen
@@ -249,7 +258,24 @@ check("Rückgängig / Wiederholen", undone and "Lorem" not in text(0) and len(w.
 # 18) Speichern (Schriften werden reduziert)
 w.path = os.path.abspath("full_out.pdf"); assert w.save()
 r = fz.open("full_out.pdf"); size = os.path.getsize("full_out.pdf") // 1024
+# ab 2.1.0: «Speichern unter…» über die Menüaktion (Strg+Umschalt+S); vorher TypeError (suffix=False)
+_sa = []
+QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (_sa.append(a[2] if len(a) > 2 else ""),
+                                                            (os.path.abspath("full_saveas.pdf"), ""))[1])
+w.a_saveas.trigger()
+check("Speichern unter (Menü/Tastenkürzel)", os.path.exists("full_saveas.pdf") and w.path.endswith("full_saveas.pdf")
+      and _sa and str(_sa[0]).endswith("_geschwaerzt.pdf"), str(_sa))
+w.path = os.path.abspath("full_out.pdf"); assert w.save()
+r = fz.open("full_out.pdf")
 check("Speichern + wieder öffnen", r.page_count == 3 and "中文" in r[0].get_text() and size < 400, "%d KB" % size)
+# ab 2.1.0 (PDFED-002): das um 45° gedrehte Wasserzeichen wird gedreht und in richtiger Grösse gezeichnet. Ohne
+# Korrektur malte die Engine riesige ungedrehte Glyphen (rötliche Fläche ~25 % der Seite statt ~2 %).
+def _tinted(page):
+    pm = page.get_pixmap(dpi=40, alpha=False)
+    s = pm.samples
+    return sum(1 for i in range(0, len(s), 3) if s[i] - s[i + 1] > 30) / float(pm.width * pm.height)
+wm_area = _tinted(r[2])
+check("Wasserzeichen gedreht gezeichnet (PDFED-002)", 0.002 < wm_area < 0.08, "%.1f %% der Seite" % (wm_area * 100))
 
 # 19) Passwortschutz
 pe.PasswordDialog.exec = lambda self: (self.pw1.setText("geheim"), self.pw2.setText("geheim"), QDialog.Accepted)[2]
@@ -289,6 +315,26 @@ QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: ([os.path.abspath("p
 n = w.doc.page_count; w.thumbs.setCurrentRow(0); w.insert_images_as_pages()
 check("Bilder als Seiten einfügen", w.doc.page_count == n + 1 and len(D()[1].get_images()) == 1)
 
+# 23b) ab 2.1.0: Entf löscht kein unsichtbares Objekt; in der Seitenübersicht löscht Entf Seiten (mit Rückfrage)
+w.activateWindow(); QTest.qWait(50)
+objs0 = w.objects(0)
+n = w.doc.page_count
+w.view.select_obj(0, objs0[0]); show(n - 1); QTest.qWait(100)
+w.view.setFocus(); QTest.qWait(50)
+w.a_delete.trigger(); QTest.qWait(50)
+check("Entf: ausgewähltes, aber nicht sichtbares Objekt bleibt", len(w.objects(0)) == len(objs0) and w.doc.page_count == n)
+_q = []
+QMessageBox.question = staticmethod(lambda *a, **k: (_q.append(a[2] if len(a) > 2 else ""), QMessageBox.Yes)[1])
+w.thumbs.setCurrentRow(n - 1); w.thumbs.setFocus(); QTest.qWait(50)
+w.a_delete.trigger(); QTest.qWait(50)
+QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+check("Entf in der Seitenübersicht löscht die Seite (mit Rückfrage), kein Objekt",
+      w.doc.page_count == n - 1 and len(w.objects(0)) == len(objs0) and _q and "löschen" in str(_q[0]),
+      "%d->%d Seiten, Rückfrage %s" % (n, w.doc.page_count, _q))
+w.undo(); QTest.qWait(50)
+check("Seite löschen rückgängig", w.doc.page_count == n)
+w.view.select_obj(None)
+
 # 24) Screenshots hell / dunkel
 show(0); w.set_tool(pe.T_HIGHLIGHT); QTest.qWait(300)
 w.grab().save("shot_light.png")
@@ -299,8 +345,9 @@ w.night_pages = False
 for i, pg in enumerate(fz.open("full_out.pdf")):
     pg.get_pixmap(dpi=70).save("full_out_p%d.png" % i)
 
+import sandbox  # noqa: E402
 check("Alle Bearbeitungen liefen im isolierten PDF-Dienst", w.svc.running and w.svc.engine is not None
-      and w.svc.sandbox_report["level"] in ("windows-appcontainer", "linux-dev"), w.svc.sandbox_report["level"])
+      and w.svc.sandbox_report["level"] == sandbox.expected_level(), w.svc.sandbox_report["level"])
 print("\n%d/%d Tests bestanden" % (sum(r for _, r in RESULTS), len(RESULTS)))
 w.modified = False
 w.svc.shutdown()

@@ -12,6 +12,7 @@ Dieses Modul enthält nur, was die Oberfläche selbst braucht und keine fremden 
 - Importsperre: die Oberfläche darf die PDF-Engine nicht laden (install_gui_import_guard)
 - Qt-Umgebung härten, verschlüsselte Ablage der Unterschrift (Windows DPAPI)
 """
+import errno
 import hashlib
 import os
 import re
@@ -497,6 +498,40 @@ def harden_qt_environment(frozen=None, env=None):
     return removed
 
 
+# ab 2.1.0 (Linux-Paket): Pfadlisten, über die Qt Plugins/QML lädt. Die Desktop-Sitzung (z. B. KDE auf NixOS:
+# /run/current-system/sw/lib/qt-6/plugins) setzt sie; Einträge ausserhalb der geprüften Closure werden entfernt.
+QT_PATH_ENV = ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH", "NIXPKGS_QT6_QML_IMPORT_PATH")
+
+
+def restrict_qt_paths(trusted_dirs, env=None):
+    """
+    Linux-Paket (Nix): In QT_PATH_ENV bleiben nur Einträge, deren Endpfad in einem vertrauenswürdigen Ordner liegt
+    (Programm-Closure laut linux-pfade.json). Fremde Plugins (Theme-, Stil-, Eingabe-Plugins der Sitzung) würden
+    sonst in die Oberfläche geladen und von der Positivliste zu Recht abgelehnt. Folge: Qt nutzt den eigenen Stil
+    (Fusion) statt des Desktop-Themes. Rückgabe: entfernte Einträge.
+    """
+    env = os.environ if env is None else env
+    roots = [os.path.realpath(d).rstrip("/") for d in trusted_dirs if d]
+    removed = []
+    for key in QT_PATH_ENV:
+        if key not in env:
+            continue
+        keep = []
+        for p in env[key].split(os.pathsep):
+            if not p:
+                continue
+            r = os.path.realpath(p)
+            if any(r == d or r.startswith(d + "/") for d in roots):
+                keep.append(p)
+            else:
+                removed.append(p)
+        if keep:
+            env[key] = os.pathsep.join(keep)
+        else:
+            env.pop(key, None)
+    return removed
+
+
 def block_network():
     """
     Anwendungsschutz gegen Netzwerkzugriffe (2 Ebenen):
@@ -540,9 +575,29 @@ def verify_network_block():
     import _socket
     failures = []
 
+    class _OsDenied(Exception):
+        """ab 2.1.0 (Linux-Dienst): das Betriebssystem (seccomp) verweigert schon das ANLEGEN eines Sockets."""
+
+    def _new_socket(mod):
+        try:
+            return mod.socket(mod.AF_INET, mod.SOCK_STREAM)
+        except OSError as ex:
+            if sys.platform != "win32" and ex.errno in (errno.EACCES, errno.EPERM):   # Windows: Verhalten wie bisher
+                raise _OsDenied()
+            raise
+
+    def _program_layer_installed():
+        return getattr(socket.socket.connect, "__name__", "") == "_blocked" and _audit_installed
+
     def expect_block(label, fn):
         try:
             fn()
+        except _OsDenied:
+            # Kein Socket anlegbar -> keine Verbindung möglich (strenger als die Programmsperre). Die Programmebene
+            # muss trotzdem nachweislich installiert sein (ersetzte Funktionen + Audit-Hook), sonst Fehler.
+            if not _program_layer_installed():
+                failures.append("%s (Programmsperre nicht installiert)" % label)
+            return
         except OSError as ex:
             if NET_BLOCK_MSG in str(ex):
                 return
@@ -554,7 +609,7 @@ def verify_network_block():
         failures.append(label)
 
     def raw_connect():
-        s = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        s = _new_socket(_socket)
         try:
             s.settimeout(0.2)
             s.connect(("127.0.0.1", 9))
@@ -562,7 +617,7 @@ def verify_network_block():
             s.close()
 
     def py_connect():
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s = _new_socket(socket)
         try:
             s.settimeout(0.2)
             s.connect(("127.0.0.1", 9))
@@ -644,6 +699,104 @@ def unprotect_bytes(blob):
         ctypes.windll.kernel32.LocalFree(out.pbData)
 
 
+# --------------------------------------------------------------------------
+# Linux (ab 2.1.0): Unterschrift im Schlüsselbund (Secret Service: KWallet, GNOME-Schlüsselbund, KeePassXC …)
+# --------------------------------------------------------------------------
+# Über das Systemprogramm «secret-tool» (libsecret) – NICHT über eine Python-Bibliothek: Die Oberfläche sperrt im
+# eigenen Prozess Netzwerkzugriffe, und D-Bus-Bibliotheken bräuchten Sockets im Oberflächenprozess. secret-tool läuft
+# als eigener, kurzlebiger Prozess mit minimaler Umgebung und muss root-eigen und schreibgeschützt liegen
+# (wie die Systembibliotheken). Ohne Schlüsselbund wird – wie bisher – nichts gespeichert.
+SECRET_ATTRS = ["application", "pdf-editor", "item", "unterschrift"]
+SECRET_LABEL = "PDF Editor – gespeicherte Unterschrift"
+SECRET_MAX_PNG = 2 * 1024 * 1024          # Schlüsselbunde sind für kleine Geheimnisse gedacht
+SECRET_TIMEOUT = 120                       # Sekunden (der Schlüsselbund fragt evtl. nach seinem Passwort)
+_SECRET_ENV_KEEP = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HOME", "LANG", "LC_ALL", "DISPLAY",
+                    "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE")
+
+
+def secret_tool_path():
+    """Vertrauenswürdiges secret-tool (Endpfad) oder None (nicht Linux, nicht installiert, nicht root-eigen)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    import shutil
+    exe = shutil.which("secret-tool")
+    if not exe:
+        return None
+    real = os.path.realpath(exe)
+    try:
+        import linuxpaths
+        if linuxpaths.trust_problem(real) is not None:
+            return None
+    except Exception:
+        return None
+    return real
+
+
+def _secret_run(args, data=None):
+    """secret-tool ausführen. Rückgabe (rc, stdout) oder None, wenn nicht verfügbar/Fehler."""
+    exe = secret_tool_path()
+    if exe is None:
+        return None
+    import subprocess
+    env = {k: os.environ[k] for k in _SECRET_ENV_KEEP if k in os.environ}
+    env["PATH"] = "/nonexistent"                       # secret-tool startet keine weiteren Programme
+    try:
+        if data is None:
+            r = subprocess.run([exe] + args, stdin=subprocess.DEVNULL, capture_output=True, env=env,
+                               timeout=SECRET_TIMEOUT, close_fds=True, cwd="/")
+        else:
+            r = subprocess.run([exe] + args, input=data, capture_output=True, env=env,
+                               timeout=SECRET_TIMEOUT, close_fds=True, cwd="/")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.returncode, r.stdout
+
+
+def _secret_load():
+    import base64
+    r = _secret_run(["lookup"] + SECRET_ATTRS)
+    if not r or r[0] != 0 or not r[1]:
+        return None
+    raw = r[1].strip()
+    if len(raw) > (SECRET_MAX_PNG * 4) // 3 + 16:
+        return None
+    try:
+        png = base64.b64decode(raw, validate=True)
+    except ValueError:
+        return None
+    return png if png.startswith(b"\x89PNG\r\n\x1a\n") else None
+
+
+def _secret_save(png):
+    import base64
+    if not png or len(png) > SECRET_MAX_PNG or not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    r = _secret_run(["store", "--label=" + SECRET_LABEL] + SECRET_ATTRS, base64.b64encode(png))
+    if not r or r[0] != 0:
+        return False
+    return _secret_load() == png                       # nur «gespeichert», wenn wieder lesbar
+
+
+def _secret_delete():
+    r = _secret_run(["clear"] + SECRET_ATTRS)
+    return bool(r) and r[0] == 0
+
+
+def signature_storage():
+    """Wo eine Unterschrift gespeichert würde: «windows-dpapi», «linux-secret-service» oder None (keine Ablage)."""
+    if sys.platform == "win32":
+        return "windows-dpapi"
+    if secret_tool_path() is not None:
+        return "linux-secret-service"
+    return None
+
+
+def has_saved_signature():
+    if sys.platform.startswith("linux"):
+        return _secret_load() is not None or os.path.isfile(legacy_signature_path())
+    return os.path.isfile(signature_path()) or os.path.isfile(legacy_signature_path())
+
+
 def signature_path():
     return os.path.join(app_data_dir(), "unterschrift.dat")
 
@@ -662,6 +815,8 @@ def load_signature():
                 os.remove(legacy)
         except (OSError, SecurityError):
             pass
+    if sys.platform.startswith("linux"):              # ab 2.1.0: Schlüsselbund
+        return _secret_load()
     p = signature_path()
     if not os.path.isfile(p):
         return None
@@ -673,6 +828,8 @@ def load_signature():
 
 def save_signature(png):
     """Speichert die Unterschrift verschlüsselt. False, wenn keine Verschlüsselung verfügbar ist."""
+    if sys.platform.startswith("linux"):              # ab 2.1.0: Schlüsselbund (Secret Service)
+        return _secret_save(png)
     blob = protect_bytes(png)
     if blob is None:
         return False
@@ -694,6 +851,8 @@ def save_signature(png):
 
 def delete_signature():
     removed = False
+    if sys.platform.startswith("linux") and secret_tool_path() is not None:
+        removed = _secret_delete()
     for p in (signature_path(), legacy_signature_path()):
         if os.path.isfile(p):
             os.remove(p)

@@ -1,0 +1,61 @@
+# PDF Editor – Linux/Nix (ab 2.1.0)
+#
+# 1. Flake auswerten und bauen (nix flake check: Engine-Wheel gegen engine-build.lock.json, Engine ohne
+#    PDF-JavaScript, Paket mit linux-pfade.json, Menüeintrag).
+# 2. Alle Tests im devShell (dieselbe geprüfte Engine wie im Paket).
+#
+# Grenzen des GitHub-Runners (Ubuntu 24.04), bewusst sichtbar gemacht statt verschwiegen:
+# - Unprivilegierte User-Namensräume sind per AppArmor gesperrt; ohne sie startet der PDF-Dienst nicht (fail-closed).
+#   Der Lauf erlaubt sie für die Testdauer (sysctl), genau wie das AppArmor-Profil des Programms auf Ubuntu.
+# - Der Runner hat keine systemd-Benutzersitzung -> keine eigene cgroup v2 für den Dienst. Die Tests laufen mit
+#   PDFEDITOR_DEV_OHNE_CGROUP=1 (Entwicklungsschalter, im fertigen Paket wirkungslos); die cgroup-Prüfung am echten
+#   Dienst erscheint als «übersprungen» und muss auf einem Desktop-Linux/NixOS laufen (docs/LINUX_UNTERSCHIEDE.md).
+#
+# Actions sind auf Commit-SHAs festgelegt (Tag in Klammern).
+name: Linux (Nix)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # (v7.0.1)
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c   # (v32.1.1)
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: flake.lock unverändert (keine stillen Aktualisierungen)
+        run: nix flake metadata --no-write-lock-file . && git diff --exit-code flake.lock
+
+      - name: nix flake check (wertet aus und baut Engine und Paket)
+        run: nix flake check --no-write-lock-file -L
+
+      - name: nix build
+        run: |
+          nix build --no-write-lock-file -L .#pdf-editor
+          test -f result/share/applications/pdf-editor.desktop
+          ./result/bin/pdf-editor --selftest 2>&1 | grep -v Fontconfig | tee selftest.txt
+          grep -q "engine_in_gui=False" selftest.txt
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: User-Namensräume erlauben (Ubuntu-AppArmor, nur für diesen Lauf)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Tests (devShell)
+        run: nix develop --no-write-lock-file -c python3 tests/run_all.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PDFEDITOR_DEV_OHNE_CGROUP: "1"

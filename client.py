@@ -79,7 +79,7 @@ class ServiceClient:
             if res["nonce"] != nonce or res["version"] != ipc.PROTO_VERSION:
                 raise sandbox.SandboxError("Unerwartete Antwort des PDF-Dienstes (Begrüssung).")
             rep = res["sandbox"]
-            expect = "windows-appcontainer" if os.name == "nt" else "linux-dev"
+            expect = sandbox.expected_level()    # Windows unverändert; Linux ab 2.1.0 (Entwicklungsstufe nur im Quellmodus)
             bad = [c for c in rep["checks"] if not c[1]]
             if rep["level"] != expect:
                 bad.append(["Sandbox-Stufe", False, rep["level"]])
@@ -93,7 +93,7 @@ class ServiceClient:
             self.sandbox_report = rep
             self.outer_report = [list(c) for c in outer]
             self.engine = res["engine"]
-            if self.engine["js_compiled"] and (sandbox.frozen() or os.environ.get("PDFEDITOR_ALLOW_JS_ENGINE") != "1"):
+            if self.engine["js_compiled"] and (sandbox.packaged() or os.environ.get("PDFEDITOR_ALLOW_JS_ENGINE") != "1"):
                 # Die gehärtete Engine (tools/build_pymupdf.py) hat kein PDF-JavaScript. Ein Programm mit
                 # Standard-Engine startet nur mit ausdrücklicher Freigabe (Entwicklung/Tests).
                 raise sandbox.SandboxError("Die PDF-Engine enthält PDF-JavaScript (nicht die gehärtete Engine).")
@@ -231,10 +231,14 @@ class ServiceClient:
     def ensure_font(self, spec, reader):
         """Schrift einer Schriftwahl an den Dienst übergeben, falls er sie in der Sandbox nicht selbst lesen kann.
         reader(path) -> bytes liest nur Pfade aus dem eigenen Schriftenverzeichnis der Oberfläche."""
-        path = (spec or {}).get("path")
-        if not path or path in self.fonts_sent or path not in self._catalog_set:
-            return
-        data = reader(path)
-        if data:
-            self.call("font_register", payload=data, path=path)
-            self.fonts_sent.add(path)
+        spec = spec or {}
+        paths = [spec.get("path")]
+        if spec.get("path") and isinstance(spec.get("variants"), dict):      # ab 2.1.0: Fett/Kursiv-Dateien
+            paths += [spec["variants"].get(k) for k in ("b", "i", "bi")]
+        for path in paths:
+            if not isinstance(path, str) or not path or path in self.fonts_sent or path not in self._catalog_set:
+                continue
+            data = reader(path)
+            if data:
+                self.call("font_register", payload=data, path=path)
+                self.fonts_sent.add(path)

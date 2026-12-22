@@ -136,18 +136,39 @@ def xs(page):
 before = xs(pg)
 pg.add_redact_annot(pg.search_for("X")[0])
 pg.apply_redactions(images=0, graphics=0, text=0)
+# ab 2.1.0 (PDFED-002): gedrehter Text muss gedreht und in richtiger Grösse gerastert werden
+def ink(ang):
+    r = fz.open(); rp = r.new_page(width=595, height=842)
+    tw = fz.TextWriter(rp.rect)
+    tw.append((150, 421), "VERTRAULICH", font=fz.Font("helv"), fontsize=40)
+    tw.write_text(rp, color=(0, 0, 0), morph=(fz.Point(297, 421), fz.Matrix(ang)))
+    pm = rp.get_pixmap(dpi=40, alpha=False, colorspace=fz.csGRAY)
+    return sum(1 for v in pm.samples if v < 128) / float(pm.width * pm.height)
+i0, i45 = ink(0), ink(45)
 print(json.dumps({"mupdf": fz.VersionFitz, "pymupdf": fz.VersionBind, "js": int(m.pdf_js_supported(pd)),
-                  "pos_ok": before == xs(pg) and len(before) == 4, "dir": fz.__path__[0]}))
+                  "pos_ok": before == xs(pg) and len(before) == 4, "rot_ok": i0 > 0 and i45 < 2 * i0,
+                  "dir": fz.__path__[0]}))
 """
+
+# Engine-Korrekturen, die ein vorhandenes Wheel laut Lock enthalten muss (sonst baut build.bat die Engine neu)
+# ab 2.1.2: PDFED-003 (Textabschnitte wachsen geometrisch) ist für die WINDOWS-Engine Pflicht: dort machte das
+# lineare Wachstum eine Seite mit 2 Mio. Zeichen zum DoS (über 80 s für Darstellung bzw. Textauswertung). Unter
+# Linux gemessen 1,6 s (glibc kopiert beim Vergrössern nicht) – dort beim nächsten Engine-Bau mit aufgenommen.
+ENGINE_REQUIRED_PATCHES = ("PDFED-001", "PDFED-002") + (("PDFED-003",) if sys.platform == "win32" else ())
 
 
 def load_engine_lock():
     if not ENGINE_LOCK.exists():
         return None
     try:
-        return json.loads(ENGINE_LOCK.read_text(encoding="utf-8"))
+        data = json.loads(ENGINE_LOCK.read_text(encoding="utf-8"))
     except ValueError as ex:
         sys.exit("[FEHLER] engine-build.lock.json nicht lesbar: %s" % ex)
+    # build.bat ruft build.py mit -I auf (isoliert): dann liegt der Projektordner NICHT im Importpfad
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import enginelock                       # ab 2.1.0: Windows unverändert (oberste Ebene), Linux: platforms[...]
+    return enginelock.select(data)
 
 
 def wheel_natives(wheel):
@@ -164,7 +185,8 @@ def wheel_natives(wheel):
 def verify_engine():
     """
     Die installierte PDF-Engine muss das geprüfte, gehärtete Wheel sein (engine-build.lock.json): gleiche nativen
-    Dateien (SHA-256), MuPDF-Version laut Lock, JavaScript nicht eingebaut, Korrektur PDFED-001 wirksam.
+    Dateien (SHA-256), MuPDF-Version laut Lock, JavaScript nicht eingebaut, Korrekturen PDFED-001 und (ab 2.1.0)
+    PDFED-002 wirksam und im Lock vermerkt.
     Release zusätzlich: Wheel aus einem echten Neubau (nicht --reuse-wheel), Plattform passend.
     """
     step("PDF-Engine prüfen (gehärtetes Wheel)")
@@ -202,6 +224,11 @@ def verify_engine():
         problems.append("PDF-JavaScript ist eingebaut")
     if not info["pos_ok"]:
         problems.append("Schwärzen verschiebt Text (Korrektur PDFED-001 fehlt)")
+    if not info.get("rot_ok"):
+        problems.append("Gedrehter Text wird falsch gezeichnet (Korrektur PDFED-002 fehlt)")
+    missing = [x for x in ENGINE_REQUIRED_PATCHES if x not in (lock["mupdf"].get("patches") or {})]
+    if missing:
+        problems.append("Engine-Korrekturen fehlen im Lock: %s" % ", ".join(missing))
     ref = wheel_natives(wheel)
     inst = {}
     for f in Path(info["dir"]).rglob("*"):
@@ -216,7 +243,7 @@ def verify_engine():
     if problems:
         sys.exit("[FEHLER] Installierte PDF-Engine ist nicht das geprüfte, gehärtete Wheel:\n  "
                  + "\n  ".join(problems) + "\nAbhilfe: build.bat erneut ausführen (installiert das Wheel).")
-    print("Engine OK: PyMuPDF %s / MuPDF %s (%s), JavaScript nicht eingebaut, PDFED-001 wirksam, %d native "
+    print("Engine OK: PyMuPDF %s / MuPDF %s (%s), JavaScript nicht eingebaut, PDFED-001/-002 wirksam, %d native "
           "Dateien byte-gleich mit %s." % (info["pymupdf"], info["mupdf"], plat or "?", len(ref), lock["wheel"]))
     return {"lock": lock, "natives": ref}
 
@@ -235,6 +262,45 @@ GUI_EXCLUDE_ENGINE = ("pymupdf", "fitz", "mupdf", "engine", "service", "boxes", 
 GUI_EXCLUDE_QT = ("PySide6.QtNetwork", "PySide6.QtWebEngineCore", "PySide6.QtSvg", "PySide6.QtSvgWidgets",
                   "PySide6.QtXml", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtPdf", "PySide6.QtSql")
 SERVICE_EXCLUDE_GUI = ("PySide6", "shiboken6", "dialogs", "theme", "pdf_editor", "client")
+# ab 2.1.1: Kommandozeile der Engine (pymupdf/__main__.py: extract_objects, embedded_get) – nie gebraucht, CVE-2026-82035
+ENGINE_CLI_EXCLUDE = ("pymupdf.__main__", "fitz.__main__")
+_ENGINE_CLI_PKGS = ("pymupdf", "fitz")
+# __main__.py, __main__.pyc/.pyo, __main__.cpython-314.pyc, __main__.cpython-314.opt-1.pyc …
+_ENGINE_CLI_NAME = re.compile(r"^__main__(\.[a-z0-9_-]+)*\.py[cow]?$", re.I)
+
+
+def is_engine_cli_path(rel):
+    """
+    Ab 2.1.2: Gehört die Datei (relativer Pfad, / oder \\) zur Engine-Kommandozeile (CVE-2026-82035)?
+    Erkennt pymupdf/__main__.py, fitz/__main__.py und ihre übersetzten Fassungen – auch in __pycache__
+    (2.1.1 übersah pymupdf/__pycache__/__main__.cpython-314.pyc: der reguläre Ausdruck verlangte __main__ direkt im
+    Paketordner).
+    """
+    parts = [x for x in re.split(r"[/\\]+", str(rel)) if x]
+    if len(parts) < 2 or not _ENGINE_CLI_NAME.match(parts[-1]):
+        return False
+    if parts[-2].lower() == "__pycache__":
+        return len(parts) >= 3 and parts[-3].lower() in _ENGINE_CLI_PKGS
+    return parts[-2].lower() in _ENGINE_CLI_PKGS
+
+
+def archive_cli_modules(exe):
+    """
+    Ab 2.1.2: Module der Engine-Kommandozeile im PyInstaller-Archiv einer Programmdatei (PYZ, nicht als Datei
+    sichtbar). Rückgabe: Liste der gefundenen Modulnamen. Nicht lesbares Archiv -> RuntimeError (fail-closed: der
+    Aufrufer bricht den Bau ab, statt «nicht gefunden» anzunehmen).
+    """
+    from PyInstaller.archive.readers import pkg_archive_contents
+    try:
+        names = pkg_archive_contents(str(exe), recursive=True)
+    except Exception as ex:
+        raise RuntimeError("PyInstaller-Archiv von %s nicht lesbar (%s)" % (exe, type(ex).__name__))
+    return sorted({n for n in names if n in ENGINE_CLI_EXCLUDE or is_engine_cli_path(n.replace(".", "/") + ".py")})
+
+
+def release_cli_problems(names):
+    """Ab 2.1.2: Fundstellen der Engine-Kommandozeile in einer Liste von Paketpfaden (Programmordner, Linux-Paket)."""
+    return ["Engine-Kommandozeile im Paket (CVE-2026-82035): " + n for n in names if is_engine_cli_path(n)]
 NETWORK_EXCLUDES = ("tkinter", "urllib.request", "http.client", "ftplib", "smtplib", "ssl", "_ssl")
 
 
@@ -271,7 +337,7 @@ def build_app(version):
     appdir = DIST / NAME
     step("Programm bauen (Version %s): PDF-Dienst" % version)
     _pyinstaller(SERVICE_SCRIPT, SERVICE_DIRNAME, appdir, BUILD / "pyi-dienst", version,
-                 hidden=SERVICE_MODULES, exclude=SERVICE_EXCLUDE_GUI + NETWORK_EXCLUDES)
+                 hidden=SERVICE_MODULES, exclude=SERVICE_EXCLUDE_GUI + NETWORK_EXCLUDES + ENGINE_CLI_EXCLUDE)
     prune(appdir)
     service_msvc_runtime(service_dir(appdir))
     exe = appdir / (NAME + (".exe" if sys.platform == "win32" else ""))
@@ -428,6 +494,14 @@ def verify_bundle(appdir):
         if f.is_file() and (any(x in n for x in FORBIDDEN_BUNDLE) or n.endswith(SECRET_SUFFIXES)):
             bad.append(str(f.relative_to(appdir)))
     bad += ["Qt-Plugin ausserhalb der Positivliste: " + p for p in unexpected_plugins(appdir)]
+    bad += ["Engine-Kommandozeile im Programm (CVE-2026-82035): " + str(f.relative_to(appdir))
+            for f in appdir.rglob("*") if f.is_file() and is_engine_cli_path(f.relative_to(appdir))]
+    sexe = service_dir(appdir) / (SERVICE_DIRNAME + (".exe" if sys.platform == "win32" else ""))
+    try:                                         # ab 2.1.2: auch im Modul-Archiv der Dienst-Programmdatei
+        bad += ["Engine-Kommandozeile im Modul-Archiv des Dienstes (CVE-2026-82035): " + m
+                for m in archive_cli_modules(sexe)]
+    except RuntimeError as ex:
+        bad.append(str(ex))
     bad += engine_bundle_problems(appdir)
     bad += separation_problems(appdir)
     if bad:
@@ -449,7 +523,7 @@ def verify_bundle(appdir):
                  + "\n(Details: %s --sandbox-diagnose)" % exe.name)
     svc = st["service"][0]
     print("PDF-Dienst in der Sandbox gestartet: %s, %d innere + %d äussere Prüfungen bestanden; MuPDF %s, "
-          "JavaScript nicht eingebaut, Signier-Funktionen gesperrt (%d), PDFED-001 wirksam."
+          "JavaScript nicht eingebaut, Signier-Funktionen gesperrt (%d), PDFED-001/-002 wirksam."
           % (svc["level"], len(svc["inner"]), len(svc["outer"]), svc["engine"]["mupdf"],
              svc["engine"]["signing_blocked"]))
     print("Oberfläche: PDF-Engine nicht geladen; Qt %s, Bildleser %s, Module %s."
@@ -501,8 +575,10 @@ def selftest_problems(st, engine, windows=None):
         return p
     if not any("Positivliste" in c[0] for c in svc.get("inner") or []):
         p.append("PDF-Dienst meldet keine Prüfung der DLL-Positivliste")
+    # ab 2.1.0 Linux: das fertige Programm verlangt die volle Stufe (mit cgroup v2) – die Entwicklungsstufe ohne cgroup
+    # gibt es im fertigen Programm nicht (sandbox.dev_no_cgroup ist dort immer False)
     want_level = "windows-appcontainer" if (windows if windows is not None else sys.platform == "win32") \
-        else "linux-dev"
+        else "linux-namespaces-seccomp"
     if svc.get("level") != want_level:
         p.append("Sandbox-Stufe %s statt %s" % (svc.get("level"), want_level))
     failed = [c for c in (svc.get("inner") or []) + (svc.get("outer") or []) if not c[1]]
@@ -513,6 +589,8 @@ def selftest_problems(st, engine, windows=None):
         p.append("PDF-JavaScript in der Engine eingebaut")
     if not eng.get("redaction_position_ok"):
         p.append("Korrektur PDFED-001 im fertigen Programm nicht wirksam")
+    if not eng.get("rotated_text_ok"):
+        p.append("Korrektur PDFED-002 im fertigen Programm nicht wirksam (gedrehter Text)")
     if not eng.get("signing_blocked"):
         p.append("Signier-Funktionen der Engine nicht gesperrt")
     if engine and eng.get("mupdf") != engine["lock"]["mupdf"]["version"]:
@@ -622,6 +700,10 @@ def prune(appdir, windows=None):
             if not any(d.iterdir()):
                 d.rmdir()
     for f in list(appdir.rglob("*")):
+        if f.is_file() and is_engine_cli_path(f.relative_to(appdir)):       # ab 2.1.1: CVE-2026-82035 (2.1.2: inkl. .pyc)
+            f.unlink()
+            removed.append(str(f.relative_to(appdir)))
+            continue
         n = f.name.lower()
         if f.is_file() and any(x in n for x in FORBIDDEN_BUNDLE) and n.endswith((".dll", ".pyd", ".so", ".pyi")) \
                 or (f.is_file() and ".so." in n and any(x in n for x in FORBIDDEN_BUNDLE)):
@@ -1195,6 +1277,10 @@ def engine_status():
         return 1
     if RELEASE and lock.get("reused_wheel"):
         print("Gehärtete PDF-Engine: Release verlangt einen echten Neubau.")
+        return 1
+    missing = [x for x in ENGINE_REQUIRED_PATCHES if x not in ((lock.get("mupdf") or {}).get("patches") or {})]
+    if missing:
+        print("Gehärtete PDF-Engine: vorhandener Stand ohne Korrektur %s – Neubau nötig." % ", ".join(missing))
         return 1
     print("Gehärtete PDF-Engine vorhanden: %s (MuPDF %s, gebaut %s)." % (lock["wheel"], lock["mupdf"]["version"],
                                                                          lock.get("created")))

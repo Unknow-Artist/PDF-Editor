@@ -417,6 +417,26 @@ shutil.rmtree(store, ignore_errors=True)
 dlg = dg.SignatureDialog(None)
 check("Unterschrift wird standardmässig NICHT gespeichert", not dlg.remember.isChecked()
       and not os.path.exists(store), "kein Ordner angelegt")
+if sys.platform.startswith("linux"):
+    # ab 2.1.0: unter Linux ohne Schlüsselbund (kein secret-tool) -> nichts gespeichert, keine Ersatzdatei
+    _old_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = "/nonexistent"
+    check("Linux ohne Schlüsselbund: Unterschrift wird nicht gespeichert (keine unverschlüsselte Datei)",
+          sec.signature_storage() is None and sec.save_signature(b"\x89PNG\r\n\x1a\nX") is False
+          and not os.path.exists(sec.signature_path()))
+    os.environ["PATH"] = _old_path
+
+
+class _WinSys:
+    """Den Windows-Weg (verschlüsselte Datei) auch unter Linux prüfen: security.py sieht «win32» (nur hier)."""
+    platform = "win32"
+
+    def __getattr__(self, name):
+        return getattr(sys, name)
+
+
+real_sys = sec.sys
+sec.sys = _WinSys()
 real_p, real_u = sec.protect_bytes, sec.unprotect_bytes
 sec.protect_bytes = lambda b: sec._MAGIC + bytes(x ^ 0x5A for x in b)
 sec.unprotect_bytes = lambda b: bytes(x ^ 0x5A for x in b[len(sec._MAGIC):]) if b.startswith(sec._MAGIC) else None
@@ -435,6 +455,7 @@ check("Alte unverschlüsselte Unterschrift wird migriert und gelöscht", not os.
 sec.protect_bytes = lambda b: None
 check("Ohne Verschlüsselung wird nichts gespeichert", sec.save_signature(png) is False)
 sec.protect_bytes, sec.unprotect_bytes = real_p, real_u
+sec.sys = real_sys
 
 # Verlauf abschaltbar, Netzwerkpfade werden beim Menü nicht berührt
 w.settings.setValue("recent", [r"\\server\freigabe\vertrag.pdf", path("valid.pdf")])
@@ -497,5 +518,5 @@ w.svc.shutdown()
 QSettings("Timo-Test", "PDF Editor Test").clear()
 shutil.rmtree(WORK, ignore_errors=True)
 failed = [n for n, r in RESULTS if not r]
-print("\n%d/%d Sicherheitstests bestanden" % (len(RESULTS) - len(failed), len(RESULTS)))
+print("\n%d/%d Tests bestanden (Sicherheitstests)" % (len(RESULTS) - len(failed), len(RESULTS)))
 sys.exit(1 if failed else 0)

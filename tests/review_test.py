@@ -17,6 +17,10 @@ Regressionstests zu den Befunden der Sicherheitsüberprüfung (ab 1.9.1), angepa
       behauptet oder einen Fehler meldet, wird abgelehnt
   B7  Schwärzung verschiebt nachfolgenden Text nicht (Regression in MuPDF 1.28.5–1.28.7, Korrektur PDFED-001)
   B8  Änderungsnachweis über den Dateiinhalt
+  B9  (ab 2.1.0) Menübefehle reichen den checked-Wert von QAction.triggered nicht als Parameter weiter
+      (vorher: «Endgültig schwärzen…» über Menü/Strg+Umschalt+Q übersprang die Sicherheitsabfrage, weil
+      confirm=False ankam; «Speichern unter…» brach mit TypeError ab)
+  B10 (ab 2.1.0) Gedrehter Text wird gedreht gezeichnet (Korrektur PDFED-002, FreeType 2.15.0 ULABS)
 
 Nur mit selbst erzeugten Testdateien in einem temporären Ordner. Aufruf: python tests/review_test.py
 """
@@ -259,15 +263,14 @@ bomb.update_stream(x, b"".join(chunks), compress=False)
 bomb.xref_set_key(x, "Filter", "/FlateDecode")
 bomb.save(path("bomb.pdf"))
 del chunks, bomb
-import resource  # noqa: E402
-before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+before = ts.peak_rss_kb()
 MSGS.clear()
 opened = w.open_file(path("bomb.pdf"))
 unc_b = []
 if opened:
     w.redact_rect(0, D()[0].search_for(S2)[0])
     _, unc_b = w._audit()
-after = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+after = ts.peak_rss_kb()
 check("Entpack-Bombe im Anhang: im Dienst abgefangen (abgelehnt oder «nicht geprüft»)",
       (not opened and MSGS) or any("bombe.txt" in u or "Anhänge" in u for u in unc_b), unc_b or MSGS[-1:])
 check("…und die Oberfläche wurde nicht belastet (< 200 MB mehr Speicher)", after - before < 200 * 1024,
@@ -366,7 +369,7 @@ FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_service.py
 real_cmd = sandbox.service_command
 for mode, label in (("luege", "Dienst behauptet Sandbox, ist aber nicht isoliert"),
                     ("meldet_fehler", "Dienst meldet eine nicht bestandene Prüfung")):
-    sandbox.service_command = lambda mode=mode: [sys.executable, "-I", FAKE, ts.ROOT, mode]
+    sandbox.service_command = lambda mode=mode: [sandbox.source_python(), "-I", FAKE, ts.ROOT, mode]
     c = client.ServiceClient()
     try:
         c.start()
@@ -385,7 +388,7 @@ check("…über die Oberfläche: nichts geöffnet, verständliche Meldung, kein 
                                             for m_ in MSGS), [m_[1][:100] for m_ in MSGS[-1:]])
 w2.svc.kill()
 ok = w2.open_file(path("b5.pdf"))
-check("Mit echter Sandbox danach normal", ok is True and w2.svc.sandbox_report["level"] == "linux-dev"
+check("Mit echter Sandbox danach normal", ok is True and w2.svc.sandbox_report["level"] == sandbox.expected_level()
       if sys.platform.startswith("linux") else ok is True)
 w2.modified = False
 w2.svc.shutdown()
@@ -423,6 +426,38 @@ open(pf, "wb").write(b"%PDF-1.7 BBBB")                          # gleiche Gröss
 os.utime(pf, ns=(st.st_atime_ns, st.st_mtime_ns))               # gleiche Änderungszeit
 check("Inhalt geändert bei gleicher Grösse und Zeit: erkannt", sec.fingerprint_changed(fp, pf))
 check("Unverändert: kein Fehlalarm", not sec.fingerprint_changed(sec.file_fingerprint(pf), pf))
+
+# =========================================================================
+print("\n== B9: Menübefehle ohne checked-Wert (Sicherheitsabfrage beim Schwärzen) ==")
+import ast  # noqa: E402
+_src = open(os.path.join(os.path.dirname(pe.__file__), "pdf_editor.py"), encoding="utf-8").read()
+_tree = ast.parse(_src)
+_params = {}
+for _c in [n for n in _tree.body if isinstance(n, ast.ClassDef)]:
+    for _f in _c.body:
+        if isinstance(_f, ast.FunctionDef) and len(_f.args.args) > 1:
+            _params[_f.name] = [a.arg for a in _f.args.args[1:]]
+_direct = []
+for _n in ast.walk(_tree):
+    if (isinstance(_n, ast.Call) and isinstance(_n.func, ast.Attribute) and _n.func.attr == "connect"
+            and isinstance(_n.func.value, ast.Attribute) and _n.func.value.attr in ("triggered", "clicked")
+            and _n.args and isinstance(_n.args[0], ast.Attribute) and isinstance(_n.args[0].value, ast.Name)
+            and _n.args[0].value.id == "self" and _n.args[0].attr in _params):
+        _direct.append("%s (Zeile %d)" % (_n.args[0].attr, _n.lineno))
+check("Kein triggered/clicked direkt an eine Methode mit Parametern", not _direct, ", ".join(_direct))
+_seen = []
+_orig_apply = pe.MainWindow.apply_redaction_marks
+try:
+    pe.MainWindow.apply_redaction_marks = lambda self, confirm=True: _seen.append(confirm)
+    _a = w._act("Test", w.apply_redaction_marks)
+    _a.trigger()
+finally:
+    pe.MainWindow.apply_redaction_marks = _orig_apply
+check("Menüaktion «Endgültig schwärzen…» ruft mit Sicherheitsabfrage auf (confirm=True)", _seen == [True], str(_seen))
+
+# =========================================================================
+print("\n== B10: Gedrehter Text (Korrektur PDFED-002) ==")
+check("Engine zeichnet um 45° gedrehten Text gedreht und in richtiger Grösse", eng.rotated_text_selftest())
 
 w.modified = False
 w.svc.shutdown()

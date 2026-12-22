@@ -24,7 +24,8 @@ ts.allow_dev_engine()
 
 LOCK = os.path.join(ts.ROOT, "engine-build.lock.json")
 print("\n== Gebaute Engine (Lock) ==")
-lock = json.load(open(LOCK, encoding="utf-8")) if os.path.exists(LOCK) else {}
+import enginelock  # noqa: E402  (ab 2.1.0: Eintrag der laufenden Plattform; Windows unverändert)
+lock = (enginelock.select(json.load(open(LOCK, encoding="utf-8"))) or {}) if os.path.exists(LOCK) else {}
 hb = next((t for t in lock.get("thirdparty", []) if t.get("name") == "HarfBuzz"), {})
 check("HarfBuzz in der gebauten Engine: 13.1.1", hb.get("version") == "13.1.1", hb.get("version"))
 fixes = (lock.get("thirdparty_required_fixes") or {}).get("thirdparty/harfbuzz", {})

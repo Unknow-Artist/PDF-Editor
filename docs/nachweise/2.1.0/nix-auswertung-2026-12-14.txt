@@ -1,0 +1,58 @@
+# Nix-Auswertung (nix 2.34.6, nixpkgs nixos-25.11 als lokaler Klon) – 14.12.2026
+# Bauen war in der Prüfumgebung NICHT möglich (cache.nixos.org gesperrt) – geprüft ist Auswertung/Instanziierung.
+$ nix eval .#packages.x86_64-linux.pymupdf-gehaertet.drvPath
+"/nix/store/w5wjd93w2nrx883gs7ajnx69n66lxsrh-python3.13-pymupdf-1.28.2.drv"
+$ nix eval .#packages.x86_64-linux.pdf-editor.drvPath
+"/nix/store/96khpslvzcqnvp1rminymdj348aw0hmm-pdf-editor-2.1.0.drv"
+$ nix eval .#packages.x86_64-linux.pdf-editor-systemd.drvPath
+"/nix/store/bbrxqb66drsby269ikqc2kmsgam4bhkn-pdf-editor-systemd-2.1.0.drv"
+$ NixOS-System mit programs.pdf-editor.enable + systemdDienst: Unit-Datei
+[Unit]
+CollectMode=inactive-or-failed
+Description=PDF Editor – isolierter PDF-Dienst (Verbindung %i)
+
+[Service]
+Environment="LANG=C.UTF-8"
+Environment="LOCALE_ARCHIVE=/nix/store/49vhlwl9gib4vavpd64klpz4l5nwz3g5-glibc-locales-2.40-224/lib/locale/locale-archive"
+Environment="PATH=/nix/store/hqkszxk2c0cxvd04xa4gsaqs182dw8l2-coreutils-9.8/bin:/nix/store/8xhaz2ysixijy8sgzmwmhlialqqind1p-findutils-4.10.0/bin:/nix/store/k3wiv3qqa4y0im5v1iq2jy4h9cm32dfc-gnugrep-3.12/bin:/nix/store/4zi0y6cmpjnbhmgrx7vfgqkyv5z1z4z0-gnused-4.9/bin:/nix/store/ckb44g2gn1ma5y47kh2bhk0zximhgqyi-systemd-258.7/bin:/nix/store/hqkszxk2c0cxvd04xa4gsaqs182dw8l2-coreutils-9.8/sbin:/nix/store/8xhaz2ysixijy8sgzmwmhlialqqind1p-findutils-4.10.0/sbin:/nix/store/k3wiv3qqa4y0im5v1iq2jy4h9cm32dfc-gnugrep-3.12/sbin:/nix/store/4zi0y6cmpjnbhmgrx7vfgqkyv5z1z4z0-gnused-4.9/sbin:/nix/store/ckb44g2gn1ma5y47kh2bhk0zximhgqyi-systemd-258.7/sbin"
+Environment="PDFEDITOR_SERVICE=1"
+Environment="TZDIR=/nix/store/qa63hibyghja8i40f907q9g97cvkdw8c-tzdata-2026b/share/zoneinfo"
+AmbientCapabilities=
+CPUQuota=100%
+CapabilityBoundingSet=
+DynamicUser=true
+ExecStart=/nix/store/3sd5xhb648ankj91cfgz339gizs4054y-python3-3.13.12-env/bin/python3 -I /nix/store/n8xdq7b9ihs4v1vhancjgg5j77y1d5iv-pdf-editor-systemd-2.0.2/share/pdf-editor/pdf_service.py --pdf-service
+IPAddressDeny=any
+KeyringMode=private
+LockPersonality=true
+MemoryDenyWriteExecute=true
+MemoryMax=4294967296
+MemorySwapMax=0
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+ProtectSystem=strict
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=user mnt net ipc uts pid cgroup
+RestrictRealtime=true
+RestrictSUIDSGID=true
+StandardError=null
+StandardInput=socket
+StandardOutput=socket
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete @debug @cpu-emulation @raw-io @reboot @swap @module @clock @setuid @chown @keyring
+SystemCallFilter=unshare mount umount2 pivot_root sethostname capset prlimit64 setrlimit landlock_create_ruleset landlock_add_rule landlock_restrict_self
+TasksMax=16
+Type=simple
+UMask=0077

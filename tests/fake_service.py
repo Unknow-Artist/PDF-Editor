@@ -40,6 +40,13 @@ REAL = MODE in ("haengt", "absturz", "abbruch", "unsinn") + EVIL
 if REAL and sys.platform.startswith("linux"):
     import sandbox
     sandbox.apply_linux_self_sandbox()
+if REAL and sys.platform == "win32":
+    # ab 2.1.2: wie pdf_service.py – ACG (kein dynamischer Code) selbst einschalten; sonst lehnt die Oberfläche den
+    # Testdienst schon bei der Prüfung von aussen ab, und die eigentlichen Fälle (Hänger, falsche Antworten) wurden
+    # unter Windows gar nicht erreicht
+    import sandbox
+    if not sandbox.enable_dynamic_code_prohibition():
+        sys.exit(3)
 obj, _ = ipc.read_frame(read, ipc.KIND_REQUEST, max_payload=0)
 args = protocol.OPS["hello"].req(obj["args"], "$.args")
 if REAL:
@@ -49,11 +56,12 @@ else:
     checks = [["Netzwerk vom Betriebssystem gesperrt", True, "behauptet"],
               ["Benutzerdatei nicht lesbar", MODE != "meldet_fehler", "behauptet"],
               ["Programmstart gesperrt", True, "behauptet"]]
-report = {"platform": sys.platform[:40], "level": "windows-appcontainer" if os.name == "nt" else "linux-dev",
+import sandbox  # noqa: E402
+report = {"platform": sys.platform[:40], "level": sandbox.expected_level(),
           "pid": os.getpid(), "checks": checks}
 result = {"nonce": args["nonce"], "version": ipc.PROTO_VERSION, "sandbox": report,
           "engine": {"pymupdf": "1.28.2", "mupdf": "1.28.7", "js_compiled": False, "signing_blocked": 1,
-                     "redaction_position_ok": True}}
+                     "redaction_position_ok": True, "rotated_text_ok": True}}
 ipc.write_frame(write, ipc.KIND_RESPONSE, {"id": obj["id"], "op": "hello", "ok": True, "result": result})
 if REAL:
     while True:

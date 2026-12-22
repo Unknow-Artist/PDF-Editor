@@ -10,14 +10,17 @@ Grenzen prüfen, dort dekodieren).
 Windows: direkt über die Win32-Zwischenablage (ctypes, kein Qt-Konverter): zuerst das registrierte Format «PNG»,
 sonst CF_DIBV5 bzw. CF_DIB – ein DIB ist eine BMP-Datei ohne die 14 Byte Dateikopf; der Kopf wird hier nur
 berechnet und vorangestellt (keine Pixelverarbeitung).
-Andere Systeme (nur Entwicklung): kodierte MIME-Daten (image/png …) über Qt, ohne imageData().
+Linux (ab 2.1.0, Wayland und X11 gleichermassen): kodierte MIME-Daten (image/png, image/jpeg, image/bmp bzw.
+image/x-bmp/x-ms-bmp, image/gif, image/tiff) über Qt (QClipboard.mimeData) – OHNE imageData(), also ohne
+Qt-Bilddecoder. Unter Wayland liefert der Compositor die Zwischenablage nur dem Fenster mit dem Fokus; unter X11 kann
+jedes Programm der Sitzung die Zwischenablage lesen (darum die X11-Warnung, linuxgui.py).
 """
 import struct
 import sys
 
 from limits import MAX_IMAGE_BYTES
 
-ENCODED_MIME = ("image/png", "image/jpeg", "image/bmp", "image/gif", "image/tiff")
+ENCODED_MIME = ("image/png", "image/jpeg", "image/bmp", "image/x-bmp", "image/x-ms-bmp", "image/gif", "image/tiff")
 CF_DIB, CF_DIBV5 = 8, 17
 
 
@@ -97,6 +100,11 @@ def raw_image(mime_data=None):
     """Kodierte Bildbytes aus der Zwischenablage oder None. Dekodiert NICHTS (das macht der PDF-Dienst)."""
     if sys.platform == "win32":                               # pragma: no cover - nur Windows
         return _windows_clipboard()
+    return mime_image(mime_data)
+
+
+def mime_image(mime_data):
+    """Kodierte Bildbytes aus Qt-MIME-Daten (Linux; unter Windows nur im Prüfstand) – ohne imageData()."""
     if mime_data is None:
         return None
     for fmt in ENCODED_MIME:

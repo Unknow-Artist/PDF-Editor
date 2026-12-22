@@ -70,7 +70,7 @@ MAX_VERIFY_IMAGES_PIXELS = 2_000_000_000       # Bildabgleich: alle Bilder zusam
 # PDF-Dienst (Sandbox) – vom Betriebssystem durchgesetzt
 # --------------------------------------------------------------------------
 SERVICE_MEMORY_MB = 4096                  # Windows: Job-Objekt (Prozess- und Jobspeicher)
-LINUX_MEMORY_MB = 6144                    # Linux-Entwicklung: Adressraum (RLIMIT_AS)
+LINUX_MEMORY_MB = 6144                    # Linux: Adressraum (RLIMIT_AS) – zusätzlich zu memory.max (cgroup v2)
 # Rechenzeit: jede Dienst-Anfrage hat eine eigene Zeitgrenze (protocol.py, Op.timeout). Wird sie überschritten,
 # beendet die Oberfläche den Dienst (Job-Objekt) und startet bei Bedarf einen neuen.
 # Ab 2.0.2 zusätzlich: harte CPU-Obergrenze des Dienst-Jobs (Windows, vom Betriebssystem durchgesetzt) in Prozent
@@ -79,6 +79,13 @@ LINUX_MEMORY_MB = 6144                    # Linux-Entwicklung: Adressraum (RLIMI
 # Bewusst KEINE Grenze der Gesamt-CPU-Zeit je Prozess: der Dienst lebt so lange wie das Fenster, eine solche
 # Grenze würde lange Sitzungen ohne Sicherheitsgewinn abbrechen (die Zeitgrenze je Anfrage deckt das ab).
 SERVICE_CPU_RATE_PERCENT = 50
+# ab 2.1.0 (Linux, cgroup v2 statt Job-Objekt): SERVICE_MEMORY_MB -> memory.max (dazu memory.swap.max = 0),
+# SERVICE_CPU_RATE_PERCENT -> cpu.max (Anteil an ALLEN Kernen, gleiche Bedeutung wie unter Windows),
+# SERVICE_PIDS_MAX -> pids.max. Der Dienst besteht aus dem Wächterprozess und dem eigentlichen Dienst (PID 1 im
+# eigenen PID-Namensraum); neue Prozesse verbietet zusätzlich seccomp, Threads der Engine bleiben möglich.
+SERVICE_PIDS_MAX = 16
+# Offene Dateien des Dienstes (RLIMIT_NOFILE): Pipes, Engine-Bibliotheken, Python-Module beim Import.
+SERVICE_NOFILE = 256
 
 
 def consistency_problems():
@@ -108,4 +115,10 @@ def consistency_problems():
         p.append("MAX_STREAM_DECODE kleiner als MAX_SCAN_STREAM")
     if not 10 <= SERVICE_CPU_RATE_PERCENT <= 100:
         p.append("SERVICE_CPU_RATE_PERCENT (%d) muss zwischen 10 und 100 liegen" % SERVICE_CPU_RATE_PERCENT)
+    if not 2 <= SERVICE_PIDS_MAX <= 64:
+        p.append("SERVICE_PIDS_MAX (%d) muss zwischen 2 und 64 liegen (Wächter + Dienst + Threads)" % SERVICE_PIDS_MAX)
+    if not 64 <= SERVICE_NOFILE <= 4096:
+        p.append("SERVICE_NOFILE (%d) muss zwischen 64 und 4096 liegen" % SERVICE_NOFILE)
+    if LINUX_MEMORY_MB < SERVICE_MEMORY_MB:
+        p.append("LINUX_MEMORY_MB (Adressraum) kleiner als SERVICE_MEMORY_MB (cgroup-Speichergrenze)")
     return p

@@ -203,9 +203,14 @@ def _engine_constants():
 def load_engine_lock():
     try:
         with open(os.path.join(ROOT, "engine-build.lock.json"), encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
     except (OSError, ValueError):
         return None
+    # Aufruf mit -I mit -I auf (isoliert): dann liegt der Projektordner NICHT im Importpfad
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    import enginelock                       # ab 2.1.0: Windows unverändert (oberste Ebene), Linux: platforms[...]
+    return enginelock.select(data)
 
 
 # --------------------------------------------------------------------------

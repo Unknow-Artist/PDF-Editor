@@ -124,6 +124,11 @@ def clean_data(d):
         # nur installierte Schriften zulassen (keine beliebigen Pfade aus fremden PDFs)
         if path in _known_fonts():
             out["font"] = {"path": path, "name": _text(str(font.get("name", ""))[:200])}
+            va = font.get("variants")
+            if isinstance(va, dict):         # ab 2.1.0: Fett/Kursiv-Dateien derselben Schrift (auch nur installierte)
+                va = {k: va[k] for k in ("b", "i", "bi") if isinstance(va.get(k), str) and va[k] in _known_fonts()}
+                if va:
+                    out["font"]["variants"] = va
     out["size"] = _num(d.get("size"), 2, 400, 12)
     out["color"] = _color(d.get("color"))
     out["align"] = int(_num(d.get("align"), 0, 2, 0))
@@ -139,6 +144,9 @@ def clean_data(d):
     out["w"] = _num(d.get("w"), 1, 1e5, 100)
     out["h"] = _num(d.get("h"), 1, 1e5, 20)
     out["line_gap"] = _num(d.get("line_gap"), 0.8, 3.0, 1.25)
+    tabs = d.get("tabs")
+    if isinstance(tabs, list) and tabs and out["kind"] == "text":     # ab 2.1.0: eigene Tabstopps (pt)
+        out["tabs"] = sorted({round(_num(t, 0.5, 1e4, 0.5), 2) for t in tabs[:te.MAX_TABS]})
     return out
 
 
@@ -161,6 +169,15 @@ def _load(doc, xref):
 PAD = 3.0
 
 
+def _tabs(data, size):
+    """Eigene Tabstopps – bei automatisch verkleinerter Schrift im gleichen Verhältnis mitverschoben."""
+    tabs = data.get("tabs")
+    if not tabs:
+        return None
+    f = size / max(data["size"], 0.1)
+    return [t * f for t in tabs]
+
+
 def build(data):
     """Layout des Inhalts: (items, inhalt_breite, inhalt_höhe, schriftgrösse)."""
     size = data["size"]
@@ -171,13 +188,13 @@ def build(data):
     if data["wrap"]:
         width = max(data["w"] - 2 * PAD - (data["border_width"] if data["border"] else 0), 5)
     items, w, h = te.layout_rich(data["segs"], data["font"], size, width, data["align"],
-                                         data["line_gap"])
+                                 data["line_gap"], _tabs(data, size))
     if data["wrap"] and data["autofit"]:
         inner_h = data["h"] - 2 * PAD - (data["border_width"] if data["border"] else 0)
         while size > 4 and h > inner_h:
             size = round(size - 0.5, 1)
             items, w, h = te.layout_rich(data["segs"], data["font"], size, width, data["align"],
-                                         data["line_gap"])
+                                         data["line_gap"], _tabs(data, size))
     return items, (width if width else w), h, size
 
 

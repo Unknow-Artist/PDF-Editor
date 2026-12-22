@@ -1,0 +1,38 @@
+{
+ "dienst_starts": 84,
+ "dienst": {
+  "brk": 3210,
+  "close": 14991,
+  "connect": 84,
+  "exit_group": 2,
+  "fstat": 23363,
+  "futex": 168,
+  "getdents64": 840,
+  "getpid": 168,
+  "getrandom": 249,
+  "ioctl": 12457,
+  "lseek": 21165,
+  "lstat": 11588,
+  "mmap": 5003,
+  "mprotect": 672,
+  "mremap": 14,
+  "munmap": 634,
+  "newfstatat": 252,
+  "openat": 16083,
+  "prctl": 84,
+  "prlimit64": 336,
+  "read": 40178,
+  "readlink": 588,
+  "rt_sigaction": 56,
+  "socket": 252,
+  "stat": 56854,
+  "uname": 168,
+  "write": 2946
+ },
+ "waechter": {
+  "close": 84,
+  "exit_group": 2,
+  "wait4": 84
+ },
+ "sigsys": []
+}

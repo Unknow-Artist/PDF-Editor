@@ -2,6 +2,100 @@
 
 Ältere Versionen: `docs/AENDERUNGEN_*.md`.
 
+
+## 2.1.2 – 22.12.2026 (NICHT FREIGEGEBEN)
+
+Details: `docs/AENDERUNGEN_2.1.2.md`, `docs/SECURITY_AUDIT_2.1.2.md`, `docs/SECURITY_TEST_RESULTS_2.1.2.md`.
+
+### Sicherheit
+- **Textgruppierung:** feste Grenzen für Arbeit, Speicher, Kandidaten und Zeit; NaN/∞/riesige Masse werden übergangen; eigene Textfelder werden über ein Raster ausgeschlossen. Die langsamste Angriffsform braucht 3.1 s statt über 4 min.
+- **Aktive Inhalte:** `/S` als Verweis wird erkannt und entfernt; unbekannte Werte und abgeschnittene Prüfungen gelten als «nicht vollständig überprüft»; die Bereinigung meldet alle übrig gebliebenen Arten.
+- **CVE-2026-82035:** Die Erkennung der Engine-Kommandozeile umfasst jetzt `__pycache__`, `.pyc`/`.pyo`, `fitz`, das PyInstaller-Archiv und das Linux-Paket.
+- **Linux W^X ohne MDWE:** `noexec` für Geräte und die Wurzel; Pflichtproben für `/proc/self/mem` und `/dev/zero` (unter Linux nicht laufzeitgetestet).
+- **PDF-Engine Windows:** PDFED-003. Lange Textabschnitte wachsen linear statt quadratisch.
+
+### Fehlerbehebungen
+- Windows 11: Der PDF-Dienst startet wieder (`DETACHED_PROCESS` statt `CREATE_NO_WINDOW`).
+- Kein Fehlalarm «nicht vollständig überprüft» mehr bei PDFs mit Lesezeichen.
+- Geschriebener Text lässt sich in der gespeicherten PDF korrekt suchen und kopieren (ToUnicode).
+- Die Statusleiste nennt den Grund, wenn Text wegen der Schutzgrenzen nicht bearbeitbar ist.
+
+### Tests
+- Die Tests verwenden eigene Einstellungen statt der Registry; Übersprungenes zählt nie als bestanden; neu ist `v212_test.py`.
+
+
+## 2.1.1 – 22.12.2026 (nicht freigegeben)
+
+### Sicherheit
+- **W^X unter Linux ohne MDWE gleichwertig:** seccomp sperrt das nachträgliche Ausführbarmachen von Speicher (RW → RX über `mprotect`/`pkey_mprotect`) und anonymen ausführbaren Speicher; vier Pflichtproben im Dienst; ehrliche Meldung ohne MDWE.
+- **Verkettete Aktionen (`/Next`)** werden vollständig erkannt und beim Bereinigen entfernt (vorher blieb z. B. JavaScript hinter einem harmlosen Sprung erhalten).
+- **CVE-2026-82035 (PyMuPDF):** Kommandozeile der Engine nicht mehr im Programm, Pflichtprüfung im Dienst.
+- **CVE-Liste:** KI-gestützte Bewertungen brauchen die Bestätigung des Inhabers (auch für Python-Pakete); der Release ist bis dahin blockiert.
+
+### Stabilität
+- Textgruppierung ohne quadratische Laufzeit (50'000 Textteile: 1 s statt ~10 min), Obergrenzen; Seiteninformation robust bei zerstückeltem Text.
+- Seitentext direkt unter einem eigenen Textfeld wieder bearbeitbar.
+
+### Sonstiges
+- `TAB_EM` zentral in `fonts.py`; neue Tests (`wx_test`, `cve_82035_test`, `textblocks_perf_test`, `malicious_pdf_test`).
+- Details: `docs/AENDERUNGEN_2.1.1.md`, `docs/SECURITY_AUDIT_2.1.1.md`.
+
+## 2.1.0 – 14.12.2026 (Linux/NixOS, gehärtete Dienst-Sandbox – **nicht** als Release freigegeben)
+
+Details: `docs/AENDERUNGEN_2.1.0.md`, `docs/SECURITY_LINUX_NIXOS_SANDBOX.md`. Keine Windows-Schutzmassnahme
+abgeschwächt. Der Windows-Test auf der VM hat Fehler gefunden (unten unter «Behoben»). Deshalb baut `build.bat`
+die Windows-Engine mit der Korrektur PDFED-002 beim nächsten Lauf automatisch neu.
+
+### Linux und NixOS
+- **Gehärtete PDF-Engine für Linux:** MuPDF 1.28.7 ohne PDF-JavaScript als `linux_x86_64`-Wheel; Lock je Plattform (`platforms."linux-x86_64"` mit Toolchain und SHA-256 jeder `.so`).
+- **PDF-Dienst-Sandbox unter Linux, strenger als der AppContainer:**
+  - Eigener User-, Mount-, Netz-, IPC-, UTS-, PID- und cgroup-Namensraum.
+  - `pivot_root` in ein leeres tmpfs mit read-only-Binds nur des Nötigen; leeres Netz (kein Loopback).
+  - Landlock; alle Capabilities abgegeben; W^X (`PR_SET_MDWE`).
+  - cgroup v2 statt Job-Objekt (Speicher, Swap 0, CPU 50 %, pids).
+  - **seccomp-bpf-Positivliste**, empirisch mit `strace` ermittelt; alles andere beendet den Dienst.
+  - Jede Massnahme wird innen und aussen geprüft; fail-closed.
+- **Nachweis:** Selbst Schadcode im Dienst kann keine Benutzerdateien lesen, nichts schreiben, nicht ins Netz, kein Programm starten, nicht neu starten, nichts einhängen und keinen fremden Prozess steuern (`tests/linux_sandbox_test.py`, 104 Prüfungen).
+- **NixOS:** System- und Schriftordner aus der tatsächlichen Umgebung statt FHS-Annahmen; im Paket die exakte Laufzeit-Closure. Dazu Nix-Flake (`buildPythonApplication`, `autoPatchelfHook`, Engine-SHA-256 gegen den Lock) und NixOS-Modul, optional mit socket-aktivierter, gehärteter systemd-Unit (`DynamicUser`, `PrivateNetwork`, `SystemCallFilter` …).
+- **Linux-Build:** `build_linux.py` (PyInstaller onedir, `.so`-Positivliste, `SHA256SUMS`, Signatur per `ssh-keygen`), `packaging/linux/install.sh` (root-eigen nach `/opt/pdf-editor`, Besitzprüfung), AppArmor-Profil für Ubuntu ≥ 23.10.
+- **Oberfläche:** Wayland bevorzugt; unter X11 eine sichtbare Sicherheitswarnung; Zwischenablage-Bilder unter Wayland und X11 ohne Qt-Decoder.
+
+### Neu (Linux/Nix, aus den GitHub-Issues)
+- Unterschrift unter Linux im **Schlüsselbund** (Secret Service über `secret-tool`). Ohne Schlüsselbund wird weiterhin nichts gespeichert.
+- **Geschützte Ansicht unter Linux:** Herkunftsattribut `user.xdg.origin.url`, Download-Ordner und Netzwerk-Einbindungen.
+- **Menüeintrag und Symbol** (`.desktop`, PDF-MIME-Typ), `nix profile install` legt den PDF Editor ins Startmenü.
+- Flake: **`flake.lock`**, **`nix develop`**, Variante **Python 3.14**, `secret-tool` im Paket, keine Bauwerkzeuge im Paket.
+- **CI:** `.github/workflows/linux-nix.yml` (Actions auf Commit-SHAs).
+- **Doku:** `docs/LINUX_UNTERSCHIEDE.md` beschreibt, was unter Linux anders ist oder fehlt, und warum.
+
+### Text (Rückmeldung vom 21.12.2026)
+- **Tabulatoren** bleiben erhalten: echte Tabstopps (alle 3 Geviert, wie Word) statt eines Leerzeichens; Dialog und Direkteingabe zeigen dieselben Abstände.
+- **Bestehenden Text bearbeiten** übernimmt die Schrift des Originals (gleichnamige installierte Schrift inkl. Fett/Kursiv), Grösse, Farbe und Zeilenabstand; Spalten werden zu Tabulatoren an der ursprünglichen Stelle.
+- **Direkteingabe «T+ Text»:** ganzer Text sichtbar (vorher «1000» als «000»), sauberer gleichmässiger Punkterahmen.
+- **Leere Textfelder** werden beim Klick daneben gelöscht (Strg+Z = zurück).
+- Behoben: Seitentext direkt unter einem eigenen Textfeld liess sich nicht bearbeiten («kein bearbeitbarer Text»). Gefunden auf der Windows-VM am 22.12.
+- Details: `docs/AENDERUNGEN_2.1.0.md`, Abschnitt 13.
+
+### Behoben (Nix-Paket, erster Start auf NixOS)
+- Die Oberfläche startete auf NixOS nicht («nicht zugelassene oder veränderte Programmbibliothek»). Gründe: `linux-pfade.json` enthielt einzelne Dateien der Closure, `/memfd:wayland-cursor` galt als gelöschte Bibliothek, und Qt-Plugins der Desktop-Sitzung sowie Grafiktreiber über `/run/opengl-driver` lagen ausserhalb der Closure. Behoben, ohne eine Prüfung abzuschwächen: Ausführbarer memfd-Code und fremde Bibliotheken bleiben Verstösse. Siehe `docs/AENDERUNGEN_2.1.0.md`, Abschnitt 11.
+
+### Behoben (auch für Windows relevant)
+- **Gedrehter Text wurde als riesige, ungedrehte Buchstaben angezeigt** (z. B. Wasserzeichen 45°). Ursache: ein Klammerfehler im Makro `ULABS` von FreeType 2.15.0. Behoben mit der Engine-Korrektur **PDFED-002**, wortgleich mit FreeType-Master 3e8df65. Sie wird beim Bau, bei jedem Programmbau und im PDF-Dienst geprüft. Die gespeicherten Dateien waren nicht betroffen. Seit 2.0.2.
+- **«Markierte Bereiche endgültig schwärzen» über Menü, Strg+Umschalt+Q oder Kontextmenü übersprang die Sicherheitsabfrage.** Ursache: Qt übergab den checked-Wert der Aktion als `confirm=False`. Seit 2.0.2.
+- **«Speichern unter…» (Menü, Strg+Umschalt+S) brach mit TypeError ab.** Gleiche Ursache. Seit 2.0.2.
+- Entf in der Seitenübersicht löschte ein ausgewähltes, nicht sichtbares Textfeld einer anderen Seite. Jetzt löscht Entf dort die gewählten Seiten (mit Rückfrage); sonst nur ein sichtbares Objekt.
+- `build.bat` (`python -I build.py`) fand `enginelock` nicht und baute die Engine unnötig neu.
+- `tools/build_pymupdf.py` löschte beim Engine-Bau ganz `engine-dist/`. Jetzt ersetzt jede Plattform nur ihr eigenes Wheel, und der Lock-Eintrag der anderen Plattform bleibt erhalten.
+- Linux: Die Probe «Programmstart gesperrt» bestand bisher aus dem falschen Grund. Sie ist jetzt eine echte `fork`/`execve`-Probe.
+
+### Tests
+- Windows-VM `vpc-pdfTest-01`: Build, Setup und alle Funktionen von Hand getestet (`docs/AENDERUNGEN_2.1.0.md`, Abschnitt 10).
+- Linux-Gesamtlauf nach den Korrekturen: **893/893 bestanden** und 41/41 Sicherheitstests, 6 übersprungen (56 neue Prüfungen, u. a. NixOS-Start für PDFED-002, Sicherheitsabfrage, Speichern unter, Entf). Vorher: 837/837 bestanden, 6 übersprungen. Davon 5 nur unter Windows; 1 cgroup am echten Dienst, weil die Prüfumgebung kein cgroup v2 hat.
+- Neu: `tests/linux_sandbox_test.py`, `tests/sandbox_escape_probe.py`, `tools/seccomp_trace.py`.
+
+### Bekannt / offen
+- cgroup v2, Nix-Paketbau und systemd-Socket-Modus konnten in der Prüfumgebung nicht live laufen (geprüft: Logik, Auswertung, Unit-Syntax). Ausserdem offen: aarch64, AppImage und ein Windows-Build von 2.1.0 (Testplan unverändert). Siehe `docs/AENDERUNGEN_2.1.0.md`, Abschnitt 9.
+
 ## 2.0.2 – 08.12.2026 (Sicherheitsüberarbeitung, **nicht** als Release freigegeben)
 
 Details: `SECURITY_AUDIT.md`, `SECURITY_FIXES.md`. Keine Abhängigkeit geändert.

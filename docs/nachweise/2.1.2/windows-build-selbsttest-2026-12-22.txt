@@ -1,0 +1,8 @@
+=== Programm prüfen (Bestandteile, Engine, Sandbox-Selbsttest) ===
+PDF-Dienst in der Sandbox gestartet: windows-appcontainer, 30 innere + 36 äussere Prüfungen bestanden; MuPDF 1.28.7, JavaScript nicht eingebaut, Signier-Funktionen gesperrt (15), PDFED-001/-002 wirksam.
+Oberfläche: PDF-Engine nicht geladen; Qt 6.11.3, Bildleser bmp, pbm, pgm, png, ppm, xbm, xpm, Module PySide6.QtCore, PySide6.QtGui, PySide6.QtWidgets.
+
+=== Bibliotheken im Programm prüfen (Versionen, Abhängigkeiten, Zuordnung) ===
+144 native Dateien erfasst (Qt 6.11.3, Python 3.14.10), 0 ohne Zuordnung.
+SBOM: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\output\PDF-Editor-2.1.2-sbom.cdx.json (195 Einträge)
+Dateiliste: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\output\PDF-Editor-2.1.2-dateien.txt

@@ -1,13 +1,13 @@
 # PDF Editor
 
-Windows-Programm zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärzen und Verwalten** von PDFs – komplett **offline**, ohne Konto, ohne Telemetrie.
+Programm für Windows und (ab 2.1.0) Linux/NixOS zum **Lesen, Bearbeiten, Kommentieren, Unterschreiben, Schwärzen und Verwalten** von PDFs – komplett **offline**, ohne Konto, ohne Telemetrie.
 
 ![Hauptfenster](docs/screenshots/hauptfenster.png)
 
 | | |
 |---|---|
-| **Version** | 2.0.2 (Sicherheitsüberarbeitung, noch nicht freigegeben – siehe `SECURITY_AUDIT.md`) |
-| **Plattform** | Windows 10 / 11, 64 Bit |
+| **Version** | 2.1.2 (Sicherheits- und Fehlerbehebungsversion auf Basis von 2.1.1, **nicht freigegeben** – siehe `docs/AENDERUNGEN_2.1.2.md` und `RELEASE_CHECKLIST.md`) |
+| **Plattform** | Windows 10 / 11, 64 Bit · Linux x86_64 (cgroup v2, Wayland empfohlen) · NixOS (Flake) |
 | **Oberfläche** | Deutsch, helles und dunkles Design |
 
 ---
@@ -59,6 +59,53 @@ Ist noch kein Setup vorhanden, lässt es sich aus diesem Ordner erstellen:
 > **Stand 2.0.2 (08.12.2026):** Sicherheitsüberarbeitung im Quelltext (geschützte Ansicht, sicheres Ersetzen beim Speichern, CPU-Grenze des Dienstes u. a. – `CHANGELOG.md`, `SECURITY_AUDIT.md`). **Unter Windows noch nicht gebaut und nicht getestet**; Testplan: `SECURITY_TESTPLAN_WINDOWS.md`, Freigabe: `RELEASE_CHECKLIST.md`. Die Dateinamen unten (`…-2.0.1.exe`) ändern sich mit dem nächsten Build auf 2.0.2.
 >
 > **Stand 2.0.1:** Am 08.12.2026 unter Windows 11 Pro 26H2 gebaut; Sandbox-Selbsttest (AppContainer, 26 innere + 34 äussere Prüfungen) und DLL-Positivliste bestanden. Noch offen: Tests als Standardbenutzer und mit Virenschutz, manuelle Tests, Setup/Update/Deinstallation (siehe `docs/SECURITY_AUDIT_2.0.1.md`). Bricht der Build beim Sandbox-Selbsttest ab, ist das gewollt (kein unsicherer Rückfall); Diagnose: `dist\PDF-Editor\PDF-Editor.exe --sandbox-diagnose`.
+
+### Linux (ab 2.1.0)
+
+**Was unter Linux anders ist oder fehlt – und warum:** `docs/LINUX_UNTERSCHIEDE.md` (Unterschrift im
+Schlüsselbund, geschützte Ansicht ohne «Mark of the Web», Qt-Stil statt Desktop-Design, kein Flatpak/AppImage …).
+Sicherheitsaufbau und Gegenüberstellung zu Windows: `docs/SECURITY_LINUX_NIXOS_SANDBOX.md`. Voraussetzungen: cgroup v2 mit systemd-Benutzersitzung (Standard auf aktuellen Distributionen), Landlock (Kernel ≥ 5.13); Ubuntu ab 23.10 braucht das AppArmor-Profil `packaging/apparmor/pdf-editor-dienst` (das Installationsskript richtet es ein).
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+python tools/build_pymupdf.py                # gehärtete Engine einmalig bauen (gcc/g++, make, git; ~10 Minuten)
+python build_linux.py --install-deps         # Pakete mit SHA-256-Prüfung + genau das Engine-Wheel laut Lock
+python pdf_editor.py                         # aus dem Quellcode starten
+python build_linux.py                        # fertiges Programm: output/PDF-Editor-2.1.0-linux-x86_64.tar.gz
+tar xzf output/PDF-Editor-2.1.0-linux-x86_64.tar.gz && sudo ./PDF-Editor-2.1.0-linux-x86_64/paket/install.sh
+```
+
+Das Installationsskript prüft `SHA256SUMS` (und die Signatur, wenn `PDFEDITOR_SIGN_ALLOWED` gesetzt ist) und installiert root-eigen nach `/opt/pdf-editor`. Unter X11 zeigt das Programm eine rote Sicherheitswarnung (X11 erlaubt Mitlesen und Bildschirmfotos) – Wayland wird bevorzugt.
+
+### NixOS / Nix ohne Systemkonfiguration (ab 2.1.0)
+
+Als normaler Benutzer ins eigene Profil installieren. Danach steht der PDF Editor in der Suche des Startmenüs und
+unter «Öffnen mit» für PDFs:
+
+```bash
+cd pdf-editor
+nix --extra-experimental-features 'nix-command flakes' profile install 'path:.'
+```
+
+Neue Version: alten Eintrag entfernen (`nix profile remove pdf-editor`), dann erneut installieren.
+
+Weitere Ausgaben des Flakes: `nix develop` (Entwicklung und Tests: `python3 tests/run_all.py`),
+`nix build .#pdf-editor-py314` (Python 3.14 wie unter Windows; übersetzt PySide6 selbst, dauert Stunden).
+`flake.lock` legt nixpkgs auf einen Commit samt Inhalts-Hash fest; CI: `.github/workflows/linux-nix.yml`.
+
+### NixOS (ab 2.1.0)
+
+```nix
+# flake.nix des Systems
+inputs.pdf-editor.url = "path:/pfad/zu/pdf-editor";
+# configuration.nix
+imports = [ pdf-editor.nixosModules.default ];
+programs.pdf-editor.enable = true;
+# optional: Dienst zusätzlich als systemd-Socket-Unit (DynamicUser, äussere Sandbox)
+# programs.pdf-editor.systemdDienst = true;  users.users.<name>.extraGroups = [ "pdf-editor" ];
+```
+
+Ohne NixOS-Modul: `nix run .#pdf-editor`. Das Flake verwendet genau das Engine-Wheel aus `engine-dist/` (SHA-256 laut Lock, sonst Abbruch) und hinterlegt die exakte Laufzeit-Closure als vertrauenswürdige Systemordner.
 
 ---
 

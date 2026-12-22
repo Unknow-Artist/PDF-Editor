@@ -14,11 +14,20 @@ import sys
 
 import pymupdf as fz
 
+# Tabstopps: EINE Definition für Vorschau (Oberfläche) und PDF (Dienst) – fonts.py ist in beiden Teilen enthalten
+# und frei von der PDF-Engine (ab 2.1.1; vorher getrennt definiert)
+from fonts import TAB_EM, MAX_TABS  # noqa: F401
+
 WIN_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-FONT_DIRS = [WIN_FONTS,
-             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
-             "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/truetype/liberation2",
-             "/usr/share/fonts/truetype/dejavu"]
+if sys.platform == "win32":
+    FONT_DIRS = [WIN_FONTS,
+                 os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")]
+else:
+    # ab 2.1.0: aus der tatsächlichen Umgebung (linuxpaths.font_dirs: linux-pfade.json -> PDFEDITOR_FONT_DIRS ->
+    # (im Dienst: von der Oberfläche übergeben) -> FHS-Standardordner); unter NixOS die Store-Pfade der Schriften. Nur root-eigene, nicht beschreibbare
+    # Ordner; keine Windows-Pfade unter Linux.
+    import linuxpaths as _lp
+    FONT_DIRS = _lp.font_dirs(discover=False)
 
 # Standardfamilien (Fett/Kursiv wählbar)
 STD_FILES = {
@@ -261,6 +270,118 @@ def block_size(lines, fs, size, line_gap=1.2):
 ANGLE_SIGN = 1    # positive Winkel = gegen den Uhrzeigersinn (im Test bestätigt)
 
 
+# --------------------------------------------------------------------------
+# ab 2.1.2: ToUnicode der geschriebenen Schriften korrigieren
+# --------------------------------------------------------------------------
+# MuPDF bildet die ToUnicode-Tabelle aus der Zeichentabelle der Schrift. Teilen sich zwei Zeichen ein Glyph (Arial:
+# Leerzeichen/geschütztes Leerzeichen, Bindestrich/weiches Trennzeichen), nimmt MuPDF das HÖHERE Zeichen – gespeicherte
+# Texte enthielten dann U+00A0 statt Leerzeichen und U+00AD statt «-» (Suchen, Kopieren und Schwärzen per Suchbegriff
+# in anderen Programmen fanden den Text nicht). Gefunden mit dem Windows-Testlauf (Arial ist dort Standardschrift).
+_CMAP_LINE = re.compile(r"^<([0-9A-Fa-f]{1,8})>\s*<([0-9A-Fa-f]{1,8})>(?:\s*<([0-9A-Fa-f]{1,8})>)?\s*$")
+
+
+def _utf16_hex(cp):
+    if cp > 0xFFFF:
+        cp -= 0x10000
+        return "%04x%04x" % (0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF))
+    return "%04x" % cp
+
+
+def remap_tounicode(src, desired):
+    """
+    ToUnicode-CMap (Text) so ändern, dass jedes Glyph aus desired {glyph: zeichen} auf genau dieses Zeichen zeigt.
+    Nur einfache Einträge (<a> <b> bzw. <a> <b> <c>, wie MuPDF sie schreibt) werden verstanden; bei allem anderen
+    bleibt die Tabelle unverändert (nie eine halb umgeschriebene Tabelle). Rückgabe: neuer Text (oder src).
+    """
+    lines = src.splitlines()
+    try:
+        start = next(i for i, ln in enumerate(lines) if ln.strip() == "endcodespacerange") + 1
+        end = next(i for i, ln in enumerate(lines) if ln.strip() == "endcmap")
+    except StopIteration:
+        return src
+    singles, ranges, section = {}, [], None
+    for ln in lines[start:end]:
+        t = ln.strip()
+        if t.endswith("beginbfchar"):
+            section = "char"
+        elif t.endswith("beginbfrange"):
+            section = "range"
+        elif t in ("endbfchar", "endbfrange"):
+            section = None
+        elif t:
+            m = _CMAP_LINE.match(t)
+            if not m or section is None or (section == "char") != (m.group(3) is None):
+                return src                                    # unbekannte Form – nichts ändern
+            if section == "char":
+                singles[int(m.group(1), 16)] = m.group(2).lower()
+            else:
+                ranges.append((int(m.group(1), 16), int(m.group(2), 16), int(m.group(3), 16)))
+    changed = False
+    for gid, ch in desired.items():
+        want = _utf16_hex(ord(ch))
+        if gid in singles:
+            if singles[gid] != want:
+                singles[gid], changed = want, True
+            continue
+        for k, (lo, hi, cp) in enumerate(ranges):
+            if lo <= gid <= hi:
+                if "%04x" % (cp + gid - lo) != want:              # Bereich teilen, Glyph einzeln eintragen
+                    parts = [(lo, gid - 1, cp)] if gid > lo else []
+                    parts += [(gid + 1, hi, cp + gid + 1 - lo)] if gid < hi else []
+                    ranges[k:k + 1] = parts
+                    singles[gid], changed = want, True
+                break
+    if not changed:
+        return src
+    out = lines[:start]
+    rs = sorted(ranges)
+    for i in range(0, len(rs), 100):
+        chunk = rs[i:i + 100]
+        out.append("%d beginbfrange" % len(chunk))
+        out += ["<%04x> <%04x> <%04x>" % r for r in chunk]
+        out.append("endbfrange")
+    cs = sorted(singles.items())
+    for i in range(0, len(cs), 100):
+        chunk = cs[i:i + 100]
+        out.append("%d beginbfchar" % len(chunk))
+        out += ["<%04x> <%s>" % c for c in chunk]
+        out.append("endbfchar")
+    out += lines[end:]
+    return "\n".join(out) + "\n"
+
+
+def fix_written_tounicode(page, runs):
+    """
+    Nach TextWriter.write_text: ToUnicode der eben verwendeten Schriften auf die tatsächlich geschriebenen Zeichen
+    korrigieren. runs: [(fz.Font, text)]. Schriften werden über ihren Namen gefunden (MuPDF: BaseFont = Font.name).
+    Fehler beim Lesen einer einzelnen Tabelle lassen diese unverändert (Darstellung ist davon nicht betroffen).
+    """
+    want = {}
+    for f, t in runs:
+        m = want.setdefault(f.name, {})
+        for ch in t:
+            gid = f.has_glyph(ord(ch))
+            if gid:
+                m.setdefault(gid, ch)                       # zuerst geschriebenes Zeichen gewinnt
+    if not want:
+        return 0
+    doc, fixed = page.parent, 0
+    for xref, _ext, _typ, basefont, *_rest in page.get_fonts():
+        name = basefont.split("+", 1)[-1]
+        if name not in want or not want[name]:
+            continue
+        t, v = doc.xref_get_key(xref, "ToUnicode")
+        if t != "xref":
+            continue
+        cm = int(v.split()[0])
+        src = doc.xref_stream(cm).decode("latin-1")
+        new = remap_tounicode(src, want[name])
+        if new != src:
+            doc.update_stream(cm, new.encode("latin-1"))
+            fixed += 1
+    return fixed
+
+
 def write_block(page, view_pt, lines, fs, size, color=(0, 0, 0), align=0, box_width=None,
                 line_gap=1.2, opacity=1.0, angle=0.0, pivot_view=None, baseline=False,
                 overlay=True):
@@ -277,7 +398,7 @@ def write_block(page, view_pt, lines, fs, size, color=(0, 0, 0), align=0, box_wi
     base = fix + (view_pt - fix_view)                # Layout relativ zum Fixpunkt (Viewer-Ausrichtung)
     asc = 0 if baseline else fs.ascender * size
     tw = fz.TextWriter(page.rect)
-    wrote = False
+    wrote, runs = False, []
     for i, line in enumerate(lines):
         if not line.strip():
             continue
@@ -290,6 +411,7 @@ def write_block(page, view_pt, lines, fs, size, color=(0, 0, 0), align=0, box_wi
         x, y = base.x + dx, base.y + asc + i * size * line_gap
         for f, t in fs.runs(line):
             _, last = tw.append((x, y), t, font=f, fontsize=size)
+            runs.append((f, t))
             x = last.x
             wrote = True
     if not wrote:
@@ -298,6 +420,7 @@ def write_block(page, view_pt, lines, fs, size, color=(0, 0, 0), align=0, box_wi
     if rot or angle:
         morph = (fix, fz.Matrix(rot) * fz.Matrix(ANGLE_SIGN * angle))
     tw.write_text(page, color=color, opacity=opacity, morph=morph, overlay=overlay)
+    fix_written_tounicode(page, runs)
     return True
 
 
@@ -322,10 +445,18 @@ _FS_CACHE = {}
 def fontset(spec, bold=False, italic=False):
     """FontSet für eine Schriftwahl (Standardfamilie mit Fett/Kursiv oder installierte Schrift)."""
     spec = spec or {"family": "sans"}
-    key = (spec.get("path"), spec.get("family", "sans"), bool(bold), bool(italic))
+    path = spec.get("path")
+    if path and (bold or italic) and isinstance(spec.get("variants"), dict):
+        # ab 2.1.0: installierte Schrift mit eigener Fett-/Kursiv-Datei (z. B. beim Bearbeiten übernommen)
+        va = spec["variants"]
+        k = "bi" if (bold and italic) else ("b" if bold else "i")
+        alt = va.get(k) or (va.get("b") if k == "bi" and bold else None) or (va.get("i") if k == "bi" else None)
+        if isinstance(alt, str) and load_font(alt) is not None:
+            path = alt
+    key = (path, spec.get("family", "sans"), bool(bold), bool(italic))
     if key not in _FS_CACHE:
-        if spec.get("path"):
-            _FS_CACHE[key] = FontSet(path=spec["path"])
+        if path:
+            _FS_CACHE[key] = FontSet(path=path)
         else:
             fam = spec.get("family", "sans")
             _FS_CACHE[key] = FontSet(fam if fam in ("sans", "serif", "mono") else "sans", bold, italic)
@@ -340,9 +471,38 @@ def segs_text(segs):
     return "".join(s[0] for s in segs)
 
 
+
+
+def tab_stops(size, tabs=None):
+    """Tabstopp-Funktion: x -> nächster Tabstopp rechts von x (eigene Stopps zuerst, dann das Raster)."""
+    step = max(TAB_EM * size, 1.0)
+    own = sorted(float(t) for t in (tabs or ()) if isinstance(t, (int, float)) and 0 < t < 1e5)[:MAX_TABS]
+
+    def nxt(x):
+        for t in own:
+            if t > x + 0.01:
+                return t
+        return (int((x + 0.01) // step) + 1) * step
+    return nxt
+
+
 def _piece_width(piece, spec, size):
     text, b, i, s = piece
     return fontset(spec, b, i).width(text, size * (SCRIPT_SCALE if s else 1))
+
+
+def _advance(pcs, spec, size, x, stop):
+    """Breite von Stücken ab Position x – Tabulatoren springen zum nächsten Tabstopp."""
+    x0 = x
+    for text, b, i, s in pcs:
+        sz = size * (SCRIPT_SCALE if s else 1)
+        fs = fontset(spec, b, i)
+        for k, part in enumerate(text.split("\t")):
+            if k:
+                x = stop(x)
+            if part:
+                x += fs.width(part, sz)
+    return x - x0
 
 
 def _tokens(pieces):
@@ -393,31 +553,39 @@ def _split_chars(pcs, spec, size, width):
     return out
 
 
-def wrap_rich(segs, spec, size, width=None):
-    """Bricht formatierten Text um. Ergebnis: Liste von Zeilen, jede Zeile = Liste von Stücken."""
+def wrap_rich(segs, spec, size, width=None, tabs=None):
+    """Bricht formatierten Text um. Ergebnis: Liste von Zeilen, jede Zeile = Liste von Stücken.
+    Ab 2.1.0: Tabulatoren bleiben erhalten (Breite bis zum nächsten Tabstopp), auch am Absatzanfang."""
+    stop = tab_stops(size, tabs)
     lines = []
     for para in _split_paragraphs(segs):
         if not width or width <= 0:
             lines.append(para)
             continue
-        cur, cur_w, pend, pend_w = [], 0.0, [], 0.0
+        cur, cur_w, pend = [], 0.0, []
+        first = True                           # noch in der ersten Zeile des Absatzes
         for is_space, pcs in _tokens(para):
-            w = sum(_piece_width(p, spec, size) for p in pcs)
-            if is_space:                       # Leerraum nur zwischen Wörtern derselben Zeile
+            if is_space:                       # Leerraum nur zwischen Wörtern derselben Zeile …
                 if cur:
-                    pend, pend_w = pcs, w
+                    pend = pcs
+                elif first and any("\t" in p[0] for p in pcs):
+                    cur = [list(p) for p in pcs]          # … oder Einzug per Tab am Absatzanfang
+                    cur_w = _advance(cur, spec, size, 0.0, stop)
                 continue
-            if cur and cur_w + pend_w + w > width:
+            w = _advance(pcs, spec, size, 0.0, stop)
+            pend_w = _advance(pend, spec, size, cur_w, stop) if (cur and pend) else 0.0
+            if cur and cur_w + pend_w + w > width and any(p[0].strip() for p in cur):
                 lines.append(cur)
-                cur, cur_w = [], 0.0
+                cur, cur_w, first = [], 0.0, False
             elif cur:
                 cur += [list(p) for p in pend]
                 cur_w += pend_w
-            pend, pend_w = [], 0.0
+            pend = []
             if not cur and w > width:          # Wort länger als die Zeile
                 parts = _split_chars(pcs, spec, size, width)
                 lines.extend(p for p, _ in parts[:-1])
                 cur, cur_w = parts[-1]
+                first = False
             else:
                 cur += [list(p) for p in pcs]
                 cur_w += w
@@ -425,31 +593,48 @@ def wrap_rich(segs, spec, size, width=None):
     return lines
 
 
-def layout_rich(segs, spec, size, width=None, align=0, line_gap=1.25):
+def _place(pcs, spec, size, stop):
+    """Stücke einer Zeile -> [(x, text, b, i, s)] ohne Tabulatoren und Zeilenbreite."""
+    out, x = [], 0.0
+    for text, b, i, s in pcs:
+        sz = size * (SCRIPT_SCALE if s else 1)
+        fs = fontset(spec, b, i)
+        for k, part in enumerate(text.split("\t")):
+            if k:
+                x = stop(x)
+            if part:
+                out.append((x, part, b, i, s))
+                x += fs.width(part, sz)
+    return out, x
+
+
+def layout_rich(segs, spec, size, width=None, align=0, line_gap=1.25, tabs=None):
     """
     Setzt formatierten Text. Gibt (items, breite, höhe) zurück.
     items: ("t", x, y_grundlinie, text, grösse, fett, kursiv) mit Ursprung oben links.
+    tabs: eigene Tabstopps in pt ab dem linken Rand (sonst alle TAB_EM Geviert).
     """
-    lines = wrap_rich(segs, spec, size, width)
+    stop = tab_stops(size, tabs)
+    lines = wrap_rich(segs, spec, size, width, tabs)
     asc = fontset(spec).ascender * size
-    items, widths = [], []
+    items, placed, widths = [], [], []
     for pcs in lines:
-        widths.append(sum(_piece_width(p, spec, size) for p in pcs))
+        pl, w = _place(pcs, spec, size, stop)
+        placed.append(pl)
+        widths.append(w)
     box_w = width if width else max(widths, default=0)
-    for k, pcs in enumerate(lines):
+    for k, pl in enumerate(placed):
         dx = 0.0
         if align == 1:
             dx = (box_w - widths[k]) / 2
         elif align == 2:
             dx = box_w - widths[k]
         y = asc + k * size * line_gap
-        x = dx
-        for text, b, i, s in pcs:
+        for x, text, b, i, s in pl:
             sz = size * (SCRIPT_SCALE if s else 1)
             yy = y - SUP_RISE * size if s == 1 else (y + SUB_DROP * size if s == -1 else y)
             if text.strip():
-                items.append(("t", x, yy, text, sz, b, i))
-            x += fontset(spec, b, i).width(text, sz)
+                items.append(("t", dx + x, yy, text, sz, b, i))
     height = size * (line_gap * (len(lines) - 1) + 1.0) + SUB_DROP * size if lines else 0
     return items, max(widths, default=0), height
 
@@ -464,7 +649,7 @@ def render_items(page, top_left_view, items, spec, color=(0, 0, 0), opacity=1.0)
     origin_view = fz.Point(top_left_view)
     fix = origin_view * page.derotation_matrix
     tw = fz.TextWriter(page.rect)
-    wrote = False
+    wrote, runs = False, []
     for it in items:
         if it[0] != "t":
             continue
@@ -473,10 +658,12 @@ def render_items(page, top_left_view, items, spec, color=(0, 0, 0), opacity=1.0)
         cx = fix.x + x
         for f, t in fs.runs(text):
             _, last = tw.append((cx, fix.y + y), t, font=f, fontsize=sz)
+            runs.append((f, t))
             cx = last.x
             wrote = True
     if wrote:
         tw.write_text(page, color=color, opacity=opacity, morph=(fix, fz.Matrix(rot)) if rot else None)
+        fix_written_tounicode(page, runs)
     shapes = [it for it in items if it[0] in ("l", "p")]
     if shapes:
         sh = page.new_shape()

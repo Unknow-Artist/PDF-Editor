@@ -187,7 +187,7 @@ def build_test_pdf():
     d[0].add_text_annot((300, 520), "Alte Notiz " + S["revision"])      # wird in Fassung 2 gelöscht
     d.save(path("rev1.pdf"))
     d.close()
-    d = fz.open(path("rev1.pdf"))
+    d = ts.open_file(path("rev1.pdf"))          # vom Datenträger: inkrementelles Speichern braucht die Datei
     pg = d[0]
     hit = pg.search_for(S["revision"])[0]
     pg.add_redact_annot(hit)

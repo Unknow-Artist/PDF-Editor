@@ -114,6 +114,27 @@ def redaction_position_selftest():
         d.close()
 
 
+def rotated_text_selftest():
+    """
+    Ab 2.1.0: Korrektur PDFED-002 wirksam? Rastert «VERTRAULICH» einmal waagrecht und einmal um 45° gedreht und
+    vergleicht die geschwärzte Fläche. Ohne Korrektur (FreeType 2.15.0, ULABS) verwirft FreeType die gedrehte
+    Matrix und zeichnet riesige ungedrehte Glyphen: Fläche ein Vielfaches (gemessen ~40x) statt etwa gleich.
+    """
+    def ink(ang):
+        d = fz.open()
+        try:
+            p = d.new_page(width=595, height=842)
+            tw = fz.TextWriter(p.rect)
+            tw.append((150, 421), "VERTRAULICH", font=fz.Font("helv"), fontsize=40)
+            tw.write_text(p, color=(0, 0, 0), morph=(fz.Point(297, 421), fz.Matrix(ang)))
+            pm = p.get_pixmap(dpi=40, alpha=False, colorspace=fz.csGRAY)
+            return sum(1 for v in pm.samples if v < 128) / float(pm.width * pm.height)
+        finally:
+            d.close()
+    i0, i45 = ink(0), ink(45)
+    return i0 > 0 and i45 < 2 * i0
+
+
 def open_pdf_bytes(data):
     try:
         doc = fz.open(stream=data, filetype="pdf")
@@ -370,6 +391,9 @@ def _image_digests(page, rects):
             if any(_touches(r, rects) for r in page.get_image_rects(x)):
                 out.add(bytes(fz.Pixmap(doc, x).digest).hex())
         except Exception:
+            # bewusst ohne Abbruch (geprüft 2.1.1): ein Bild, das hier nicht dekodierbar ist, ist es auch in
+            # original_images_left() nicht – dort wird es als «nicht dekodierbar» gemeldet (nicht geprüft), und der
+            # Schwärzungsbericht verlangt dafür die ausdrückliche Bestätigung. Nichts geht still verloren.
             pass
     return out
 
@@ -1483,6 +1507,94 @@ BENIGN_ACTIONS = {"/GoTo", "/GoToDp", "/Thread", "/Named", "/SetOCGState", "/Hid
 UNKNOWN_ACTION = "Unbekannte Aktion (nicht vollständig überprüfbar)"
 XFA_FORM = "XFA-Formular (Skripte möglich, nicht unterstützt)"
 ACTION_KEYS = ("A", "OpenAction", "Next")
+MAX_ACTION_CHAIN = 256          # ab 2.1.1: höchstens so viele Aktionen je Kette (/Next), sonst «unbekannt»
+_CHAIN_LIMIT = object()          # Marke: Kette zu lang, zu tief oder unlesbar
+
+
+def _action_chain(doc, x, key, follow_refs=True):
+    """
+    Ab 2.1.1: ALLE Aktionen einer Aktions-Angabe (x, key) – auch eingebettete Wörterbücher, /Next als einzelnes
+    Wörterbuch, als Array und als Verweis, beliebig verschachtelt (vorher wurde nur die erste Stufe geprüft:
+    «/A << /S /GoTo /Next << /S /JavaScript … >> >>» blieb unerkannt und beim Bereinigen erhalten).
+    Rückgabe: (arten, verweise) – arten: Liste von Aktionsarten ("/GoTo", …; None = fehlende/unlesbare Art,
+    _CHAIN_LIMIT = Grenze erreicht); verweise: Objektnummern verwiesener Aktionen (nur follow_refs=False).
+    /OpenAction als Array ist ein Sprungziel (wie /GoTo).
+    """
+    t, v = doc.xref_get_key(x, key)
+    if t in ("null", ""):
+        return [], []
+    if key == "OpenAction" and t == "array":
+        return ["/GoTo"], []
+    kinds, refs, seen = [], [], set()
+    try:
+        root = pdfstreams.parse(v)
+    except Exception:
+        return [None], []
+    todo, depth_of = [(root, 0)], 0
+
+    def kind(d):
+        s_ = d.get("S")
+        return "/" + s_ if isinstance(s_, pdfstreams.Name) else None
+    while todo:
+        node, depth_of = todo.pop()
+        if len(kinds) + len(refs) > MAX_ACTION_CHAIN or depth_of > 64:
+            kinds.append(_CHAIN_LIMIT)
+            break
+        if isinstance(node, pdfstreams.Ref):
+            n = int(node)
+            if not follow_refs:
+                refs.append(n)
+                continue
+            if n in seen:
+                continue
+            seen.add(n)
+            if not (0 < n < doc.xref_length()):
+                kinds.append(None)
+                continue
+            try:
+                node = pdfstreams.parse(doc.xref_object(n, compressed=True) or "")
+            except Exception:
+                kinds.append(None)
+                continue
+        if isinstance(node, dict):
+            kinds.append(kind(node))
+            nxt = node.get("Next")
+            if nxt is not None:
+                todo.append((nxt, depth_of + 1))
+        elif isinstance(node, list):
+            if len(node) > MAX_ACTION_CHAIN:                   # ab 2.1.2: riesige /Next-Arrays sofort als Grenze
+                kinds.append(_CHAIN_LIMIT)
+                break
+            for item in reversed(node):
+                todo.append((item, depth_of + 1))
+        else:
+            kinds.append(None)
+    return kinds, refs
+
+
+def _is_action(doc, x):
+    """Ab 2.1.2: Ist Objekt x eine Aktion (hat /S oder /Type /Action)? Nur dann ist ein /Next-Eintrag eine
+    Aktionskette. Lesezeichen (Outline-Einträge) verweisen mit /Next auf das NÄCHSTE LESEZEICHEN – 2.1.1 wertete
+    das als Aktionskette und meldete jede PDF mit mindestens zwei Lesezeichen als «nicht vollständig überprüft»."""
+    return doc.xref_get_key(x, "S")[0] not in ("null", "") or doc.xref_get_key(x, "Type")[1] == "/Action"
+
+
+def _action_type(doc, x):
+    """Aktionsart von Objekt x («/JavaScript» …), auch wenn /S ein Verweis auf ein Namensobjekt ist (ab 2.1.2);
+    None, wenn keine Art lesbar ist."""
+    t, v = doc.xref_get_key(x, "S")
+    if t == "name":
+        return v
+    if t == "xref":
+        try:
+            n = int(v.split()[0])
+            if 0 < n < doc.xref_length():
+                obj = (doc.xref_object(n, compressed=True) or "").strip()
+                if obj.startswith("/") and " " not in obj:
+                    return obj
+        except (ValueError, IndexError, RuntimeError):
+            return None
+    return None
 
 
 def active_content(doc, max_objects=None):
@@ -1495,8 +1607,9 @@ def active_content(doc, max_objects=None):
     def add(k, n=1):
         found[k] = found.get(k, 0) + n
     n = doc.xref_length()
-    if max_objects is not None:
-        n = min(n, max_objects)
+    if max_objects is not None and n > max_objects:
+        n = max_objects
+        add(UNKNOWN_ACTION)                   # ab 2.1.2: abgeschnittene Prüfung = nicht vollständig überprüft
     action_refs = set()                       # Aktionen als eigene Objekte (über /A, /OpenAction, /AA, /Next)
 
     def classify(t2, v2):
@@ -1506,25 +1619,36 @@ def active_content(doc, max_objects=None):
             add(UNKNOWN_ACTION)
 
     def inline(x, key):
-        """Aktion direkt im Objekt (Wörterbuch) bewerten; als Verweis -> Objekt merken und später bewerten."""
-        t1, v1 = doc.xref_get_key(x, key)
-        if t1 == "dict":
-            classify(*doc.xref_get_key(x, key + "/S"))
-        elif t1 == "xref":
-            try:
-                action_refs.add(int(v1.split()[0]))
-            except (ValueError, IndexError):
+        """Aktion(en) direkt im Objekt bewerten – ab 2.1.1 die ganze eingebettete Kette (/Next als Wörterbuch oder
+        Array, verschachtelt); verwiesene Aktions-Objekte werden gemerkt und später bewertet (dort zählt ihr
+        eigenes /S, ihre /Next-Kette prüft die Schleife über alle Objekte)."""
+        t1, _v1 = doc.xref_get_key(x, key)
+        if t1 in ("null", ""):
+            return
+        if t1 not in ("dict", "array", "xref"):
+            add(UNKNOWN_ACTION)                                # ab 2.1.2: z. B. /A (Text) – nicht auswertbar
+            return
+        if key == "OpenAction" and t1 == "array":
+            return                                             # Sprungziel
+        kinds, refs = _action_chain(doc, x, key, follow_refs=False)
+        for k in kinds:
+            if k is _CHAIN_LIMIT or k is None:
                 add(UNKNOWN_ACTION)
+            else:
+                classify("name", k)
+        action_refs.update(refs)
     for x in range(1, n):
         try:
-            t, v = doc.xref_get_key(x, "S")
-            if t == "name" and v in RISKY_ACTIONS:
+            v = _action_type(doc, x)
+            if v in RISKY_ACTIONS:
                 add(RISKY_ACTIONS[v])
             for key in AUTO_KEYS:
                 if doc.xref_get_key(x, key)[0] not in ("null", ""):
                     add("Automatische Aktion (/%s)" % key)
+            action = _is_action(doc, x)
             for key in ACTION_KEYS:
-                inline(x, key)
+                if key != "Next" or action:                    # /Next eines Lesezeichens ist keine Aktion
+                    inline(x, key)
             if doc.xref_get_key(x, "AA")[0] == "dict":
                 for trig in AA_TRIGGERS:
                     inline(x, "AA/" + trig)
@@ -1538,8 +1662,8 @@ def active_content(doc, max_objects=None):
     for r in sorted(action_refs):               # Aktionsart der verwiesenen Aktions-Objekte (riskante Arten sind
         try:                                    # oben schon über ihr eigenes /S gezählt)
             if 0 < r < doc.xref_length():
-                t2, v2 = doc.xref_get_key(r, "S")
-                if not (t2 == "name" and (v2 in BENIGN_ACTIONS or v2 in RISKY_ACTIONS)):
+                v2 = _action_type(doc, r)
+                if not (v2 in BENIGN_ACTIONS or v2 in RISKY_ACTIONS):
                     add(UNKNOWN_ACTION)
             else:
                 add(UNKNOWN_ACTION)
@@ -1568,36 +1692,33 @@ def remove_active_content(doc, keep_uri=True):
     risky = set(RISKY_ACTIONS) - ({"/URI"} if keep_uri else set())
     removed = 0
 
-    def action_type(x, key):
-        t, v = doc.xref_get_key(x, key)
-        if t == "xref":
-            return doc.xref_get_key(int(v.split()[0]), "S")[1]
-        if t == "dict":
-            return doc.xref_get_key(x, key + "/S")[1]
-        if t == "array":          # /OpenAction [Seite /Fit] = einfacher Sprung
-            return "/GoTo"
-        return None
+    allowed_a = BENIGN_ACTIONS | ({"/URI"} if keep_uri else set())
+
+    def chain_ok(x, key, allowed):
+        """ab 2.1.1: die GANZE Kette (eingebettet, /Next als Wörterbuch/Array/Verweis) muss erlaubt sein"""
+        kinds, _refs = _action_chain(doc, x, key)
+        return all(k in allowed for k in kinds)
     for x in range(1, doc.xref_length()):
         try:
             # riskante Aktions-Objekte selbst unschädlich machen (auch wenn sie noch irgendwo verknüpft sind)
-            t, v = doc.xref_get_key(x, "S")
-            if t == "name" and v in risky and not doc.xref_is_stream(x):
+            v = _action_type(doc, x)                          # ab 2.1.2: auch /S als Verweis
+            if v in risky and not doc.xref_is_stream(x):
                 doc.update_object(x, "<< >>")
                 removed += 1
                 continue
             if doc.xref_get_key(x, "AA")[0] != "null":
                 doc.xref_set_key(x, "AA", "null")
                 removed += 1
-            if doc.xref_get_key(x, "OpenAction")[0] != "null" and action_type(x, "OpenAction") != "/GoTo":
+            if doc.xref_get_key(x, "OpenAction")[0] != "null" and not chain_ok(x, "OpenAction", {"/GoTo"}):
                 doc.xref_set_key(x, "OpenAction", "null")
                 removed += 1
-            # ab 2.0.2: jede NICHT als harmlos bekannte Aktionsart (auch unbekannte) wird entfernt
-            if doc.xref_get_key(x, "A")[0] != "null" and (action_type(x, "A") in risky or action_type(x, "A")
-                                                          not in BENIGN_ACTIONS | ({"/URI"} if keep_uri else set())):
+            # ab 2.0.2: jede NICHT als harmlos bekannte Aktionsart (auch unbekannte) wird entfernt –
+            # ab 2.1.1 über die ganze Kette (vorher blieb «/A << /S /GoTo /Next << /S /JavaScript >> >>» erhalten)
+            if doc.xref_get_key(x, "A")[0] != "null" and not chain_ok(x, "A", allowed_a - risky):
                 doc.xref_set_key(x, "A", "null")
                 removed += 1
-            if doc.xref_get_key(x, "S")[0] == "name" and doc.xref_get_key(x, "Next")[0] != "null":
-                doc.xref_set_key(x, "Next", "null")           # Aktionsketten
+            if _is_action(doc, x) and doc.xref_get_key(x, "Next")[0] != "null":
+                doc.xref_set_key(x, "Next", "null")           # Aktionsketten (nicht /Next von Lesezeichen)
                 removed += 1
         except Exception as ex:
             raise SecurityError("Aktive Inhalte konnten nicht vollständig entfernt werden (Objekt %d: %s)."
@@ -1641,8 +1762,12 @@ def drop_null_keys(doc):
 
 SANITIZE_DEFAULTS = dict(metadata=True, javascript=True, embedded=True, thumbnails=True,
                          links=False, hidden_text=False)
+# ab 2.1.2 zusätzlich: «Unlesbares Objekt» (nicht prüfbar = nicht bestätigt) und die übrigen Aktionsarten, die
+# remove_active_content entfernt (Medienwiedergabe, Ton, Film, RichMedia) – blieb davon etwas übrig, meldete die
+# Bereinigung bisher trotzdem Erfolg.
 _ACTIVE_LEFT = ("JavaScript", "Automatische", "Programmstart", "Übermittlung", "Import", "andere Datei",
-                "eingebettete Datei", "Unbekannte Aktion", "XFA")
+                "eingebettete Datei", "Unbekannte Aktion", "XFA", "Unlesbares Objekt", "Medienwiedergabe", "Ton",
+                "Film", "RichMedia")
 
 
 def sanitize(doc, options=None):
@@ -1878,7 +2003,8 @@ def _attachment_streams(doc):
     for x in range(1, doc.xref_length()):
         try:
             obj = doc.xref_object(x, compressed=True) or ""
-        except Exception:
+        except Exception as ex:                 # ab 2.1.2: gemeldet statt übergangen (könnte ein Anhang sein)
+            problems.append("Objekt %d nicht lesbar (%s) – nicht auf Anhänge durchsucht" % (x, type(ex).__name__))
             continue
         if _EF_IN_OBJ.search(obj):
             try:

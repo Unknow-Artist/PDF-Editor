@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=PDF Editor
+GenericName=PDF-Bearbeitung
+Comment=PDFs lesen, bearbeiten, kommentieren, unterschreiben und schwärzen – offline, mit isoliertem PDF-Dienst
+Exec=pdf-editor %f
+Icon=pdf-editor
+Terminal=false
+MimeType=application/pdf;
+Categories=Office;Viewer;
+Keywords=PDF;Editor;Schwärzen;Unterschrift;Formular;Kommentar;
+StartupWMClass=pdf-editor

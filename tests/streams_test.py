@@ -7,7 +7,6 @@ Nur selbst erzeugte, harmlose Testdaten (keine echten Dokumente, keine fremden D
 Datenströme aus Nullbytes, die stark komprimiert sind. Aufruf: python tests/streams_test.py
 """
 import os
-import resource
 import subprocess
 import sys
 import time
@@ -274,15 +273,17 @@ open(os.path.join(_WORK, "bombe.pdf"), "wb").write(bomb_pdf)
 check("Test-PDF mit 1-GB-Anhang-Bombe ist klein", len(bomb_pdf) < 3 * MB, "%d Byte" % len(bomb_pdf))
 # in einem eigenen Prozess messen (Spitzen-Speicher)
 probe = r"""
-import sys, resource, json
+import sys, json
 sys.path.insert(0, %r)
+sys.path.insert(0, %r)
+import testsupport as ts
 import pymupdf as fz, engine as eng
 d = fz.open(%r)
-r0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+r0 = ts.peak_rss_kb()
 res = eng.attachments_text(d)
-r1 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+r1 = ts.peak_rss_kb()
 print(json.dumps({"unchecked": res["unchecked"], "items": len(res["items"]), "rss0": r0, "rss1": r1}))
-""" % (ts.ROOT, os.path.join(_WORK, "bombe.pdf"))
+""" % (ts.ROOT, ts.HERE, os.path.join(_WORK, "bombe.pdf"))
 r = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=300)
 import json  # noqa: E402
 try:
@@ -535,28 +536,45 @@ def _tmp_files():
     return out
 
 
+_BLOCKED = []                          # Angriffe, die das Betriebssystem schon verweigert hat
+
+
 def swap(_back):                       # anderes Programm schreibt während der Prüfung in die Zwischendatei
     for p in _tmp_files():
-        with open(p, "r+b") as f:
-            f.write(b"%PDF-1.7 untergeschoben")
+        try:
+            with open(p, "r+b") as f:
+                f.write(b"%PDF-1.7 untergeschoben")
+        except PermissionError:        # Windows: Zwischendatei nur mit FILE_SHARE_READ geöffnet
+            _BLOCKED.append(p)
 
 
 def swap_entry(_back):                 # anderes Programm ersetzt den Ordnereintrag der Zwischendatei
     for p in _tmp_files():
         fake = p + ".fremd"
         open(fake, "wb").write(b"%PDF-1.7 neu und geprueft")   # gleicher Inhalt, aber andere Datei
-        os.replace(fake, p)
+        try:
+            os.replace(fake, p)
+        except PermissionError:        # Windows: Ersetzen einer offenen Datei ohne FILE_SHARE_DELETE verweigert
+            os.remove(fake)
+            _BLOCKED.append(p)
 
 
 for label, fn in (("Inhalt verändert", swap), ("Eintrag ersetzt", swap_entry)):
+    # Bestanden, wenn der Angriff entweder VOR dem Ersetzen erkannt wird (Original bleibt) oder vom
+    # Betriebssystem gar nicht erst zugelassen wird (dann gilt der geprüfte neue Inhalt). Nie: untergeschobene Daten.
+    open(target, "wb").write(b"%PDF-1.7 alt")
+    del _BLOCKED[:]
     try:
         sec.atomic_write(target, b"%PDF-1.7 neu und geprueft", verify=fn)
-        ok = False
+        ok = bool(_BLOCKED) and open(target, "rb").read() == b"%PDF-1.7 neu und geprueft"
+        expect = b"%PDF-1.7 neu und geprueft"
     except sec.SecurityError as ex:
-        ok = "verändert" in str(ex) or "ausgetauscht" in str(ex)
-    check("Speichern (2.0.2): Austausch der Zwischendatei (%s) wird VOR dem Ersetzen erkannt – Original bleibt "
-          "(2.0.1: erst danach erkannt, Original verloren)" % label,
-          ok and open(target, "rb").read() == b"%PDF-1.7 alt" and not _tmp_files())
+        ok = ("verändert" in str(ex) or "ausgetauscht" in str(ex)) and not _BLOCKED
+        expect = b"%PDF-1.7 alt"
+    check("Speichern (2.0.2): Austausch der Zwischendatei (%s) wird VOR dem Ersetzen erkannt oder vom System "
+          "verweigert – nie untergeschobene Daten (2.0.1: erst danach erkannt, Original verloren)" % label,
+          ok and open(target, "rb").read() == expect and not _tmp_files(),
+          "vom System verweigert" if _BLOCKED else "erkannt")
 sec.atomic_write(target, b"%PDF-1.7 normal", verify=lambda b: None)
 check("Speichern ohne Eingriff: Zieldatei = geprüfte Bytes", open(target, "rb").read() == b"%PDF-1.7 normal")
 

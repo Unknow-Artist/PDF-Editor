@@ -14,6 +14,7 @@ Nur selbst erzeugte Testdateien in einem temporären Ordner, ohne Netzwerk. Aufr
 import datetime
 import json
 import os
+import subprocess
 import re
 import sys
 import time
@@ -114,6 +115,22 @@ for name in ("pyside6-essentials", "shiboken6", "fonttools"):
     if v != pins[name]["version"]:
         mism.append("%s %s (festgelegt %s)" % (name, v, pins[name]["version"]))
 check("Tests laufen mit genau den festgelegten Laufzeit-Versionen", not mism, mism)
+
+# ab 2.1.0 (Regression): build.bat ruft «build.py --engine-status/--install-engine» mit -I auf – ohne Projektordner
+# im Importpfad. 2.1.0 stürzte dabei ab (import enginelock), build.bat baute deshalb die Engine unnötig neu.
+for _mod, _arg in (("build.py", "--engine-status"),):
+    _r = subprocess.run([sys.executable, "-I", os.path.join(ts.ROOT, _mod), _arg], cwd=ts.ROOT,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    _out = _r.stdout.decode("utf-8", "replace")
+    check("«python -I %s %s» (wie build.bat) läuft ohne Absturz" % (_mod, _arg),
+          "Traceback" not in _out and _r.returncode in (0, 1), _out[-300:])
+for _mod in ("cve_check", "update_check"):
+    _r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import %s as m; "
+                         "print(type(m.load_engine_lock()).__name__)" % _mod, ts.ROOT],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    _out = _r.stdout.decode("utf-8", "replace")
+    check("%s.load_engine_lock() ohne Projektordner im Arbeitsverzeichnis" % _mod,
+          _r.returncode == 0 and "Traceback" not in _out, _out[-300:])
 lock = cc.load_engine_lock()
 check("engine-build.lock.json vorhanden, Wheel mit passendem SHA-256",
       lock and os.path.exists(os.path.join(ROOT, "engine-dist", lock["wheel"]))
@@ -135,6 +152,37 @@ check("Lock: kein --reuse-wheel, JavaScript aus, PDFED-001, Korrekturen nachgewi
       lock and lock["reused_wheel"] is False and lock["check"]["js_supported_after_enable"] == 0
       and lock["check"]["redaction_keeps_position"] is True and "PDFED-001" in lock["mupdf"]["patches"]
       and "4d1565c1d07bb4c26f2b8a9bd1350817ca35c9d2" in lock["mupdf"]["required_fixes"])
+# ab 2.1.0: PDFED-002 (FreeType 2.15.0 ULABS) – im Lock, beim Bau geprüft und in der installierten Engine wirksam
+import engine as _engine  # noqa: E402
+check("Lock: Korrektur PDFED-002 (gedrehter Text) vermerkt und beim Bau geprüft",
+      lock and "PDFED-002" in lock["mupdf"]["patches"] and lock["check"].get("rotated_text_ok") is True,
+      lock and lock["check"].get("rotated_ink"))
+check("Installierte Engine zeichnet gedrehten Text richtig (PDFED-002)", _engine.rotated_text_selftest())
+check("build.py verlangt PDFED-001 und PDFED-002 (ab 2.1.2 unter Windows auch PDFED-003) für ein vorhandenes "
+      "Engine-Wheel",
+      set(build.ENGINE_REQUIRED_PATCHES) == {"PDFED-001", "PDFED-002"} | ({"PDFED-003"} if sys.platform == "win32"
+                                                                         else set()), build.ENGINE_REQUIRED_PATCHES)
+if sys.platform == "win32":
+    check("Lock: Korrektur PDFED-003 (lange Textabschnitte linear) vermerkt und beim Bau gemessen (< 1.5 s)",
+          lock and "PDFED-003" in lock["mupdf"]["patches"]
+          and 0 <= float(lock["check"].get("long_span_seconds", 99)) < 1.5,
+          lock and lock["check"].get("long_span_seconds"))
+if lock:
+    import copy, contextlib, io  # noqa: E401,E402
+    _old = copy.deepcopy(lock)
+    _old["mupdf"]["patches"].pop("PDFED-002", None)            # Stand vor 2.1.0 (z. B. vorhandenes Windows-Wheel)
+    _orig_load = build.load_engine_lock
+    try:
+        build.load_engine_lock = lambda: _old
+        with contextlib.redirect_stdout(io.StringIO()) as _out:
+            _rc_old = build.engine_status()
+        build.load_engine_lock = lambda: lock
+        with contextlib.redirect_stdout(io.StringIO()):
+            _rc_new = build.engine_status()
+    finally:
+        build.load_engine_lock = _orig_load
+    check("--engine-status: Wheel ohne PDFED-002 -> Neubau, mit PDFED-002 -> kein Neubau",
+          _rc_old == 1 and "PDFED-002" in _out.getvalue() and _rc_new == 0, (_rc_old, _rc_new))
 ft = [t for t in (lock or {}).get("thirdparty", []) if t["path"] == "thirdparty/freetype"]
 check("Lock: FreeType 2.15.0 (Override, Commit geprüft)", ft and ft[0]["version"] == "2.15.0"
       and ft[0]["commit"] == "37515cf56ba3349656049edbed89ffc6f6466f2d", ft and ft[0]["version"])
@@ -142,7 +190,7 @@ check("Lock: FreeType 2.15.0 (Override, Commit geprüft)", ft and ft[0]["version
 # =========================================================================
 print("\n== C: CVE-Prüfung (cve_check.py) ==")
 db = json.loads(read("cve_review.json"))
-T = datetime.date(2026, 12, 8)          # Prüfdatum 2.0.2 (cve_review.json «reviewed»)
+T = datetime.date(2026, 12, 22)         # Prüfdatum 2.1.1 (cve_review.json «reviewed»)
 check("Versionsbereiche (einfach, mehrere Zweige, gfm-Suffix, libjpeg-Format)",
       cc.in_range("1.28.2", {"introduced": "1.28.0", "fixed": "1.28.7"})
       and not cc.in_range("1.28.7", {"introduced": "1.28.0", "fixed": "1.28.7"})

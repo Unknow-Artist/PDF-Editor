@@ -1,0 +1,46 @@
+PDFED-003: Quadratische Laufzeit bei langen Textabschnitten (MuPDF 1.28.7, source/fitz/text.c)
+
+Problem: fz_grow_text_span vergrössert die Glyph-Liste eines Textabschnitts (fz_text_span.items) immer nur um
+36 Einträge:
+
+    while (span->len + n > new_cap)
+        new_cap = new_cap + 36;
+    span->items = fz_realloc_array(ctx, span->items, new_cap, fz_text_item);
+
+Jedes fz_show_glyph hängt an den aktuellen Abschnitt an, solange Schrift und Matrix gleich bleiben – auch über
+viele Tj/TJ-Operatoren hinweg. Bei N Zeichen in einem Abschnitt gibt es N/36 realloc-Aufrufe, die jeweils den
+ganzen bisherigen Inhalt kopieren können: O(N²). Unter Linux fällt das kaum auf (glibc vergrössert grosse Blöcke
+mit mremap, ohne zu kopieren), unter Windows kopiert HeapReAlloc.
+
+Nachweis (Windows 11, Engine 1.28.7, 22.12.2026, ausserhalb der Sandbox):
+    200'000 Zeichen in einem Tj:   Textauswertung 0,82 s, Darstellung 1,10 s  (100'000: 0,19 s / 0,23 s)
+    2'000'000 Zeichen (tests/malicious_pdf_test.py «überlange Inhalte»): über 180 s, im Dienst Abbruch an der
+    Zeitgrenze (60 s). Dieselbe Datei unter Linux: 1,6 s für Öffnen, Darstellen, Seiteninformation und Export.
+Folge: Eine manipulierte PDF blockiert den PDF-Dienst bei jeder Seitenanzeige bis zur Zeitgrenze (DoS; die
+Sandbox und die Zeitgrenze begrenzen den Schaden, die Datei ist aber nicht benutzbar).
+
+Behebung: geometrisches Wachstum (×1,5, mindestens 36) mit Obergrenze (FZ_ERROR_LIMIT statt int-Überlauf):
+
+--- a/source/fitz/text.c
++++ b/source/fitz/text.c
+@@ -103,8 +103,13 @@ fz_grow_text_span(fz_context *ctx, fz_text_span *span, int n)
+ 	int new_cap = span->cap;
+ 	if (span->len + n < new_cap)
+ 		return;
++	/* PDF Editor PDFED-003: geometrisch wachsen (vorher +36: quadratische Laufzeit, unter Windows Minuten) */
+ 	while (span->len + n > new_cap)
+-		new_cap = new_cap + 36;
++	{
++		if (new_cap > 0x3fffffff)
++			fz_throw(ctx, FZ_ERROR_LIMIT, "text span too long");
++		new_cap = new_cap < 36 ? 36 : new_cap + new_cap / 2;
++	}
+ 	span->items = fz_realloc_array(ctx, span->items, new_cap, fz_text_item);
+ 	span->cap = new_cap;
+ }
+
+Angewendet von tools/build_pymupdf.py (HARDEN-Liste, genau eine Ersetzung, SHA-256 der Datei im Lock),
+geprüft beim Bau (check_wheel: 400'000 Zeichen in einem Abschnitt unter 1,5 s für Textauswertung und
+Darstellung) und durch tests/malicious_pdf_test.py («überlange Inhalte»). build.py verlangt die Korrektur für die
+Windows-Engine (ENGINE_REQUIRED_PATCHES); unter Linux wird sie beim nächsten Engine-Bau mit aufgenommen.
+Upstream: noch nicht gemeldet (Stand 22.12.2026) – Meldung an Artifex empfohlen.

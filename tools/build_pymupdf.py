@@ -209,6 +209,36 @@ HARDEN += [
      '      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>\n'
      '    </ProjectReference>\n', ""),
 ]
+# ab 2.1.0: Korrektur PDFED-002 (patches/PDFED-002-freetype-ulabs.patch): FreeType 2.15.0 (SUBMODULE_OVERRIDES)
+# klammert das Argument des Makros ULABS nicht. FT_Matrix_Check berechnet damit |xx*yy - xy*yx| falsch
+# (0UL - (FT_ULong)xx * yy - xy * yx), lehnt jede gedrehte Matrix mit negativer Determinante ab, und
+# FT_Set_Transform (neu in 2.15.0) ersetzt sie still durch die Einheitsmatrix. MuPDF übergibt wegen der
+# gespiegelten y-Achse immer eine negative Determinante: Jeder nicht achsenparallele Text (gedrehte
+# Wasserzeichen, Stempel, gedrehte Seiteninhalte) wurde als riesige ungedrehte Glyphen (1024 pt) gezeichnet.
+# Upstream behoben (FreeType-Master, Commit 3e8df65, 2026-10-26: identische Zeile), noch in keinem Release.
+FT_CALC_H = "thirdparty/freetype/include/freetype/internal/ftcalc.h"
+HARDEN += [
+    (FT_CALC_H,
+     "#define ULABS( a )  ( a >= 0 ? (FT_ULong)a : 0UL - (FT_ULong)a )\n"
+     "#define  UABS( a )  ( a >= 0 ?  (FT_UInt)a : 0U  -  (FT_UInt)a )\n",
+     "/* PDF Editor PDFED-002: Argumente geklammert (wie FreeType-Master 3e8df65) */\n"
+     "#define ULABS( a )  ( (a) >= 0 ? (FT_ULong)(a) : 0UL - (FT_ULong)(a) )\n"
+     "#define  UABS( a )  ( (a) >= 0 ?  (FT_UInt)(a) : 0U  -  (FT_UInt)(a) )\n"),
+]
+# ab 2.1.2: Korrektur PDFED-003 (patches/PDFED-003-text-span-growth.patch): fz_grow_text_span vergrössert die
+# Glyph-Liste eines Textabschnitts um je 36 Einträge (lineares Wachstum -> jedes realloc kopiert alles). Unter
+# Windows (HeapReAlloc kopiert) wird das quadratisch: eine Seite mit 2 Mio. Zeichen in einem Abschnitt brauchte
+# zum Darstellen und für die Textauswertung jeweils über 80 s (Linux/glibc: 1,6 s, mremap kopiert nicht) – eine
+# manipulierte PDF blockierte damit den Dienst bis zur Zeitgrenze. Jetzt geometrisch (×1,5) mit Obergrenze.
+TEXT_C = "source/fitz/text.c"
+HARDEN += [
+    (TEXT_C,
+     "\twhile (span->len + n > new_cap)\n\t\tnew_cap = new_cap + 36;\n",
+     "\t/* PDF Editor PDFED-003: geometrisch wachsen (vorher +36: quadratische Laufzeit, unter Windows Minuten) */\n"
+     "\twhile (span->len + n > new_cap)\n\t{\n"
+     "\t\tif (new_cap > 0x3fffffff)\n\t\t\tfz_throw(ctx, FZ_ERROR_LIMIT, \"text span too long\");\n"
+     "\t\tnew_cap = new_cap < 36 ? 36 : new_cap + new_cap / 2;\n\t}\n"),
+]
 HARDEN_ALL = [
     (WIN_LIBMUPDF, "HAVE_TESSERACT;", ""),
     (WIN_LIBMUPDF, "HAVE_LEPTONICA;", ""),
@@ -466,7 +496,7 @@ def harden(src):
         if not _new and old in (src / rel).read_bytes().decode("utf-8").replace("\r\n", "\n"):
             fail("Härtung nicht wirksam in %s: %r" % (rel, old[:40]))
     log("Härtung gesetzt: FZ_ENABLE_JS 0, FZ_ENABLE_BARCODE 0, barcode=no, nur PDF (%s aus); Korrektur PDFED-001 "
-        "(Textposition beim Schwärzen); Windows-Projekte ohne Tesseract/Leptonica" % "/".join(DISABLED_HANDLERS))
+        "(Textposition beim Schwärzen); Korrektur PDFED-002 (FreeType ULABS, gedrehter Text); Korrektur PDFED-003 (Textabschnitte linear); Windows-Projekte ohne Tesseract/Leptonica" % "/".join(DISABLED_HANDLERS))
     return out
 
 
@@ -577,15 +607,25 @@ def build_wheel(sdist_dir, mupdf_dir, out_dir, src_epoch):
         "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", ""),
     })
     env.update(windows_toolchain())
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    # ab 2.1.0: engine-dist enthält Wheels MEHRERER Plattformen (Windows: win_amd64, Linux: linux_x86_64). Gebaut wird
+    # in einen leeren Unterordner; danach ersetzt das neue Wheel nur das Wheel derselben Plattform – das Wheel der
+    # anderen Plattform bleibt unberührt (bis 2.0.2 wurde engine-dist ganz gelöscht).
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tmp_dir = out_dir / (".neu-%s-%s" % (sys.platform, platform.machine().lower()))
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir()
     run([sys.executable, "-m", "pip", "wheel", "--disable-pip-version-check", "--no-input", "--no-build-isolation",
-         "--no-deps", "--wheel-dir", str(out_dir), str(sdist_dir)], env=env)
-    wheels = sorted(out_dir.glob("pymupdf-%s-*.whl" % PYMUPDF_VERSION))
-    if len(wheels) != 1:
-        fail("Erwartet genau ein Wheel, gefunden: %s" % [w.name for w in wheels])
-    return wheels[0]
+         "--no-deps", "--wheel-dir", str(tmp_dir), str(sdist_dir)], env=env)
+    built = sorted(tmp_dir.glob("pymupdf-%s-*.whl" % PYMUPDF_VERSION))
+    if len(built) != 1:
+        fail("Erwartet genau ein Wheel, gefunden: %s" % [w.name for w in built])
+    tag = built[0].name.rsplit("-", 1)[-1]                        # z. B. win_amd64.whl / linux_x86_64.whl
+    for old in out_dir.glob("pymupdf-*-%s" % tag):
+        old.unlink()
+    built[0].replace(out_dir / built[0].name)
+    shutil.rmtree(tmp_dir)
+    return out_dir / built[0].name
 
 
 CHECK = r"""
@@ -608,6 +648,27 @@ before = xs(pg)
 x = pg.search_for("X")[0]
 pg.add_redact_annot(x)
 pg.apply_redactions(images=0, graphics=0, text=0)
+# PDFED-002: gedrehter Text wird gedreht und in richtiger Grösse gerastert (FreeType ULABS / FT_Set_Transform).
+# Vergleich mit den Konturen (fz_outline_glyph, unabhängig vom Rasterpfad): Fläche des Textes in Pixeln.
+def ink(page):
+    pm = page.get_pixmap(dpi=40, alpha=False, colorspace=fz.csGRAY)
+    return sum(1 for v in pm.samples if v < 128) / float(pm.width * pm.height)
+rot = {}
+for ang in (0, 45):
+    r = fz.open()
+    rp = r.new_page(width=595, height=842)
+    tw = fz.TextWriter(rp.rect)
+    tw.append((150, 421), "VERTRAULICH", font=fz.Font("helv"), fontsize=40)
+    tw.write_text(rp, color=(0, 0, 0), morph=(fz.Point(297, 421), fz.Matrix(ang)))
+    rot[ang] = ink(rp)
+# PDFED-003: lange Textabschnitte in linearer Zeit (2.1.2). 400'000 Zeichen in einem Tj: vorher unter Windows ~3 s
+# (quadratisch, 2 Mio. ~80 s), danach deutlich unter 1 s auf jeder Plattform.
+import time
+_body = b"BT /F1 12 Tf 72 720 Td (" + b"A" * 400000 + b") Tj ET"
+_g = fz.open(); _gp = _g.new_page(); _gx = _g.get_new_xref(); _g.update_object(_gx, "<< >>"); _g.update_stream(_gx, _body)
+_g.xref_set_key(_gp.xref, "Contents", "%d 0 R" % _gx)
+_g.xref_set_key(_gp.xref, "Resources", "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>")
+_t0 = time.time(); _gp.get_textpage(); _gp.get_pixmap(dpi=36); _span_s = time.time() - _t0
 # ab 2.0.1: andere Dokumentarten als PDF sind nicht übersetzt (nur PDF wird geöffnet)
 other_types = {}
 for ft, data in (("html", b"<html><body><p>x</p></body></html>"), ("epub", b"PK\x03\x04"),
@@ -620,6 +681,8 @@ for ft, data in (("html", b"<html><body><p>x</p></body></html>"), ("epub", b"PK\
 print(json.dumps({"mupdf": fz.VersionFitz, "pymupdf": fz.VersionBind, "other_types": other_types,
                   "js_supported_after_enable": int(m.pdf_js_supported(pdoc)),
                   "redaction_keeps_position": before == xs(pg) and "X" not in pg.get_text() and len(before) == 4,
+                  "rotated_text_ok": rot[0] > 0 and rot[45] < 2 * rot[0], "rotated_ink": [rot[0], rot[45]],
+                  "long_span_seconds": _span_s,
                   "file": fz.__file__}))
 """
 
@@ -646,12 +709,19 @@ def check_wheel(wheel, work):
         fail("PDF-JavaScript ist in der gebauten Engine NICHT abgeschaltet")
     if not info["redaction_keeps_position"]:
         fail("Korrektur PDFED-001 wirkt nicht: Schwärzen verschiebt nachfolgenden Text")
+    if not info.get("rotated_text_ok"):
+        fail("Korrektur PDFED-002 wirkt nicht: gedrehter Text wird falsch gerastert (Schwärzung 0°/45°: %s)"
+             % info.get("rotated_ink"))
+    if info.get("long_span_seconds") is None or info["long_span_seconds"] > 1.5:
+        fail("Korrektur PDFED-003 wirkt nicht: 400'000 Zeichen in einem Textabschnitt brauchen %.1f s"
+             % (info.get("long_span_seconds") or -1))
     if any(v != "abgelehnt" for v in info["other_types"].values()):
         fail("Andere Dokumentarten als PDF sind in der Engine noch aktiv: %s" % info["other_types"])
     if not str(info["file"]).startswith(str(tmp)):
         fail("Prüfung hat nicht das gebaute Wheel geladen: %s" % info["file"])
     info["_dir"] = str(tmp)                     # für die Symbolprüfung (thirdparty_info), danach gelöscht
-    log("Wheel geprüft: MuPDF %s, PyMuPDF %s, JavaScript abgeschaltet, Textposition beim Schwärzen korrekt"
+    log("Wheel geprüft: MuPDF %s, PyMuPDF %s, JavaScript abgeschaltet, Textposition beim Schwärzen korrekt, "
+        "gedrehter Text korrekt, lange Textabschnitte in linearer Zeit (PDFED-003)"
         % (info["mupdf"], info["pymupdf"]))
     return info
 
@@ -729,6 +799,91 @@ def thirdparty_info(mupdf_dir, wheel_dir=None):
     return res
 
 
+def linux_toolchain():
+    """
+    ab 2.1.0 (nur Linux): Werkzeugkette für den Lock festhalten – Compiler, Linker, make, C-Bibliothek, Distribution.
+    Fehlt ein Pflichtwerkzeug (cc/c++/make/nm), bricht der Bau ab (fail-closed: ohne nm keine Gelinkt-Prüfung).
+    """
+    if not sys.platform.startswith("linux"):
+        return {}
+
+    def first_line(cmd):
+        try:
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        out = (r.stdout or "").strip().splitlines()
+        return out[0].strip() if r.returncode == 0 and out else None
+    tc = {}
+    for key, cmd in (("cc", [os.environ.get("CC", "cc"), "--version"]),
+                     ("cxx", [os.environ.get("CXX", "c++"), "--version"]),
+                     ("make", ["make", "--version"]), ("ld", ["ld", "--version"]), ("nm", ["nm", "--version"])):
+        v = first_line(cmd)
+        if v is None and key in ("cc", "cxx", "make", "nm"):
+            fail("Werkzeug fehlt für den Linux-Engine-Bau: %s (%s)" % (key, cmd[0]))
+        tc[key] = v or "unbekannt"
+    libc = platform.libc_ver()
+    tc["libc"] = "%s %s" % libc if libc[0] else "unbekannt"
+    try:
+        rel = dict(ln.rstrip("\n").split("=", 1) for ln in open("/etc/os-release", encoding="utf-8")
+                   if "=" in ln)
+        tc["distribution"] = rel.get("PRETTY_NAME", "?").strip('"')
+    except OSError:
+        tc["distribution"] = "unbekannt (kein /etc/os-release)"
+    tc["kernel"] = platform.release()
+    tc["machine"] = platform.machine()
+    tc["automatic"] = True
+    return tc
+
+
+def wheel_native_files(wheel):
+    """
+    ab 2.1.0: SHA-256 jeder nativen Datei (.so/.pyd/.dll) im Wheel – Grundlage der .so-Positivliste der Engine.
+    Der PDF-Dienst prüft im Quellmodus die geladenen Engine-Bibliotheken gegen genau diese Liste
+    (dllguard.engine_manifest_from_lock), im fertigen Programm erzeugt build_linux.py die Positivliste des Ordners.
+    """
+    out = {}
+    with zipfile.ZipFile(wheel) as z:
+        for n in sorted(z.namelist()):
+            base = n.rsplit("/", 1)[-1].lower()
+            if base.endswith((".so", ".pyd", ".dll")) or ".so." in base:
+                out[n] = hashlib.sha256(z.read(n)).hexdigest()
+    if not out:
+        fail("Das Wheel enthält keine nativen Bibliotheken – unerwarteter Inhalt")
+    return out
+
+
+def write_lock(lock):
+    """
+    Lock schreiben. Windows: ganze Datei = Windows-Stand (wie bisher), ein vorhandener «platforms»-Eintrag (Linux)
+    bleibt erhalten. Linux (ab 2.1.0): der Windows-Stand auf
+    oberster Ebene bleibt UNVERÄNDERT erhalten (build.py unter Windows liest nur diesen); der Linux-Stand steht
+    unter platforms["linux-<arch>"]. Fehlt die Datei, wird nur der Plattformeintrag angelegt.
+    """
+    if sys.platform == "win32":
+        # Windows-Stand wie bisher auf oberster Ebene; ein vorhandener Linux-Eintrag (platforms) bleibt erhalten
+        try:
+            old = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and isinstance(old.get("platforms"), dict):
+                lock = dict(lock, platforms=old["platforms"])
+        except (OSError, ValueError):
+            pass
+        LOCK_FILE.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return
+    try:
+        existing = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+        if not isinstance(existing, dict):
+            fail("engine-build.lock.json hat kein gültiges Format – wird nicht überschrieben")
+    except FileNotFoundError:
+        existing = {"schema": 1}
+    except ValueError:
+        fail("engine-build.lock.json ist kein gültiges JSON – wird nicht überschrieben")
+    plats = existing.setdefault("platforms", {})
+    plats[lock["platform"]] = lock
+    existing["platforms"] = dict(sorted(plats.items()))
+    LOCK_FILE.write_text(json.dumps(existing, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def default_workdir():
     """build-engine im Projekt. Windows: liegt das Projekt tief (z. B. C:\\Users\\<Name>\\Documents\\…), wird ein
     kurzer Ordner unter %LOCALAPPDATA%\\PDFEditor-Build\\<Kennung> verwendet – MuPDF und HarfBuzz enthalten sehr
@@ -764,6 +919,9 @@ def main():
     config_hash = harden(mupdf_dir)
     epoch = int(git(["log", "-1", "--format=%ct", MUPDF_COMMIT], cwd=mupdf_dir))
     existing = sorted((ROOT / "engine-dist").glob("pymupdf-%s-*.whl" % PYMUPDF_VERSION))
+    # ab 2.1.0: nur das Wheel DIESER Plattform (engine-dist enthält Windows- und Linux-Wheel)
+    own_tag = "-win_amd64.whl" if sys.platform == "win32" else "-linux_%s.whl" % platform.machine().lower()
+    existing = [w for w in existing if w.name.endswith(own_tag)]
     if a.reuse_wheel and len(existing) == 1:
         wheel = existing[0]
         log("Vorhandenes Wheel wird nur geprüft (--reuse-wheel): %s" % wheel.name)
@@ -787,17 +945,24 @@ def main():
                   + ["FZ_ENABLE_%s=0" % h for h in DISABLED_HANDLERS],
                   "patches": {"PDFED-001": "source/pdf/pdf-op-filter.c – Textposition nach entfernten Zeichen "
                                            "(Regression seit 1.28.5, Commit 5962a9346)",
+                              "PDFED-002": "thirdparty/freetype/include/freetype/internal/ftcalc.h – ULABS-Argument "
+                                           "geklammert (FreeType 2.15.0, gedrehter Text; upstream 3e8df65)",
+                              "PDFED-003": "source/fitz/text.c – fz_grow_text_span wächst geometrisch statt um "
+                                           "je 36 Einträge (quadratische Laufzeit unter Windows, DoS)",
                               "HB-ARTIFEX-001": "thirdparty/harfbuzz – Artifex-Symbolumbenennung (hb-rename.h) "
                                                 "auf HarfBuzz 13.1.1"}},
         "thirdparty": third,
         "submodule_overrides": SUBMODULE_OVERRIDES,
         "thirdparty_required_fixes": THIRDPARTY_REQUIRED_FIXES,
         "build_tools_requirements_sha256": tools_hash,
-        "toolchain": TOOLCHAIN,
+        "toolchain": TOOLCHAIN if sys.platform == "win32" else linux_toolchain(),
         "reused_wheel": bool(a.reuse_wheel and len(existing) == 1),
         "check": info,
     }
-    LOCK_FILE.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if sys.platform != "win32":
+        lock["native_files"] = wheel_native_files(wheel)          # .so-Positivliste der Engine (ab 2.1.0)
+        lock["mupdf"]["hardening"] = [h for h in lock["mupdf"]["hardening"] if not h.startswith("win32:")]
+    write_lock(lock)
     log("Fertig: %s (SHA-256 %s)" % (wheel, lock["wheel_sha256"]))
     log("Lock-Datei: %s" % LOCK_FILE)
     shutil.rmtree(work / "wheel-check", ignore_errors=True)

@@ -1,0 +1,42 @@
+{
+ "dienst_starts": 85,
+ "dienst": {
+  "brk": 3295,
+  "clone": 85,
+  "close": 14975,
+  "execve": 85,
+  "exit_group": 2,
+  "fstat": 23701,
+  "futex": 170,
+  "getdents64": 850,
+  "getpid": 170,
+  "getrandom": 251,
+  "ioctl": 12326,
+  "lseek": 21392,
+  "lstat": 14493,
+  "mmap": 5061,
+  "mprotect": 680,
+  "mremap": 14,
+  "munmap": 639,
+  "newfstatat": 255,
+  "openat": 16420,
+  "prctl": 85,
+  "prlimit64": 340,
+  "read": 40569,
+  "readlink": 595,
+  "rt_sigaction": 66,
+  "socket": 255,
+  "stat": 59875,
+  "uname": 170,
+  "write": 2945
+ },
+ "waechter": {
+  "exit_group": 2,
+  "prctl": 85,
+  "wait4": 85
+ },
+ "sigsys": [],
+ "tests": [
+  "tests/run_all.py"
+ ]
+}

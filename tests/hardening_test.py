@@ -209,7 +209,7 @@ check("…Dienst neu gestartet, letzter Stand wiederhergestellt",
       w.svc.running and w.checkpoint == cp_gut and w.page_info(0) is not None)
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_service.py")
 real_cmd = sandbox.service_command
-sandbox.service_command = lambda: [sys.executable, "-I", FAKE, ROOT, "haengt"]
+sandbox.service_command = lambda: [sandbox.source_python(), "-I", FAKE, ROOT, "haengt"]
 hc = client.ServiceClient()
 t = time.time()
 try:
@@ -239,7 +239,8 @@ check("PDF-Dienst nicht startbar: nichts wird verarbeitet (fail-closed)", failcl
 sandbox.service_command = real_cmd
 # Speichergrenze des Dienstes (von aussen am laufenden Prozess geprüft)
 if sys.platform.startswith("linux"):
-    lim = open("/proc/%d/limits" % w.svc.proc.pid).read()
+    # ab 2.1.0: proc.pid ist der Wächter; geprüft wird der eigentliche Dienst (PID 1 im eigenen PID-Namensraum)
+    lim = open("/proc/%d/limits" % (w.svc.proc.service_pid() or w.svc.proc.pid)).read()
     as_line = next((ln for ln in lim.splitlines() if ln.startswith("Max address space")), "")
     fs_line = next((ln for ln in lim.splitlines() if ln.startswith("Max file size")), "")
     check("Speichergrenze des PDF-Dienstes aktiv (%d MB)" % sandbox.LINUX_MEMORY_MB,
@@ -353,7 +354,9 @@ src = "".join(open(os.path.join(ROOT, f), encoding="utf-8").read()
               for f in ("pdf_editor.py", "dialogs.py", "security.py", "boxes.py", "textengine.py", "theme.py",
                         "service.py", "client.py", "ipc.py", "protocol.py", "sandbox.py", "engine.py", "fonts.py",
                         "geom.py", "formats.py", "textblocks.py", "formula.py", "limits.py", "pdfstreams.py",
-                        "dllguard.py", "clipimg.py", "secstate.py"))
+                        "dllguard.py", "clipimg.py", "secstate.py",
+                        # ab 2.1.0 (Linux/NixOS): dieselben Regeln für die neuen Module
+                        "linuxpaths.py", "seccompbpf.py", "linuxgui.py", "enginelock.py"))
 check("Quelltext: kein Öffnen von Links/Dateien (openUrl, webbrowser, startfile, shell)",
       not re.search(r"openUrl\(|webbrowser\.(open|get)\w*\(|startfile|shell=True|os\.system\(|ShellExecute",
                     src))

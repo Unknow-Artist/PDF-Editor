@@ -172,7 +172,7 @@ try:
 except cc.CveCheckError:
     empty_ok = True
 check("Leere Bereichsliste: Fehler statt «nicht betroffen»", empty_ok)
-T = datetime.date(2026, 12, 8)          # Prüfdatum 2.0.2 (cve_review.json «reviewed»)
+T = datetime.date(2026, 12, 22)         # Prüfdatum 2.1.1 (cve_review.json «reviewed»)
 qt_entries = [e for e in db["entries"] if e["component"] == "qt"]
 
 
@@ -247,10 +247,11 @@ ST_OK = {"network_failures": [], "forbidden_loaded": [], "engine_in_gui": [], "e
          "image_load": [True, "ImageLoad 0x3"],
          "dll_gui": {"ok": True, "violations": [], "modules": 40, "manifest": True},
          "service": [{"variant": "voll", "ok": True, "level": "windows-appcontainer" if sys.platform == "win32"
-                      else "linux-dev", "inner": [["a", True, ""],
+                      else "linux-namespaces-seccomp", "inner": [["a", True, ""],
                                                   ["Nur zugelassene Bibliotheken geladen (Positivliste)", True, ""]],
                       "outer": [["b", True, ""]],
                       "engine": {"mupdf": "1.28.7", "js_compiled": False, "redaction_position_ok": True,
+                                 "rotated_text_ok": True,
                                  "signing_blocked": 15}}]}
 ENG = {"lock": {"mupdf": {"version": "1.28.7"}}}
 bad_cases = {
@@ -264,6 +265,8 @@ bad_cases = {
         ST_OK["service"][0]["engine"], js_compiled=True))]),
     "PDFED-001 fehlt": dict(ST_OK, service=[dict(ST_OK["service"][0], engine=dict(
         ST_OK["service"][0]["engine"], redaction_position_ok=False))]),
+    "PDFED-002 fehlt": dict(ST_OK, service=[dict(ST_OK["service"][0], engine=dict(
+        ST_OK["service"][0]["engine"], rotated_text_ok=False))]),
     "andere MuPDF-Version": dict(ST_OK, service=[dict(ST_OK["service"][0], engine=dict(
         ST_OK["service"][0]["engine"], mupdf="1.28.2"))]),
     # ab 2.0.1
@@ -510,7 +513,7 @@ FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_service.py
 real_cmd = sandbox.service_command
 for label, mode in (("Absturz (Speicherzugriffsfehler)", "absturz"), ("Abbruch (abort)", "abbruch"),
                     ("unsinnige Antwort", "unsinn")):
-    sandbox.service_command = lambda m=mode: [sys.executable, "-I", FAKE, ROOT, m]
+    sandbox.service_command = lambda m=mode: [sandbox.source_python(), "-I", FAKE, ROOT, m]
     w2 = pe.MainWindow()
     nw = len(warnings)
     try:
@@ -537,8 +540,9 @@ check("Fertiges Programm: QT_DEBUG_PLUGINS/QT_LOGGING_RULES entfernt, andere Var
 env = {"QT_DEBUG_PLUGINS": "1"}
 check("Entwicklungsumgebung (nicht gebaut): nichts entfernt", sec.harden_qt_environment(frozen=False, env=env) == []
       and env == {"QT_DEBUG_PLUGINS": "1"})
-check("main() ruft die Härtung vor QApplication auf", (lambda s: s.index("sec.harden_qt_environment()")
-                                                       < s.index("app = QApplication(sys.argv)"))(
+check("main() ruft die Härtung (ab 2.1.0 auch Plugin-Pfade im Linux-Paket) vor QApplication auf",
+      (lambda s: s.index("sec.harden_qt_environment(") < s.index("app = QApplication(sys.argv)")
+       and s.index("sec.restrict_qt_paths(") < s.index("app = QApplication(sys.argv)"))(
     open(os.path.join(ROOT, "pdf_editor.py"), encoding="utf-8").read()))
 
 ok_n = sum(1 for _, c in RESULTS if c)

@@ -5,11 +5,11 @@ Ab 2.0 ohne PDF-Engine: Formel-Vorschau, Prüfung fehlender Zeichen und das Lade
 isolierten PDF-Dienst (Rückruffunktionen des Hauptfensters: render_fn, missing_fn, load_fn). Fremde Texte
 werden nur als reiner Text angezeigt (kein Rich-Text)."""
 import datetime
-import os
+import sys
 import re
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSettings, Qt, QTimer
-from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,
+from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPointF, QRectF, QSettings, Qt, QTimer
+from PySide6.QtGui import (QAction, QColor, QFont, QFontInfo, QIcon, QImage, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
@@ -160,6 +160,19 @@ class RichEdit(QTextEdit):
         self._mode = 0          # 0 aus, 1 hoch, -1 tief
         self._brace = False
         self._fresh = False     # direkt nach ^/_ (für ^^ = Zeichen selbst, ^{ = Klammermodus)
+        self.sync_tab_stops()
+
+    def sync_tab_stops(self, em_px=None):
+        """Ab 2.1.0: Tabstopps wie im PDF (alle fonts.TAB_EM Geviert) statt Qts fester 80 Pixel."""
+        if em_px is None:
+            em_px = QFontInfo(self.font()).pixelSize() or 13
+        self.setTabStopDistance(max(4.0, fonts.TAB_EM * float(em_px)))
+        self.document().setIndentWidth(self.tabStopDistance())
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.FontChange and not getattr(self, "_own_tabs", False):
+            self.sync_tab_stops()
 
     def _set_script(self, script):
         f = QTextCharFormat()
@@ -767,8 +780,19 @@ class SignatureDialog(QDialog):
         self.col.currentIndexChanged.connect(self._color)
         self.remember = QCheckBox("Für später speichern (verschlüsselt)")
         self.remember.setChecked(False)
-        self.remember.setToolTip("Wird verschlüsselt nur für dein Windows-Konto gespeichert "
-                                 "und kann unter Datei → Datenschutz gelöscht werden.")
+        store = sec.signature_storage()
+        if store == "linux-secret-service":          # ab 2.1.0
+            self.remember.setText("Für später speichern (im Schlüsselbund)")
+            self.remember.setToolTip("Wird im Schlüsselbund deines Benutzerkontos gespeichert (KWallet, "
+                                     "GNOME-Schlüsselbund …) und kann unter Datei → Datenschutz gelöscht werden.")
+        elif store is None:
+            self.remember.setEnabled(False)
+            self.remember.setToolTip("Nicht verfügbar: Unter Linux braucht das Speichern einen Schlüsselbund "
+                                     "(Secret Service) und das Programm «secret-tool» (Paket libsecret-tools bzw. "
+                                     "libsecret). Ohne Schlüsselbund wird nichts gespeichert.")
+        else:
+            self.remember.setToolTip("Wird verschlüsselt nur für dein Windows-Konto gespeichert "
+                                     "und kann unter Datei → Datenschutz gelöscht werden.")
         for w in (clr, load, QLabel("Farbe:"), self.col, self.remember):
             row.addWidget(w)
         row.addStretch()
@@ -814,7 +838,10 @@ class SignatureDialog(QDialog):
                 ok = False
             if not ok:
                 QMessageBox.information(self, "Unterschrift", "Die Unterschrift konnte nicht verschlüsselt "
-                                        "gespeichert werden und wird deshalb nicht gespeichert.")
+                                        "gespeichert werden und wird deshalb nicht gespeichert."
+                                        + ("\n\nUnter Linux: Ist der Schlüsselbund gesperrt oder nicht "
+                                           "vorhanden? (KWallet, GNOME-Schlüsselbund)"
+                                           if sys.platform.startswith("linux") else ""))
         self.accept()
 
 
@@ -1112,8 +1139,9 @@ class PrivacyDialog(QDialog):
         self.remember_recent.toggled.connect(
             lambda v: settings.setValue("remember_recent", "true" if v else "false"))
         form.addRow("", self.remember_recent)
-        has_sig = os.path.isfile(sec.signature_path()) or os.path.isfile(sec.legacy_signature_path())
-        self.lbl_sig = QLabel("gespeichert (verschlüsselt)" if has_sig else "keine")
+        has_sig = sec.has_saved_signature()          # ab 2.1.0: unter Linux im Schlüsselbund
+        self.lbl_sig = QLabel(("gespeichert (Schlüsselbund)" if sys.platform.startswith("linux")
+                               else "gespeichert (verschlüsselt)") if has_sig else "keine")
         b2 = QPushButton("Unterschrift löschen")
         b2.setEnabled(has_sig)
         b2.clicked.connect(self._clear_sig)
@@ -1126,8 +1154,13 @@ class PrivacyDialog(QDialog):
         b3 = QPushButton("Alles löschen und zurücksetzen")
         b3.clicked.connect(self._clear_all)
         form.addRow("Einstellungen:", QLabel("Design, Farben, Linienstärke"))
-        where = QLabel("Speicherorte:\n• Einstellungen: Registry HKEY_CURRENT_USER\\Software\\Timo\\PDF Editor\n"
-                       "• Dateien: %s" % (sec.app_data_dir() or "-"))
+        if sys.platform == "win32":
+            where = QLabel("Speicherorte:\n• Einstellungen: Registry HKEY_CURRENT_USER\\Software\\Timo\\PDF Editor\n"
+                           "• Dateien: %s" % (sec.app_data_dir() or "-"))
+        else:                                        # ab 2.1.0: Linux
+            where = QLabel("Speicherorte:\n• Einstellungen: %s\n• Dateien: %s\n• Unterschrift: Schlüsselbund "
+                           "(Secret Service), sofern verfügbar" % (settings.fileName() or "-",
+                                                                     sec.app_data_dir() or "-"))
         where.setWordWrap(True)
         where.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(where)

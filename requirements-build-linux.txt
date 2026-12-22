@@ -1,0 +1,14 @@
+# PDF Editor – Build-Werkzeuge unter Linux (build_linux.py) – ab 2.1.0
+# Gleiche Versionen wie requirements-build.txt (Windows); pyinstaller als manylinux-Wheel mit dessen SHA-256, die
+# übrigen sind plattformunabhängig (py3-none-any, gleiche Hashes). pefile/pywin32-ctypes braucht Linux nicht.
+# Quelle: https://pypi.org/pypi/<paket>/<version>/json, abgeglichen am 14.12.2026.
+pyinstaller==6.22.3 \
+    --hash=sha256:451a4ae14b719365bf1a2f0a99dae7b3463060061c3a394c70d5264cfb439528
+pyinstaller-hooks-contrib==2026.10 \
+    --hash=sha256:dfc3cde20a7ce6c92e803016e66eed4b7050467e2c5f886a3745d89b258c6d6d
+altgraph==0.17.5 \
+    --hash=sha256:f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+setuptools==84.2.1 \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

@@ -97,7 +97,12 @@ check("Gescheiterte Abfragen: alles «nicht prüfbar», nichts «aktuell»", st 
 check("Grund der Lücke steht im Bericht", all(e["note"] for e in rep2["entries"]))
 rep3 = uc.run(online=False, engine_lock=LOCK, python_version="3.14.10", inno="6.7.4")
 check("Offline: nichts «aktuell»", all(e["status"] == uc.UNBEKANNT for e in rep3["entries"]))
-rep4 = uc.run(engine_lock={}, pypi=fake_pypi, tags=fake_tags, python_version="3.14.10", inno=None)
+_real_inno = uc.inno_version
+uc.inno_version = lambda: None          # «nicht installiert» nachstellen, unabhängig vom Prüfrechner (2.1.2)
+try:
+    rep4 = uc.run(engine_lock={}, pypi=fake_pypi, tags=fake_tags, python_version="3.14.10", inno=None)
+finally:
+    uc.inno_version = _real_inno
 E4 = {e["name"]: e for e in rep4["entries"]}
 check("Ohne Engine-Lock: Fremdbibliotheken «nicht prüfbar», MuPDF aus den Konstanten",
       E4["HarfBuzz"]["status"] == uc.UNBEKANNT and E4["MuPDF"]["current"] == "1.28.7", (E4["HarfBuzz"], E4["MuPDF"]))

@@ -314,7 +314,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 real_cmd = sandbox.service_command
 results = {}
 for mode in ("falsche_id", "fremde_op", "zusatzfeld", "falscher_typ", "zu_gross", "doppelt", "befehl"):
-    sandbox.service_command = lambda m=mode: [sys.executable, "-I", FAKE, ROOT, m]
+    sandbox.service_command = lambda m=mode: [sandbox.source_python(), "-I", FAKE, ROOT, m]
     c = client.ServiceClient()
     try:
         c.start()
@@ -344,7 +344,7 @@ for mode in ("falsche_id", "fremde_op", "zusatzfeld", "falscher_typ", "zu_gross"
 sandbox.service_command = real_cmd
 check("Ungültige Antworten eines kompromittierten Dienstes: Abbruch, Dienst beendet, nichts übernommen",
       all(v == "abgebrochen" for v in results.values()), results)
-sandbox.service_command = lambda: [sys.executable, "-I", FAKE, ROOT, "befehl"]
+sandbox.service_command = lambda: [sandbox.source_python(), "-I", FAKE, ROOT, "befehl"]
 w = pe.MainWindow()
 MSG = ts.quiet_messageboxes()
 before = set(os.listdir(WORK))
@@ -356,7 +356,7 @@ w.svc.kill()
 
 # =========================================================================
 print("\n== G: Zeitlimit ==")
-sandbox.service_command = lambda: [sys.executable, "-I", FAKE, ROOT, "haengt"]
+sandbox.service_command = lambda: [sandbox.source_python(), "-I", FAKE, ROOT, "haengt"]
 c = client.ServiceClient()
 try:
     c.start()

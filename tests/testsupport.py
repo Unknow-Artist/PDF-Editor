@@ -19,8 +19,40 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# ab 2.1.2: Ausgabe immer UTF-8 – unter Windows (Konsole cp1252) brachen Tests sonst an «✓», «⚠», «→» mit
+# UnicodeEncodeError ab, bevor ihr Ergebnis gezählt war.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
 RESULTS = []
+
+
+def peak_rss_kb():
+    """Höchster Speicherbedarf dieses Prozesses in KiB (Linux: ru_maxrss; Windows: PeakWorkingSetSize)."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(pmc)
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi = ctypes.WinDLL("psapi")
+        psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+        if not psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+            raise OSError("GetProcessMemoryInfo")
+        return pmc.PeakWorkingSetSize // 1024
+    import resource
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 SKIPPED = []
 
 
@@ -41,6 +73,58 @@ def _editable_test_documents():
 _editable_test_documents()
 
 
+def _offscreen_windows_clipboard():
+    """
+    Prüfstand unter Windows (ab 2.1.2): Mit QT_QPA_PLATFORM=offscreen schreiben die Tests in Qts INTERNE
+    Zwischenablage; das Programm liest unter Windows aber die echte Win32-Zwischenablage (clipimg._windows_clipboard)
+    – die Tests prüften dort also gar nicht das Einfügen, sondern was zufällig in der Zwischenablage des Benutzers
+    lag. Hier liefert die Win32-Lesefunktion deshalb die kodierten Bytes der Test-Zwischenablage (wie Windows das
+    Format «PNG»). Den echten Win32-Weg prüft tests/v212_test.py (nur mit PDFEDITOR_TEST_WIN_CLIPBOARD=1, weil er die
+    Zwischenablage des Benutzers überschreibt; sonst ausdrücklich ÜBERSPRUNGEN).
+    """
+    if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+        return
+    import clipimg
+
+    def from_test_clipboard():
+        from PySide6.QtGui import QGuiApplication
+        return clipimg.mime_image(QGuiApplication.clipboard().mimeData())
+    clipimg._windows_clipboard = from_test_clipboard
+
+
+_offscreen_windows_clipboard()
+
+
+def _isolated_settings():
+    """
+    Ab 2.1.2: Einstellungen des Prüfstands in einer eigenen INI-Datei im Temp-Ordner statt in den echten
+    Einstellungen des Benutzers (Windows: Registry HKCU\\Software\\Timo\\PDF Editor). Vorher lasen die Tests die
+    Einstellungen des Benutzers mit (z. B. «Alle PDFs in geschützter Ansicht öffnen» -> v202_test scheiterte) und
+    schrieben hinein (zuletzt geöffnete Dateien, Schalter). Muss vor dem Import von pdf_editor laufen.
+    """
+    try:
+        import PySide6.QtCore as qc
+    except ImportError:
+        return
+    if getattr(qc.QSettings, "_pdfeditor_test", False):
+        return
+    folder = tempfile.mkdtemp(prefix="pdfeditor-settings-")
+    real = qc.QSettings
+
+    class TestSettings(real):
+        _pdfeditor_test = True
+
+        def __init__(self, *args, **kw):
+            if len(args) == 2 and not kw and all(isinstance(a, str) for a in args):
+                super().__init__(os.path.join(folder, "%s-%s.ini" % args), real.Format.IniFormat)
+            else:
+                super().__init__(*args, **kw)
+    qc.QSettings = TestSettings
+
+
+_isolated_settings()
+
+
 def skip(name, why):
     """Ausdrücklich NICHT ausgeführt (z. B. nur unter Linux/Windows möglich) – zählt nie als bestanden."""
     SKIPPED.append(name)
@@ -59,6 +143,8 @@ def finish(work=None):
     if work:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
+    if not RESULTS and SKIPPED:
+        return 3                  # ab 2.1.2: nichts ausgeführt, nur übersprungen – weder bestanden noch fehlgeschlagen
     return 0 if RESULTS and all(r for _, r in RESULTS) else 1
 
 
@@ -107,7 +193,36 @@ def engine():
         pymupdf.TOOLS.mupdf_display_warnings(False)
     except Exception:
         pass
+    _open_pdfs_in_memory(pymupdf)
     return pymupdf
+
+
+def _open_pdfs_in_memory(pymupdf):
+    """
+    Prüfstand unter Windows (ab 2.1.2): fz.open("datei.pdf") behält die Datei offen (ohne FILE_SHARE_DELETE). Öffnet
+    ein Test eine Datei zum Nachprüfen und speichert das Programm danach erneut darüber, verweigert Windows das
+    Ersetzen – richtig, das Programm meldet «in einem anderen Programm geöffnet» –, und die Tests scheiterten bzw.
+    blieben am Hinweisfenster hängen. Darum liest der Prüfstand PDF-Dateien in den Speicher. Nur im Testprozess.
+    """
+    if sys.platform != "win32" or getattr(pymupdf, "_pdfeditor_mem_open", False):
+        return
+    orig = pymupdf.open
+
+    def mem_open(*args, **kw):
+        if len(args) == 1 and not kw and isinstance(args[0], (str, os.PathLike)) \
+                and str(args[0]).lower().endswith(".pdf") and os.path.isfile(args[0]):
+            with open(args[0], "rb") as f:
+                return orig(stream=f.read(), filetype="pdf")
+        return orig(*args, **kw)
+    pymupdf.open = mem_open
+    pymupdf._pdfeditor_mem_open = True
+    pymupdf._pdfeditor_file_open = orig
+
+
+def open_file(path):
+    """PDF vom Datenträger öffnen (nicht in den Speicher) – nötig für inkrementelles Speichern (ab 2.1.2)."""
+    import pymupdf
+    return getattr(pymupdf, "_pdfeditor_file_open", pymupdf.open)(path)
 
 
 def snap(win):

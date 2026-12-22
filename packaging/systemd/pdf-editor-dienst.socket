@@ -1,0 +1,21 @@
+# PDF Editor – Socket des isolierten PDF-Dienstes (ab 2.1.0, optional)
+# Je Verbindung startet systemd eine EIGENE Instanz pdf-editor-dienst@<nr>-<pid>-<uid>.service (Accept=yes) mit
+# eigenem dynamischem Benutzer. Die Oberfläche verwendet diesen Weg, wenn «linux-pfade.json» im Programmordner
+# «dienst_socket»: "/run/pdf-editor/dienst.sock" enthält (NixOS: programs.pdf-editor.systemdDienst = true).
+# Zugriff nur für Mitglieder der Gruppe «pdf-editor».
+[Unit]
+Description=PDF Editor – Socket des isolierten PDF-Dienstes
+Documentation=file:///opt/pdf-editor/docs/SECURITY_LINUX_NIXOS_SANDBOX.md
+
+[Socket]
+ListenStream=/run/pdf-editor/dienst.sock
+Accept=yes
+SocketUser=root
+SocketGroup=pdf-editor
+SocketMode=0660
+DirectoryMode=0755
+MaxConnections=64
+MaxConnectionsPerSource=8
+
+[Install]
+WantedBy=sockets.target

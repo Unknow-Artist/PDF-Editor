@@ -15,6 +15,9 @@ Ein Dokument wird geschützt geöffnet, wenn mindestens einer dieser Gründe zut
 - Netzwerkpfad (\\\\server\\freigabe\\…),
 - Ablage in einem Ordner für temporäre Dateien bzw. Anhänge (%TEMP%, Outlook-/Internet-Zwischenspeicher),
 - die PDF enthält aktive Inhalte (JavaScript, Programmstart, automatische Aktionen, unbekannte Aktionen …),
+- Linux (ab 2.1.0, es gibt keine einheitliche Markierung): Dateiattribut user.xdg.origin.url mit Webadresse
+  (Chromium, KDE/KIO, wget/curl --xattr), Ablage im Download-Ordner (Firefox setzt kein Attribut) und Dateien
+  auf Netzwerk-Einbindungen (SMB/CIFS, NFS, SSHFS, GVfs, KIO-FUSE …),
 - der Benutzer hat «Alle PDFs in geschützter Ansicht öffnen» eingeschaltet.
 """
 import os
@@ -47,10 +50,34 @@ def parse_zone_identifier(text):
     return None
 
 
+ORIGIN_XATTRS = ("user.xdg.origin.url", "user.xdg.referrer.url")
+_WEB_SCHEMES = ("http://", "https://", "ftp://", "ftps://", "sftp://")
+
+
+def linux_origin_zone(path):
+    """
+    Linux (ab 2.1.0): Herkunft über das freedesktop-Dateiattribut user.xdg.origin.url (gesetzt von Chromium-Browsern,
+    KDE/KIO, wget/curl mit --xattr). Webadresse -> ZONE_INTERNET; sonst None. Liest höchstens MAX_ZONE_BYTES.
+    """
+    if not sys.platform.startswith("linux") or not path or not hasattr(os, "getxattr"):
+        return None
+    for name in ORIGIN_XATTRS:
+        try:
+            raw = os.getxattr(path, name)
+        except OSError:
+            continue
+        if raw and len(raw) <= MAX_ZONE_BYTES and raw.decode("utf-8", "replace").strip().lower().startswith(
+                _WEB_SCHEMES):
+            return ZONE_INTERNET
+    return None
+
+
 def zone_id(path):
-    """Herkunftszone einer Datei (nur Windows/NTFS; sonst None). Liest höchstens MAX_ZONE_BYTES, interpretiert
-    nur Text. Fehlt der Datenstrom, ist die Herkunft unbekannt (None) – das allein führt NICHT zur geschützten
-    Ansicht (lokal erstellte Dateien haben keine Markierung)."""
+    """Herkunftszone einer Datei (Windows/NTFS: Zone.Identifier; Linux ab 2.1.0: user.xdg.origin.url; sonst None).
+    Liest höchstens MAX_ZONE_BYTES, interpretiert nur Text. Fehlt die Markierung, ist die Herkunft unbekannt
+    (None) – das allein führt NICHT zur geschützten Ansicht (lokal erstellte Dateien haben keine Markierung)."""
+    if sys.platform.startswith("linux"):
+        return linux_origin_zone(path)
     if sys.platform != "win32" or not path:
         return None
     try:                                                      # pragma: no cover - nur Windows
@@ -95,6 +122,57 @@ def temp_folders(env=None):
     return [p for p in out if p]
 
 
+NETWORK_FS = {"cifs", "smb3", "smbfs", "nfs", "nfs4", "afs", "ceph", "9p", "fuse.sshfs", "fuse.gvfsd-fuse",
+              "fuse.kio-fuse", "fuse.rclone", "fuse.s3fs", "davfs", "fuse.davfs2", "glusterfs", "fuse.glusterfs"}
+
+
+def _mounts(mounts_file="/proc/self/mounts"):
+    out = []
+    try:
+        with open(mounts_file, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                parts = ln.split()
+                if len(parts) >= 3:
+                    mp = parts[1].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+                    out.append((mp, parts[2]))
+    except OSError:
+        pass
+    return out
+
+
+def linux_network_mount(path, mounts_file="/proc/self/mounts"):
+    """Linux (ab 2.1.0): Dateisystemtyp, wenn path auf einer Netzwerk-Einbindung liegt (längster passender
+    Einhängepunkt), sonst None."""
+    if not sys.platform.startswith("linux") or not path:
+        return None
+    real = os.path.realpath(path)
+    best = None
+    for mp, fs in _mounts(mounts_file):
+        if real == mp or real.startswith(mp.rstrip("/") + "/") or mp == "/":
+            if best is None or len(mp) > len(best[0]):
+                best = (mp, fs)
+    return best[1] if best and best[1] in NETWORK_FS else None
+
+
+def linux_download_dir(env=None):
+    """Download-Ordner laut ~/.config/user-dirs.dirs (XDG_DOWNLOAD_DIR), sonst ~/Downloads (falls vorhanden)."""
+    env = os.environ if env is None else env
+    home = env.get("HOME") or os.path.expanduser("~")
+    cfg = os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "user-dirs.dirs")
+    try:
+        with open(cfg, encoding="utf-8", errors="replace") as f:
+            for ln in f.read(65536).splitlines():
+                ln = ln.strip()
+                if ln.startswith("XDG_DOWNLOAD_DIR="):
+                    v = ln.split("=", 1)[1].strip().strip('"').replace("$HOME", home)
+                    if os.path.isabs(v) and os.path.realpath(v) != os.path.realpath(home):
+                        return v
+    except OSError:
+        pass
+    d = os.path.join(home, "Downloads")
+    return d if os.path.isdir(d) else None
+
+
 def is_network_path(path):
     p = (path or "").replace("/", "\\")
     return p.startswith("\\\\") and not p.startswith("\\\\?\\") or p.lower().startswith("\\\\?\\unc\\")
@@ -110,11 +188,16 @@ def reasons(path, active=None, always=False, zone=None, env=None):
         out.append("Einstellung «Alle PDFs in geschützter Ansicht öffnen»")
     z = zone_id(path) if zone is None else zone
     if z in (ZONE_INTERNET, ZONE_UNTRUSTED):
-        out.append("Datei stammt aus dem Internet oder einer nicht vertrauenswürdigen Quelle (Windows-Markierung)")
-    if path and is_network_path(path):
-        out.append("Datei liegt auf einem Netzwerkpfad")
+        out.append("Datei stammt aus dem Internet oder einer nicht vertrauenswürdigen Quelle (%s)"
+                   % ("Windows-Markierung" if sys.platform == "win32" else "Herkunftsmarkierung der Datei"))
+    net = linux_network_mount(path) if path else None
+    if path and (is_network_path(path) or net):
+        out.append("Datei liegt auf einem Netzwerkpfad" + (" (%s)" % net if net else ""))
     elif path and any(_under(path, t) for t in temp_folders(env)):
         out.append("Datei liegt in einem Ordner für temporäre Dateien oder E-Mail-Anhänge")
+    elif path and sys.platform.startswith("linux") and z is None and _under(path, linux_download_dir(env)):
+        # ab 2.1.0: Linux hat keine einheitliche Herkunftsmarkierung (z. B. Firefox setzt keine)
+        out.append("Datei liegt im Download-Ordner (Herkunft unbekannt)")
     risky = sorted(k for k, v in (active or {}).items() if v and k not in _LINK_ONLY)
     if risky:
         out.append("Aktive Inhalte erkannt (werden nicht ausgeführt): %s" % ", ".join(risky[:6]))

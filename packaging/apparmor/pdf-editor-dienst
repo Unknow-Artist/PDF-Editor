@@ -1,0 +1,21 @@
+# PDF Editor – AppArmor-Profil für den PDF-Dienst (ab 2.1.0)
+#
+# Ubuntu ab 23.10 (und Distributionen mit kernel.apparmor_restrict_unprivileged_userns=1) erlauben unprivilegierte
+# Benutzer-Namensräume nur Programmen mit einem Profil, das «userns» gestattet. Der PDF-Dienst braucht einen eigenen
+# Benutzer-Namensraum, um sich selbst einzuschränken (Mount-/PID-/Netz-Namensraum, pivot_root) – OHNE dadurch
+# irgendein Recht ausserhalb zu erhalten. Fehlt das Profil, startet der Dienst NICHT (fail-closed) und die Oberfläche
+# meldet «Namensräume nicht verfügbar … AppArmor-Profil aus packaging/apparmor».
+#
+# Installation (als root):  install -m 0644 pdf-editor-dienst /etc/apparmor.d/pdf-editor-dienst
+#                            apparmor_parser -r /etc/apparmor.d/pdf-editor-dienst
+# Pfad anpassen, wenn das Programm nicht unter /opt/pdf-editor liegt. Quellmodus (Entwicklung): einen zweiten Block
+# mit dem Pfad des Python-Interpreters der venv anlegen (realpath, z. B. /usr/bin/python3.13 – gilt dann für ALLE
+# Programme mit diesem Interpreter; nur auf Entwicklungsrechnern).
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pdf-editor-dienst /opt/pdf-editor/PDF-Editor-Dienst/PDF-Editor-Dienst flags=(unconfined) {
+  userns,
+
+  include if exists <local/pdf-editor-dienst>
+}
