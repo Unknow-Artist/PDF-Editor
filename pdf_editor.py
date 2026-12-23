@@ -132,6 +132,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
                      PageNumberDialog,
                      PasswordDialog, PrivacyDialog, SettingsDialog, SignatureDialog, TextDialog, WatermarkDialog,
                      RichEdit, document_to_segs, make_stamp_png, png_bytes, swatch_icon)
+import theme                                           # noqa: E402
 from theme import APP_LOGO_PNG_B64, DESIGN_KEYS, DESIGNS, PILL_DESIGNS, apply_theme, svg_icon   # noqa: E402
 
 APP_NAME = "PDF Editor"
@@ -2435,7 +2436,7 @@ class MainWindow(QMainWindow):
         cmd = QPushButton(" Befehl suchen   Strg+K")
         cmd.setFixedSize(BW, BH)
         self._cmd_btn = cmd
-        cmd.setIcon(svg_icon("search", self.colors["text"], 16))
+        cmd.setIcon(svg_icon("search", self.colors["muted"], 16))
         cmd.setObjectName("cmdBtn")
         cmd.setFocusPolicy(Qt.NoFocus)
         cmd.clicked.connect(lambda _=False: self.open_palette())
@@ -2775,10 +2776,16 @@ class MainWindow(QMainWindow):
             self.apply_theme(self.theme_mode)
 
     def open_settings(self):
-        dlg = SettingsDialog(self, DESIGNS, self.design, self.theme_mode)
+        dlg = SettingsDialog(self, DESIGNS, self.design, self.theme_mode, theme.LANG)
         if dlg.exec() == QDialog.Accepted:
             self.theme_mode = dlg.mode
             self.set_design(dlg.design)
+            if dlg.language != theme.LANG:
+                self.settings.setValue("language", dlg.language)
+                nl = chr(10) * 2
+                QMessageBox.information(self, APP_NAME, "Die Sprache wird nach einem Neustart des Programms geändert."
+                                        + ("" if theme.LANG == "de" else nl + "The language will change after "
+                                           "restarting the program."))
 
     def _fill_insert_menu(self, m):
         m.addAction("🖼 Bild…").triggered.connect(self.prepare_image)
@@ -2924,6 +2931,7 @@ class MainWindow(QMainWindow):
         if self.doc:
             self._build_thumbs()
         self._update_color_btn()
+        theme.retranslate(self)
 
     def toggle_night(self, on):
         self.night_pages = on
@@ -5936,7 +5944,11 @@ def main():
     if not g_ok:
         print("Hinweis (Entwicklung): DLL-Positivliste: %s" % "; ".join(g_bad[:5]), file=sys.stderr)
     translator = QTranslator(app)
-    if translator.load(QLocale(QLocale.German), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+    theme.set_language(str(QSettings(ORG, APP_NAME).value("language", "de")))
+    if theme.LANG == "en":                  # Oberfläche auf Englisch: Qt-Texte englisch, eigene Texte per Tabelle
+        QLocale.setDefault(QLocale(QLocale.English))
+        theme.install_language_hooks(app)
+    elif translator.load(QLocale(QLocale.German), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
         app.installTranslator(translator)
     if "--selftest" in sys.argv:
         print("selftest ok, version=%s, de=%s, engine_in_gui=%s" % (APP_VERSION, not translator.isEmpty(),

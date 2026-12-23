@@ -1310,9 +1310,10 @@ class SanitizeDialog(QDialog):
 class SettingsDialog(QDialog):
     """Einstellungen (ab 2.2): Design der Oberfläche wählen. Ergebnis: .design und .mode."""
 
-    def __init__(self, parent, designs, current, mode):
+    def __init__(self, parent, designs, current, mode, language="de"):
         super().__init__(parent)
         self.setWindowTitle("Einstellungen")
+        self.language = language
         self.resize(480, 430)
         self.design, self.mode = current, mode
         lay = QVBoxLayout(self)
@@ -1334,6 +1335,14 @@ class SettingsDialog(QDialog):
         self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(mode)))
         row.addWidget(self.mode_box, 1)
         lay.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel("Sprache / Language:"))
+        self.lang_box = QComboBox()
+        for key, label in (("de", "Deutsch"), ("en", "English")):
+            self.lang_box.addItem(label, key)
+        self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(language)))
+        row2.addWidget(self.lang_box, 1)
+        lay.addLayout(row2)
         self.note = QLabel("")
         self.note.setStyleSheet("color:gray;")
         self.note.setWordWrap(True)
@@ -1354,4 +1363,5 @@ class SettingsDialog(QDialog):
     def _accept(self):
         self.design = self._key()
         self.mode = self.mode_box.currentData()
+        self.language = self.lang_box.currentData()
         self.accept()
