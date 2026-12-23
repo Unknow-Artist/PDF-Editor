@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton)
+                               QFrame, QHBoxLayout, QPushButton, QButtonGroup, QStackedWidget, QComboBox)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -130,9 +130,9 @@ import secstate                                            # noqa: E402
 import clipimg                                             # noqa: E402
 from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, SanitizeDialog, ShortcutsDialog,  # noqa: E402
                      PageNumberDialog,
-                     PasswordDialog, PrivacyDialog, SignatureDialog, TextDialog, WatermarkDialog,
+                     PasswordDialog, PrivacyDialog, SettingsDialog, SignatureDialog, TextDialog, WatermarkDialog,
                      RichEdit, document_to_segs, make_stamp_png, png_bytes, swatch_icon)
-from theme import apply_theme                              # noqa: E402
+from theme import APP_LOGO_PNG_B64, DESIGN_KEYS, DESIGNS, PILL_DESIGNS, apply_theme, svg_icon   # noqa: E402
 
 APP_NAME = "PDF Editor"
 APP_VERSION = "2.1.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
@@ -184,6 +184,19 @@ def color_icon(color, size=16):
 
 
 def app_icon():
+    """Programm-Logo (ab 2.2): eingebettetes PNG, gelesen mit dem in Qt Gui eingebauten PNG-Leser."""
+    import base64
+    img = QImage()
+    try:
+        ok = img.loadFromData(base64.b64decode(APP_LOGO_PNG_B64), "PNG")
+    except Exception:
+        ok = False
+    if ok and not img.isNull():
+        return QIcon(QPixmap.fromImage(img))
+    return _fallback_icon()
+
+
+def _fallback_icon():
     pm = QPixmap(64, 64)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
@@ -1293,6 +1306,195 @@ class ThumbList(QListWidget):
 
 
 # --------------------------------------------------------------------------
+# Oberflächen-Designs (ab 2.2): Hilfsklassen
+# --------------------------------------------------------------------------
+def split_icon_text(text):
+    """«✋ Lesen» -> ('✋', 'Lesen'); «＋» -> ('＋', ''); «Verkleinern» -> ('V', 'Verkleinern')."""
+    text = (text or "").replace("&&", "&").strip()
+    head, _, rest = text.partition(" ")
+    if rest and len(head) <= 2:
+        return head, rest.strip()
+    if len(text) <= 2:
+        return text, ""
+    return text[:1].upper(), text
+
+
+def glyph_icon(glyph, color, size=24, key=None, key_color=None):
+    """Zeichnet ein Zeichen (und optional einen kleinen Tastenbuchstaben) als Symbol – ohne Bilddatei."""
+    pm = QPixmap(size + (6 if key else 0), size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.TextAntialiasing)
+    f = QFont()
+    f.setPixelSize(int(size * 0.72))
+    p.setFont(f)
+    p.setPen(QColor(color))
+    p.drawText(0, 0, size, size, Qt.AlignCenter, glyph)
+    if key:
+        f2 = QFont()
+        f2.setPixelSize(9)
+        p.setFont(f2)
+        p.setPen(QColor(key_color or color))
+        p.drawText(size - 2, 2, 10, size, Qt.AlignRight | Qt.AlignBottom, key)
+    p.end()
+    return QIcon(pm)
+
+
+class ActionButton(QToolButton):
+    """Schaltfläche, die einer QAction folgt (Text, Zustand, Häkchen) und sie beim Klick auslöst.
+    mode: 'under' = Symbol über Text, 'text' = nur Text, 'icon' = nur Symbol. icon: Name aus theme.ICONS.
+    menu: Werkzeuge zur Auswahl (Pfeil rechts); die zuletzt gewählte ersetzt die Schaltfläche."""
+
+    def __init__(self, action, mode, color, label=None, key=None, size=24, name=None, icon=None, menu=None,
+                 checked_color=None, parent=None):
+        super().__init__(parent)
+        self._a, self._mode, self._label, self._color = action, mode, label, color
+        self._ccolor = checked_color or color
+        self._key, self._size, self._icon, self._menu = key, size, icon, menu
+        if name:
+            self.setObjectName(name)
+        self.setCheckable(action.isCheckable())
+        self.setToolButtonStyle({"under": Qt.ToolButtonTextUnderIcon, "text": Qt.ToolButtonTextOnly,
+                                 "icon": Qt.ToolButtonIconOnly}[mode])
+        self.setIconSize(QSize(size, size))
+        self.setFocusPolicy(Qt.NoFocus)
+        self.clicked.connect(lambda _=False: self._a.trigger())
+        if menu is not None:
+            self.setMenu(menu)
+            self.setPopupMode(QToolButton.MenuButtonPopup)
+            for m in menu.actions():
+                m.changed.connect(self._sync)
+        action.changed.connect(self._sync)
+        self._sync()
+
+    def _make_icon(self, glyph):
+        ic = QIcon()
+        for col, state in ((self._color, QIcon.Off), (self._ccolor, QIcon.On)):
+            if self._icon:
+                pm = svg_icon(self._icon, col, self._size).pixmap(self._size, self._size)
+            else:
+                pm = glyph_icon(glyph, col, self._size).pixmap(self._size, self._size)
+            ic.addPixmap(pm, QIcon.Normal, state)
+        return ic
+
+    def _sync(self):
+        a = self._a
+        if self._menu is not None:                  # die zuletzt gewählte Auswahl zeigen
+            for m in self._menu.actions():
+                if m.isChecked():
+                    a = m
+                    break
+        glyph, label = split_icon_text(a.iconText())
+        self.setEnabled(self._a.isEnabled())
+        self.setToolTip(a.toolTip())
+        if self._a.isCheckable():
+            self.setChecked(a.isChecked())
+        if self._mode == "text":
+            self.setText(a.iconText() if self._label is None else self._label)
+        else:
+            self.setText(self._label if self._label is not None else label)
+            self.setIcon(self._make_icon(glyph))
+        if a is not self._a:
+            self.clicked.disconnect()
+            self.clicked.connect(lambda _=False, x=a: x.trigger())
+        elif self._menu is not None:
+            self.clicked.disconnect()
+            self.clicked.connect(lambda _=False: self._a.trigger())
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        if self._key:
+            p = QPainter(self)
+            f = QFont(self.font())
+            f.setPixelSize(11)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(self._ccolor if self.isChecked() else self._color))
+            p.drawText(self.rect().adjusted(0, 0, -5, -3), Qt.AlignRight | Qt.AlignBottom, self._key)
+            p.end()
+
+
+class CommandPalette(QFrame):
+    """Befehlssuche (Strg+K): durchsucht alle Menübefehle und Werkzeuge, Enter führt den Befehl aus."""
+
+    def __init__(self, win):
+        super().__init__(win, Qt.Popup | Qt.FramelessWindowHint)
+        self.setObjectName("cmdPopup")
+        self.win = win
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        self.edit = QLineEdit()
+        self.edit.setPlaceholderText("Befehl eingeben …")
+        self.edit.textChanged.connect(self._fill)
+        self.edit.returnPressed.connect(self._run)
+        lay.addWidget(self.edit)
+        self.list = QListWidget()
+        self.list.itemActivated.connect(lambda *_: self._run())
+        self.list.itemClicked.connect(lambda *_: self._run())
+        lay.addWidget(self.list)
+        self.cmds = self._collect()
+        self.resize(520, 380)
+        self.edit.installEventFilter(self)
+        self._fill("")
+
+    def _collect(self):
+        out, seen = [], set()
+
+        def walk(menu, path):
+            for a in menu.actions():
+                if a.isSeparator():
+                    continue
+                name = a.text().replace("&&", "\0").replace("&", "").replace("\0", "&")
+                if a.menu():
+                    walk(a.menu(), path + [name])
+                elif id(a) not in seen and name:
+                    seen.add(id(a))
+                    out.append((("%s › %s" % (path[-1], name)) if path else name, a))
+        walk(self.win.menuBar(), [])
+        for a in self.win.tool_actions.values():
+            if id(a) not in seen:
+                seen.add(id(a))
+                out.append((a.text().replace("&", ""), a))
+        return out
+
+    def _fill(self, text):
+        terms = text.lower().split()
+        self.list.clear()
+        for name, a in self.cmds:
+            if all(t in name.lower() for t in terms):
+                sc = a.shortcut().toString(QKeySequence.NativeText)
+                it = QListWidgetItem("%s%s" % (name, ("      " + sc) if sc else ""))
+                it.setData(Qt.UserRole, id(a))
+                it.setFlags(it.flags() if a.isEnabled() else it.flags() & ~Qt.ItemIsEnabled)
+                self.list.addItem(it)
+        if self.list.count():
+            self.list.setCurrentRow(0)
+
+    def _run(self):
+        it = self.list.currentItem()
+        if it is None:
+            return
+        aid = it.data(Qt.UserRole)
+        a = next((x for _, x in self.cmds if id(x) == aid), None)
+        self.close()
+        if a is not None and a.isEnabled():
+            QTimer.singleShot(0, a.trigger)
+
+    def eventFilter(self, obj, ev):
+        if obj is self.edit and ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Down, Qt.Key_Up):
+            r = self.list.currentRow() + (1 if ev.key() == Qt.Key_Down else -1)
+            self.list.setCurrentRow(max(0, min(self.list.count() - 1, r)))
+            return True
+        return super().eventFilter(obj, ev)
+
+    def popup(self):
+        g = self.win.geometry()
+        self.move(g.x() + (g.width() - self.width()) // 2, g.y() + 90)
+        self.show()
+        self.edit.setFocus()
+
+
+# --------------------------------------------------------------------------
 # Hauptfenster
 # --------------------------------------------------------------------------
 class MainWindow(QMainWindow):
@@ -1364,15 +1566,46 @@ class MainWindow(QMainWindow):
         rl.addWidget(self._build_mark_banner())
         rl.addWidget(self.view)
         split.addWidget(right)
+        self.right_host = right
+        right.installEventFilter(self)
+        self._floats = []
+        self.props_host = QWidget()                  # Eigenschaften-Bereich (nur Design «sidebar»)
+        QVBoxLayout(self.props_host).setContentsMargins(0, 0, 0, 0)
+        self.props_host.setMinimumWidth(230)
+        self.props_host.setMaximumWidth(320)
+        split.addWidget(self.props_host)
+        self.props_host.hide()
         split.setStretchFactor(1, 1)
-        split.setSizes([255, 1100])
-        self.setCentralWidget(split)
+        split.setSizes([255, 1100, 260])
+        central = QWidget()
+        cv = QVBoxLayout(central)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.setSpacing(0)
+        self.top_lay = QVBoxLayout()                 # Platz für die Leisten der Designs
+        self.top_lay.setSpacing(0)
+        self.rail_lay = QHBoxLayout()
+        self.rail_lay.setSpacing(0)
+        self.bottom_lay = QVBoxLayout()
+        self.bottom_lay.setSpacing(0)
+        mid = QHBoxLayout()
+        mid.setSpacing(0)
+        mid.addLayout(self.rail_lay)
+        mid.addWidget(split, 1)
+        cv.addLayout(self.top_lay)
+        cv.addLayout(mid, 1)
+        cv.addLayout(self.bottom_lay)
+        self.setCentralWidget(central)
+        self._chrome_tbs, self._chrome_widgets, self._chrome_sb, self.cw = [], [], [], {}
+        self.design = self.settings.value("design", "classic")
+        if self.design not in DESIGN_KEYS:
+            self.design = "classic"
+        self.theme_mode = "system"
 
         self._thumb_timer = QTimer(self)
         self._thumb_timer.timeout.connect(self._render_next_thumb)
 
         self._build_actions()
-        self._build_toolbars()
+        self._make_widgets()
         self._build_menu()
         self.apply_theme(self.settings.value("theme", "system"))
         try:
@@ -1615,6 +1848,19 @@ class MainWindow(QMainWindow):
             self.tool_actions[tool] = a
         self.tool_actions[T_VIEW].setChecked(True)
 
+        # Oberflächen-Design (ab 2.2)
+        self.design_group = QActionGroup(self)
+        self.design_actions = {}
+        for key, label, tip in DESIGNS:
+            a = A(label, None, checkable=True, tip=tip)
+            a.triggered.connect(lambda _=False, k=key: self.set_design(k))
+            self.design_group.addAction(a)
+            self.design_actions[key] = a
+        self.a_settings = A("Einstellungen…", self.open_settings, "Ctrl+,", "Einstellungen (Design der Oberfläche)")
+        self.a_cmd = A("Befehl suchen…", self.open_palette, "Ctrl+K", "Alle Befehle durchsuchen")
+        self.addAction(self.a_settings)
+        self.addAction(self.a_cmd)
+
         # Theme
         self.theme_group = QActionGroup(self)
         self.theme_actions = {}
@@ -1624,64 +1870,27 @@ class MainWindow(QMainWindow):
             self.theme_group.addAction(a)
             self.theme_actions[key] = a
 
-    def _build_toolbars(self):
-        tb = QToolBar("Datei")
-        tb.setObjectName("tb_file")
-        tb.setMovable(False)
-        tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.addToolBar(tb)
-        for a in (self.a_open, self.a_save, self.a_print):
-            tb.addAction(a)
-        tb.addSeparator()
-        tb.addAction(self.a_undo)
-        tb.addAction(self.a_redo)
-        tb.addSeparator()
-        tb.addAction(self.a_zout)
+    def _make_widgets(self):
+        """Gemeinsame Bedienelemente (einmal erzeugt; die Designs setzen sie nur um)."""
+        ta = self.tool_actions
         self.zoom_label = QLabel("100 %")
         self.zoom_label.setMinimumWidth(52)
         self.zoom_label.setAlignment(Qt.AlignCenter)
-        tb.addWidget(self.zoom_label)
-        tb.addAction(self.a_zin)
-        tb.addAction(self.a_fit)
-        tb.addAction(self.a_fitpage)
-        tb.addSeparator()
-        tb.addWidget(QLabel(" Seite "))
         self.page_spin = QSpinBox()
         self.page_spin.setMinimum(1)
         self.page_spin.setKeyboardTracking(False)
         self.page_spin.valueChanged.connect(lambda v: self.view.goto_page(v - 1))
-        tb.addWidget(self.page_spin)
         self.page_count = QLabel(" / 0 ")
-        tb.addWidget(self.page_count)
-        tb.addSeparator()
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…")
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setFixedWidth(230)
         self.search_edit.returnPressed.connect(self.search_next)
         self.search_edit.textChanged.connect(self._search_text_changed)
-        tb.addWidget(self.search_edit)
         self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), "Shift+F3", short="▲")
         self.a_snext = self._act("Nächster Treffer", lambda: self.search_next(1), "F3", short="▼")
-        tb.addAction(self.a_sprev)
-        tb.addAction(self.a_snext)
         self.search_label = QLabel("")
         self.search_label.setMinimumWidth(60)
-        tb.addWidget(self.search_label)
-
-        self.addToolBarBreak()
-        tt = QToolBar("Werkzeuge")
-        tt.setObjectName("tb_tools")
-        tt.setMovable(False)
-        tt.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.addToolBar(tt)
-        ta = self.tool_actions
-        for t in (T_VIEW, T_SELECT):
-            tt.addAction(ta[t])
-        tt.addSeparator()
-        for t in (T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA):
-            tt.addAction(ta[t])
-        tt.addSeparator()
         # Markieren / Unterstreichen / Durchstreichen (Dropdown)
         self.mark_btn = QToolButton()
         self.mark_btn.setPopupMode(QToolButton.MenuButtonPopup)
@@ -1692,9 +1901,6 @@ class MainWindow(QMainWindow):
         m.addAction(ta[T_HLPEN])
         self.mark_btn.setMenu(m)
         self.mark_btn.setDefaultAction(ta[T_HIGHLIGHT])
-        tt.addWidget(self.mark_btn)
-        tt.addAction(ta[T_NOTE])
-        tt.addAction(ta[T_INK])
         # Formen (Dropdown)
         self.shape_btn = QToolButton()
         self.shape_btn.setPopupMode(QToolButton.MenuButtonPopup)
@@ -1703,7 +1909,6 @@ class MainWindow(QMainWindow):
             m.addAction(ta[t])
         self.shape_btn.setMenu(m)
         self.shape_btn.setDefaultAction(ta[T_RECT])
-        tt.addWidget(self.shape_btn)
         # Farbe + Stärke
         self.color_btn = QToolButton()
         self.color_btn.setToolTip("Farbe für Markierungen, Zeichnungen und Formen")
@@ -1712,7 +1917,6 @@ class MainWindow(QMainWindow):
         self.color_menu = QMenu(self)
         self.color_menu.aboutToShow.connect(self._fill_color_menu)
         self.color_btn.setMenu(self.color_menu)
-        tt.addWidget(self.color_btn)
         self.width_spin = QSpinBox()
         self.width_spin.setRange(1, 40)
         self.width_spin.setValue(int(self.pen_width))
@@ -1720,8 +1924,6 @@ class MainWindow(QMainWindow):
         self.width_spin.setFixedWidth(62)
         self.width_spin.setToolTip("Linienstärke für Freihand und Formen bzw. Breite des Leuchtstifts")
         self.width_spin.valueChanged.connect(self._width_changed)
-        tt.addWidget(self.width_spin)
-        tt.addSeparator()
         # Einfügen (Dropdown)
         self.insert_btn = QToolButton()
         self.insert_btn.setText("➕ Einfügen")
@@ -1729,7 +1931,6 @@ class MainWindow(QMainWindow):
         self.insert_menu = QMenu(self)
         self._fill_insert_menu(self.insert_menu)
         self.insert_btn.setMenu(self.insert_menu)
-        tt.addWidget(self.insert_btn)
         # Schwärzen: Text / Bereich (Dropdown)
         self.redact_btn = QToolButton()
         self.redact_btn.setPopupMode(QToolButton.MenuButtonPopup)
@@ -1738,15 +1939,680 @@ class MainWindow(QMainWindow):
             m.addAction(ta[t])
         self.redact_btn.setMenu(m)
         self.redact_btn.setDefaultAction(ta[T_REDACT_TEXT])
-        tt.addWidget(self.redact_btn)
-        tt.addSeparator()
-        tt.addAction(ta[T_ERASE])
-
+        self._persist = [self.zoom_label, self.page_spin, self.page_count, self.search_edit, self.search_label,
+                         self.mark_btn, self.shape_btn, self.color_btn, self.width_spin, self.insert_btn,
+                         self.redact_btn]
         for a in (self.a_blank_after, self.a_append_pdf, self.a_page_up, self.a_page_down,
                   self.a_rot_left, self.a_rot_right):
             self.page_bar.addAction(a)
         for a in (self.a_bm_add, self.a_bm_ren, self.a_bm_del):
             self.bm_bar.addAction(a)
+
+    # ---------- Aufbau der Oberfläche je nach Design ----------
+    def _hold(self, *widgets):
+        """Setzt gemeinsame Bedienelemente in einen Halter (so werden sie beim Umbau nie mit gelöscht)."""
+        h = QWidget()
+        lay = QHBoxLayout(h)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        for w in widgets:
+            lay.addWidget(w)
+            w.show()
+        return h
+
+    def _track(self, w):
+        self._chrome_widgets.append(w)
+        return w
+
+    def _new_toolbar(self, title, objname):
+        tb = QToolBar(title)
+        tb.setObjectName(objname)
+        tb.setMovable(False)
+        tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.addToolBar(tb)
+        self._chrome_tbs.append(tb)
+        return tb
+
+    def _clear_chrome(self):
+        for w in getattr(self, "_persist", []):
+            w.setParent(None)
+        for tb in self._chrome_tbs:
+            self.removeToolBarBreak(tb)
+            self.removeToolBar(tb)
+            tb.deleteLater()
+        self._chrome_tbs = []
+        sb = self.statusBar()
+        for w in self._chrome_sb:
+            sb.removeWidget(w)
+            w.deleteLater()
+        self._chrome_sb = []
+        for w in self._chrome_widgets:
+            w.setParent(None)
+            w.deleteLater()
+        self._chrome_widgets = []
+        self.cw = {}
+        self._floats = []
+        if getattr(self, "_sidebar_was_visible", None) is not None:
+            self.sidebar.setVisible(self._sidebar_was_visible)
+            self._sidebar_was_visible = None
+        self.statusBar().show()
+        self.props_host.hide()
+        self.rail_lay.setContentsMargins(0, 0, 0, 0)
+
+    def _build_chrome(self):
+        self._clear_chrome()
+        builder = {"ribbon": self._chrome_ribbon, "sidebar": self._chrome_sidebar,
+                   "palette": self._chrome_palette}.get(self.design)
+        if builder is None:
+            builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
+        self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…" if self.design == "classic" else
+                                            ("Suchen" if self.design in PILL_DESIGNS else "Suchen (Strg+F)"))
+        builder()
+        self._chrome_refresh()
+        self._update_enabled()
+        self._update_color_btn()
+
+    def _sb_label(self, key, min_width=0):
+        lab = QLabel("")
+        lab.setMinimumWidth(min_width)
+        self.statusBar().addPermanentWidget(lab)
+        self._chrome_sb.append(lab)
+        self.cw[key] = lab
+        return lab
+
+    def _chrome_classic(self):
+        h, ta = self._hold, self.tool_actions
+        tb = self._new_toolbar("Datei", "tb_file")
+        for a in (self.a_open, self.a_save, self.a_print):
+            tb.addAction(a)
+        tb.addSeparator()
+        tb.addAction(self.a_undo)
+        tb.addAction(self.a_redo)
+        tb.addSeparator()
+        tb.addAction(self.a_zout)
+        tb.addWidget(h(self.zoom_label))
+        tb.addAction(self.a_zin)
+        tb.addAction(self.a_fit)
+        tb.addAction(self.a_fitpage)
+        tb.addSeparator()
+        tb.addWidget(QLabel(" Seite "))
+        tb.addWidget(h(self.page_spin))
+        tb.addWidget(h(self.page_count))
+        tb.addSeparator()
+        tb.addWidget(h(self.search_edit))
+        tb.addAction(self.a_sprev)
+        tb.addAction(self.a_snext)
+        tb.addWidget(h(self.search_label))
+        tt = self._new_toolbar("Werkzeuge", "tb_tools")
+        self.insertToolBarBreak(tt)
+        for t in (T_VIEW, T_SELECT):
+            tt.addAction(ta[t])
+        tt.addSeparator()
+        for t in (T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA):
+            tt.addAction(ta[t])
+        tt.addSeparator()
+        tt.addWidget(h(self.mark_btn))
+        tt.addAction(ta[T_NOTE])
+        tt.addAction(ta[T_INK])
+        tt.addWidget(h(self.shape_btn))
+        tt.addWidget(h(self.color_btn))
+        tt.addWidget(h(self.width_spin))
+        tt.addSeparator()
+        tt.addWidget(h(self.insert_btn))
+        tt.addWidget(h(self.redact_btn))
+        tt.addSeparator()
+        tt.addAction(ta[T_ERASE])
+
+    def _page_of(self, items, spacing=2):
+        """Reiterseite: Elemente nebeneinander, mittig."""
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setSpacing(spacing)
+        lay.addStretch(1)
+        for it in items:
+            lay.addWidget(it)
+            it.show()
+        lay.addStretch(1)
+        return w
+
+    def _icon_name(self, action):
+        if not hasattr(self, "_icon_map"):
+            ta = self.tool_actions
+            m = {self.a_open: "open", self.a_save: "save", self.a_saveas: "save", self.a_undo: "undo",
+                 self.a_redo: "redo", self.a_print: "print", self.a_zin: "plus", self.a_zout: "minus",
+                 self.a_find: "search", self.a_blank_after: "plus", self.a_append_pdf: "open",
+                 self.a_rot_right: "rotate", self.a_rot_left: "rotate", self.a_protect: "lock",
+                 self.a_sanitize: "lock", self.a_apply_marks: "redact", self.a_clear_marks: "eraser",
+                 self.a_watermark: "stamp", self.a_pagenums: "note", self.a_sprev: None, self.a_snext: None}
+            for t, n in ((T_VIEW, "view"), (T_SELECT, "select"), (T_EDIT, "edit"), (T_ADD, "addtext"),
+                         (T_TEXTBOX, "textbox"), (T_FORMULA, "formula"), (T_HIGHLIGHT, "highlight"),
+                         (T_UNDERLINE, "highlight"), (T_STRIKE, "highlight"), (T_HLPEN, "highlight"),
+                         (T_NOTE, "note"), (T_INK, "ink"), (T_RECT, "shapes"), (T_ELLIPSE, "shapes"),
+                         (T_LINE, "shapes"), (T_ARROW, "shapes"), (T_IMAGE, "image"), (T_SIGN, "sign"),
+                         (T_STAMP, "stamp"), (T_REDACT, "redact"), (T_REDACT_TEXT, "redact"),
+                         (T_FORM, "textbox"), (T_ERASE, "eraser")):
+                m[ta[t]] = n
+            self._icon_map = {id(k): v for k, v in m.items()}
+        return self._icon_map.get(id(action))
+
+    def _abtn(self, action, mode="under", name=None, label=None, key=None, size=24, menu=None):
+        return ActionButton(action, mode, self.colors["text"], label, key, size, name,
+                            icon=self._icon_name(action), menu=menu, checked_color=self.colors["checked_text"])
+
+    def _menu_of(self, tools):
+        m = QMenu(self)
+        for t in tools:
+            m.addAction(self.tool_actions[t])
+        self._chrome_widgets.append(m)
+        return m
+
+    def _chrome_ribbon(self):
+        """Reiter-Design (Vorlage «Aufgaben-Reiter»): Reiter oben, darunter die Werkzeuge des Reiters."""
+        ta, h = self.tool_actions, self._hold
+        mk = lambda t, **k: self._abtn(ta[t], "under", "bigBtn", size=26, **k)    # noqa: E731
+        top = self._track(QFrame())
+        top.setObjectName("ribbonTop")
+        l = QHBoxLayout(top)
+        l.setContentsMargins(16, 0, 16, 0)
+        l.setSpacing(4)
+        for a in (self.a_open, self.a_undo, self.a_redo):
+            l.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
+        l.addStretch(1)
+        names = ["Lesen", "Bearbeiten", "Kommentieren", "Seiten", "Schützen"]
+        group = QButtonGroup(top)
+        stack = QStackedWidget()
+        for i, n in enumerate(names):
+            b = QToolButton()
+            b.setObjectName("tabBtn")
+            b.setText(n)
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.NoFocus)
+            group.addButton(b, i)
+            l.addWidget(b)
+        l.addStretch(1)
+        l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
+        tabs = [
+            [mk(T_VIEW), mk(T_SELECT), h(self.search_edit), self._abtn(self.a_sprev, "icon", size=18),
+             self._abtn(self.a_snext, "icon", size=18), h(self.search_label), self._abtn(self.a_print, "under", "bigBtn", size=26)],
+            [mk(T_EDIT), mk(T_ADD, label="Text einfügen"), mk(T_TEXTBOX), mk(T_FORMULA), mk(T_IMAGE, label="Bild"),
+             mk(T_ERASE)],
+            [self._abtn(ta[T_HIGHLIGHT], "under", "bigBtn", label="Markieren", size=26,
+                        menu=self._menu_of(MARK_TOOLS + (T_HLPEN,))), mk(T_NOTE), mk(T_INK),
+             self._abtn(ta[T_RECT], "under", "bigBtn", label="Formen", size=26, menu=self._menu_of(SHAPE_TOOLS)),
+             mk(T_STAMP), mk(T_ERASE), h(self.color_btn), h(self.width_spin)],
+            [self._abtn(self.a_blank_after, "under", "bigBtn", label="Leere Seite", size=26),
+             self._abtn(self.a_append_pdf, "under", "bigBtn", label="PDF anhängen", size=26),
+             self._abtn(self.a_rot_right, "under", "bigBtn", label="Drehen", size=26),
+             self._abtn(self.a_saveas, "under", "bigBtn", label="Speichern unter", size=26),
+             self._abtn(self.a_watermark, "under", "bigBtn", label="Wasserzeichen", size=26),
+             self._abtn(self.a_pagenums, "under", "bigBtn", label="Seitenzahlen", size=26)],
+            [self._abtn(ta[T_REDACT_TEXT], "under", "bigBtn", label="Schwärzen", size=26,
+                        menu=self._menu_of(REDACT_TOOLS)),
+             self._abtn(self.a_apply_marks, "under", "bigBtn", label="Anwenden", size=26),
+             self._abtn(self.a_protect, "under", "bigBtn", label="Passwort", size=26), mk(T_SIGN, label="Unterschrift"),
+             self._abtn(self.a_sanitize, "under", "bigBtn", label="Bereinigen", size=26)],
+        ]
+        for items in tabs:
+            stack.addWidget(self._page_of(items, 8))
+        bar = self._track(QFrame())
+        bar.setObjectName("ribbonBar")
+        bl = QVBoxLayout(bar)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(stack)
+        idx = max(0, min(len(names) - 1, getattr(self, "_ribbon_tab", 1)))
+        group.button(idx).setChecked(True)
+        stack.setCurrentIndex(idx)
+
+        def pick(i):
+            self._ribbon_tab = i
+            stack.setCurrentIndex(i)
+        group.idClicked.connect(pick)
+        self.top_lay.addWidget(top)
+        self.top_lay.addWidget(bar)
+        sb = self.statusBar()
+        self._sb_label("sb_tool", 160)
+        pg = self._track(self._hold(QLabel("Seite"), self.page_spin, self.page_count))
+        sb.addPermanentWidget(pg)
+        self._chrome_sb.append(pg)
+        for a in (self.a_zout,):
+            b = self._abtn(a, "icon", size=16)
+            sb.addPermanentWidget(b)
+            self._chrome_sb.append(b)
+        z = self._hold(self.zoom_label)
+        sb.addPermanentWidget(z)
+        self._chrome_sb.append(z)
+        for a in (self.a_zin, self.a_fit):
+            b = self._abtn(a, "icon", size=16)
+            sb.addPermanentWidget(b)
+            self._chrome_sb.append(b)
+
+    def _chrome_sidebar(self):
+        """Design «Fokus»: Werkzeugleiste links, Seiten, Eigenschaften rechts."""
+        ta, h = self.tool_actions, self._hold
+        top = self._track(QFrame())
+        top.setObjectName("ribbonTop")
+        l = QHBoxLayout(top)
+        l.setContentsMargins(16, 8, 16, 8)
+        l.setSpacing(6)
+        for a in (self.a_open, self.a_print, self.a_undo, self.a_redo):
+            l.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
+        l.addStretch(1)
+        name = QLabel("")
+        f = name.font()
+        f.setBold(True)
+        name.setFont(f)
+        self.cw["name"] = name
+        l.addWidget(name)
+        l.addStretch(1)
+        l.addWidget(h(self.search_edit))
+        l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
+        self.top_lay.addWidget(top)
+        rail = self._track(QFrame())
+        rail.setObjectName("rail")
+        rl = QVBoxLayout(rail)
+        rl.setContentsMargins(8, 8, 8, 8)
+        rl.setSpacing(3)
+        lab = {T_ADD: "Text", T_SELECT: "Auswahl"}
+        for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA):
+            rl.addWidget(self._abtn(ta[t], "under", "railBtn", label=lab.get(t), size=20))
+        for t, label, tools in ((T_HIGHLIGHT, "Markieren", MARK_TOOLS + (T_HLPEN,)),):
+            rl.addWidget(self._abtn(ta[t], "under", "railBtn", label=label, size=20, menu=self._menu_of(tools)))
+        rl.addWidget(self._abtn(ta[T_NOTE], "under", "railBtn", size=20))
+        rl.addWidget(self._abtn(ta[T_INK], "under", "railBtn", label="Freihand", size=20))
+        rl.addWidget(self._abtn(ta[T_RECT], "under", "railBtn", label="Formen", size=20, menu=self._menu_of(SHAPE_TOOLS)))
+        rl.addWidget(self._abtn(ta[T_REDACT_TEXT], "under", "railBtn", label="Schwärzen", size=20,
+                                menu=self._menu_of(REDACT_TOOLS)))
+        rl.addWidget(self._abtn(ta[T_ERASE], "under", "railBtn", size=20))
+        rl.addStretch(1)
+        self.rail_lay.addWidget(rail)
+        panel = self._track(QFrame())
+        panel.setObjectName("propsPanel")
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(20, 20, 20, 16)
+        pl.setSpacing(12)
+        title = QLabel("")
+        title.setObjectName("propsTitle")
+        self.cw["ptitle"] = title
+        pl.addWidget(title)
+        # Gruppe «Text» (für neuen Text; vorhandenen Text ändert Doppelklick im Textdialog)
+        tg = QWidget()
+        tl = QVBoxLayout(tg)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(8)
+        tl.addWidget(QLabel("Schrift"))
+        fcombo = QComboBox()
+        for label, spec in (("Arial (Standard)", None), ("Serif (Times)", {"family": "serif"}),
+                            ("Mono (Courier)", {"family": "mono"})):
+            fcombo.addItem(label, spec)
+        cur = (self.last_font or {}).get("family")
+        fcombo.setCurrentIndex({"serif": 1, "mono": 2}.get(cur, 0))
+        fcombo.currentIndexChanged.connect(lambda i: setattr(self, "last_font", fcombo.itemData(i)))
+        tl.addWidget(fcombo)
+        row = QHBoxLayout()
+        sz = QSpinBox()
+        sz.setRange(4, 200)
+        sz.setSuffix(" pt")
+        sz.setValue(int(round(self.last_text_size)))
+        sz.valueChanged.connect(lambda v: setattr(self, "last_text_size", float(v)))
+        cb = QPushButton("Farbe …")
+        cb.clicked.connect(lambda _=False: self._pick_text_color())
+        row.addWidget(sz)
+        row.addWidget(cb)
+        tl.addLayout(row)
+        self.cw["grp_text"] = tg
+        pl.addWidget(tg)
+        # Gruppe «Zeichnen/Markieren»
+        dg = QWidget()
+        dl = QHBoxLayout(dg)
+        dl.setContentsMargins(0, 0, 0, 0)
+        dl.addWidget(QLabel("Farbe"))
+        dl.addWidget(h(self.color_btn))
+        dl.addSpacing(10)
+        dl.addWidget(QLabel("Stärke"))
+        dl.addWidget(h(self.width_spin))
+        dl.addStretch(1)
+        self.cw["grp_draw"] = dg
+        pl.addWidget(dg)
+        pl.addWidget(h(self.insert_btn))
+        pl.addWidget(self._abtn(self.a_apply_marks, "text"))
+        hint = QLabel("")
+        hint.setObjectName("propsHint")
+        hint.setWordWrap(True)
+        self.cw["phint"] = hint
+        pl.addWidget(hint)
+        pl.addStretch(1)
+        foot = QHBoxLayout()
+        pg = QLabel("")
+        self.cw["ppage"] = pg
+        foot.addWidget(pg)
+        foot.addStretch(1)
+        foot.addWidget(self._abtn(self.a_zout, "icon", size=16))
+        foot.addWidget(h(self.zoom_label))
+        foot.addWidget(self._abtn(self.a_zin, "icon", size=16))
+        pl.addLayout(foot)
+        self.props_host.layout().addWidget(panel)
+        self.props_host.show()
+
+    def _pick_text_color(self):
+        from PySide6.QtWidgets import QColorDialog
+        r, g, b = (int(round(c * 255)) for c in self.last_text_color[:3])
+        c = QColorDialog.getColor(QColor(r, g, b), self, "Textfarbe")
+        if c.isValid():
+            self.last_text_color = (c.redF(), c.greenF(), c.blueF())
+
+    def _chrome_palette(self):
+        """Design «Kompakt Dunkel»: eine schmale Leiste mit Tastenbuchstaben und Befehlssuche."""
+        ta, h = self.tool_actions, self._hold
+        top = self._track(QFrame())
+        top.setObjectName("paletteTop")
+        l = QHBoxLayout(top)
+        l.setContentsMargins(10, 4, 10, 4)
+        l.setSpacing(2)
+        for a in (self.a_open, self.a_save, self.a_undo, self.a_redo):
+            l.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
+        sep = QFrame()
+        sep.setFixedSize(1, 24)
+        sep.setStyleSheet("background:%s;" % self.colors["border"])
+        l.addSpacing(8)
+        l.addWidget(sep)
+        l.addSpacing(8)
+        for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, T_HIGHLIGHT, T_NOTE, T_INK, T_RECT,
+                  T_REDACT, T_ERASE):
+            key = next(x[3] for x in TOOLS if x[0] == t)
+            l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
+        l.addSpacing(8)
+        l.addWidget(h(self.color_btn))
+        l.addWidget(h(self.width_spin))
+        l.addStretch(1)
+        l.addWidget(h(self.search_edit))
+        cmd = QPushButton("  Befehl suchen    Strg+K")
+        cmd.setIcon(svg_icon("search", self.colors["text"], 16))
+        cmd.setObjectName("cmdBtn")
+        cmd.setFocusPolicy(Qt.NoFocus)
+        cmd.clicked.connect(lambda _=False: self.open_palette())
+        l.addWidget(cmd)
+        self.top_lay.addWidget(top)
+        self._sb_label("sb_tool", 90)
+        self._sb_label("sb_name", 140)
+        self._sb_label("sb_page", 80)
+        self._sb_label("sb_zoom", 50)
+
+    PILL_MODES = [("Lesen", (T_VIEW, T_SELECT)), ("Bearbeiten", (T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, T_ERASE)),
+                  ("Markieren", (T_HIGHLIGHT, T_UNDERLINE, T_STRIKE, T_HLPEN, T_NOTE)),
+                  ("Zeichnen", (T_INK, T_RECT, T_ELLIPSE, T_LINE, T_ARROW)), ("Einfügen", (T_FORM,)),
+                  ("Schwärzen", (T_REDACT_TEXT, T_REDACT))]
+
+    def _shadow(self, w, blur=24, dy=8, alpha=30):
+        from PySide6.QtWidgets import QGraphicsDropShadowEffect
+        e = QGraphicsDropShadowEffect(w)
+        e.setBlurRadius(blur)
+        e.setOffset(0, dy)
+        e.setColor(QColor(0, 0, 0, alpha))
+        w.setGraphicsEffect(e)
+
+    def _float(self, w):
+        """Schwebendes Element über der Seitenansicht (Kind des Ansichtsbereichs, Lage in _place_floats)."""
+        w.setParent(self.right_host)
+        self._chrome_widgets.append(w)
+        self._floats.append(w)
+        self._shadow(w)
+        w.show()
+        w.raise_()
+        return w
+
+    def _place_floats(self):
+        if not getattr(self, "_floats", None) or "pagepill" not in self.cw:
+            return
+        W, H = self.right_host.width(), self.right_host.height()
+        cw = self.cw
+        sub, modes, zoom, colr, pages = cw["f_sub"], cw["f_modes"], cw["f_zoom"], cw["f_color"], cw["pagepill"]
+        for w in (sub, modes, zoom, colr, pages):
+            w.adjustSize()
+        modes.move((W - modes.width()) // 2, H - modes.height() - 24)
+        sub.move((W - sub.width()) // 2, modes.y() - sub.height() - 10)
+        zoom.move(W - zoom.width() - 24, H - zoom.height() - 28)
+        colr.move(24, H - colr.height() - 28)
+        want = len(getattr(self, "_page_tiles", [])) * 116 + 48 + 12 + 36
+        pages.setFixedHeight(max(150, min(want, H - 190)))
+        pages.move(24, 16)
+        for w in self._floats:
+            w.raise_()
+
+    def eventFilter(self, obj, ev):
+        if obj is getattr(self, "right_host", None) and ev.type() in (QEvent.Resize, QEvent.Show):
+            QTimer.singleShot(0, self._place_floats)
+        return super().eventFilter(obj, ev)
+
+    def _chrome_pills(self):
+        """Schwebend-Designs (hell / dunkel / pastell): runde Leisten über der Seite, Betriebsarten unten."""
+        ta, h = self.tool_actions, self._hold
+        self._sidebar_was_visible = self.sidebar.isVisible()
+        self.sidebar.hide()
+        top = self._track(QFrame())
+        top.setObjectName("pillTop")
+        l = QHBoxLayout(top)
+        l.setContentsMargins(24, 24, 24, 0)
+        l.setSpacing(12)
+        name = QFrame()
+        name.setObjectName("lightPill")
+        name.setFixedHeight(52)
+        self._shadow(name)
+        nl = QHBoxLayout(name)
+        nl.setContentsMargins(20, 0, 20, 0)
+        nl.setSpacing(12)
+        dot = QLabel()
+        dot.setObjectName("dot")
+        dot.setFixedSize(14, 14)
+        nl.addWidget(dot)
+        lab = QLabel("")
+        f = lab.font()
+        f.setBold(True)
+        lab.setFont(f)
+        st = QLabel("")
+        st.setObjectName("muted")
+        nl.addWidget(lab)
+        nl.addWidget(st)
+        self.cw["name"], self.cw["name_state"] = lab, st
+        l.addWidget(name)
+        for a in (self.a_open, self.a_undo, self.a_redo):
+            pill = QFrame()
+            pill.setObjectName("lightPill")
+            pill.setFixedHeight(52)
+            self._shadow(pill)
+            pl = QHBoxLayout(pill)
+            pl.setContentsMargins(6, 0, 6, 0)
+            pl.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
+            l.addWidget(pill)
+        l.addStretch(1)
+        sp = QFrame()
+        sp.setObjectName("lightPill")
+        sp.setFixedHeight(52)
+        self._shadow(sp)
+        sl = QHBoxLayout(sp)
+        sl.setContentsMargins(20, 0, 12, 0)
+        sico = QLabel()
+        sico.setPixmap(svg_icon("search", self.colors["text"], 18).pixmap(18, 18))
+        sl.addWidget(sico)
+        sl.addWidget(h(self.search_edit))
+        l.addWidget(sp)
+        l.addWidget(self._abtn(self.a_save, "text", "pillSave", label="Speichern"))
+        self.top_lay.addWidget(top)
+
+        # Seiten links (schwebend)
+        pages = QFrame()
+        pages.setObjectName("lightPill")
+        pv_ = QVBoxLayout(pages)
+        pv_.setContentsMargins(10, 10, 10, 10)
+        from PySide6.QtWidgets import QScrollArea
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        sc.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        inner = QWidget()
+        iv = QVBoxLayout(inner)
+        iv.setContentsMargins(4, 4, 4, 4)
+        iv.setSpacing(12)
+        sc.setWidget(inner)
+        pv_.addWidget(sc)
+        pages.setFixedWidth(108)
+        self.cw["pagepill"], self.cw["pagelay"] = pages, iv
+        self._pagepill_n = -1
+        self._float(pages)
+
+        # Werkzeuge der Betriebsart (schwebend, unten Mitte)
+        subw = QFrame()
+        subw.setObjectName("lightPill")
+        swl = QHBoxLayout(subw)
+        swl.setContentsMargins(10, 4, 10, 4)
+        subs = QStackedWidget()
+        swl.addWidget(subs)
+        lesen = [self._abtn(ta[T_VIEW], "text"), self._abtn(ta[T_SELECT], "text"),
+                 h(QLabel(" Seite "), self.page_spin, self.page_count),
+                 self._abtn(self.a_fit, "text", label="↔ Breite"), self._abtn(self.a_fitpage, "text", label="⤢ Seite")]
+        extra = {4: [h(self.insert_btn), self._abtn(self.a_watermark, "text", label="Wasserzeichen"),
+                     self._abtn(self.a_pagenums, "text", label="Seitenzahlen"),
+                     self._abtn(self.a_blank_after, "text", label="Leere Seite"),
+                     self._abtn(self.a_append_pdf, "text", label="PDF anhängen")],
+                 5: [self._abtn(self.a_apply_marks, "text"),
+                     self._abtn(self.a_clear_marks, "text", label="Markierungen weg")]}
+        for i, (mname, tools) in enumerate(self.PILL_MODES):
+            items = lesen if i == 0 else [self._abtn(ta[t], "text") for t in tools] + extra.get(i, [])
+            subs.addWidget(self._page_of(items, 4))
+        self.cw["subs"] = subs
+        self.cw["f_sub"] = self._float(subw)
+        # Betriebsarten
+        modes = QFrame()
+        modes.setObjectName("pill")
+        ml = QHBoxLayout(modes)
+        ml.setContentsMargins(8, 8, 8, 8)
+        ml.setSpacing(4)
+        group = QButtonGroup(modes)
+        for i, (mname, tools) in enumerate(self.PILL_MODES):
+            b = QToolButton()
+            b.setText(mname)
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setMinimumSize(84, 56)
+            group.addButton(b, i)
+            ml.addWidget(b)
+        group.idClicked.connect(self._pill_mode_clicked)
+        self.cw["modes"] = group
+        self.cw["f_modes"] = self._float(modes)
+        zp = QFrame()
+        zp.setObjectName("lightPill")
+        zl = QHBoxLayout(zp)
+        zl.setContentsMargins(4, 0, 4, 0)
+        zl.addWidget(self._abtn(self.a_zout, "icon", "iconBtn", size=18))
+        zl.addWidget(h(self.zoom_label))
+        zl.addWidget(self._abtn(self.a_zin, "icon", "iconBtn", size=18))
+        zp.setFixedHeight(52)
+        self.cw["f_zoom"] = self._float(zp)
+        cpill = QFrame()
+        cpill.setObjectName("lightPill")
+        cl = QHBoxLayout(cpill)
+        cl.setContentsMargins(12, 0, 12, 0)
+        cl.addWidget(h(self.color_btn))
+        cl.addWidget(h(self.width_spin))
+        cpill.setFixedHeight(52)
+        self.cw["f_color"] = self._float(cpill)
+        self.statusBar().hide()
+        QTimer.singleShot(0, self._place_floats)
+
+    def _rebuild_pagepill(self, total, current):
+        lay = self.cw["pagelay"]
+        if self._pagepill_n != total:
+            while lay.count():
+                it = lay.takeAt(0)
+                if it.widget():
+                    it.widget().deleteLater()
+            self._page_tiles = []
+            for i in range(total):
+                b = QPushButton(str(i + 1))
+                b.setObjectName("pageTile")
+                b.setFixedSize(76, 104)
+                b.setFocusPolicy(Qt.NoFocus)
+                b.clicked.connect(lambda _=False, n=i: self.view.goto_page(n))
+                lay.addWidget(b)
+                self._page_tiles.append(b)
+            add = QPushButton("+")
+            add.setObjectName("pageAdd")
+            add.setFixedSize(76, 48)
+            add.setFocusPolicy(Qt.NoFocus)
+            add.setToolTip("Leere Seite danach einfügen")
+            add.clicked.connect(lambda _=False: self.a_blank_after.trigger())
+            lay.addWidget(add)
+            lay.addStretch(1)
+            self._pagepill_n = total
+        for i, b in enumerate(self._page_tiles):
+            on = (i == current)
+            if b.property("current") != on:
+                b.setProperty("current", on)
+                b.style().unpolish(b)
+                b.style().polish(b)
+        QTimer.singleShot(0, self._place_floats)
+
+    def _pill_mode_clicked(self, i):
+        self.cw["subs"].setCurrentIndex(i)
+        tools = self.PILL_MODES[i][1]
+        if self.doc and tools and self.view.tool not in tools:
+            self.choose_tool(tools[0])
+
+    def _chrome_refresh(self):
+        cw = getattr(self, "cw", None)
+        if not cw or not hasattr(self, "view"):
+            return
+        tool = self.view.tool
+        tname = next((x[1] for x in TOOLS if x[0] == tool), "")
+        has = self.doc is not None
+        total = self.doc.page_count if has else 0
+        page = "Seite %d von %d" % (self.page_spin.value(), total) if has else ""
+        zoom = "%d %%" % round(self.view.zoom * 100)
+        base = os.path.basename(self.path) if self.path else ("Unbenannt" if has else "Kein Dokument")
+        for key, txt in (("sb_tool", "Aktiv: " + tname), ("sb_page", page), ("sb_zoom", zoom),
+                         ("sb_name", base), ("ppage", "Seite %d / %d" % (self.page_spin.value(), total) if has else ""),
+                         ("name", base),
+                         ("name_state", "geändert" if self.modified else ("gespeichert" if has else "")),
+                         ("ptitle", tname), ("phint", TOOL_HINTS.get(tool, "").split(": ", 1)[-1])):
+            if key in cw:
+                cw[key].setText(txt)
+        if "pagepill" in cw:
+            self._rebuild_pagepill(total, self.page_spin.value() - 1)
+        if "grp_text" in cw:
+            cw["grp_text"].setVisible(tool in BOX_TOOLS)
+            cw["grp_draw"].setVisible(tool in MARK_TOOLS + PEN_TOOLS + FREEHAND_TOOLS)
+        if self.design == "palette" and "sb_tool" in cw:
+            cw["sb_tool"].setText(tname)
+        if "modes" in cw:
+            for i, (_, tools) in enumerate(self.PILL_MODES):
+                if tool in tools:
+                    cw["modes"].button(i).setChecked(True)
+                    cw["subs"].setCurrentIndex(i)
+                    break
+            else:
+                if cw["modes"].checkedId() < 0:
+                    cw["modes"].button(0).setChecked(True)
+
+    def open_palette(self):
+        self._palette = CommandPalette(self)
+        self._palette.popup()
+
+    def set_design(self, key):
+        key = key if key in DESIGN_KEYS else "classic"
+        self.design = key
+        if self.settings.value("design") != key:
+            self.settings.setValue("design", key)
+        if key in self.design_actions:
+            self.design_actions[key].setChecked(True)
+        if hasattr(self, "theme_mode"):
+            self.apply_theme(self.theme_mode)
+
+    def open_settings(self):
+        dlg = SettingsDialog(self, DESIGNS, self.design, self.theme_mode)
+        if dlg.exec() == QDialog.Accepted:
+            self.theme_mode = dlg.mode
+            self.set_design(dlg.design)
 
     def _fill_insert_menu(self, m):
         m.addAction("🖼 Bild…").triggered.connect(self.prepare_image)
@@ -1849,6 +2715,11 @@ class MainWindow(QMainWindow):
         tm = m.addMenu("Design")
         for a in self.theme_actions.values():
             tm.addAction(a)
+        dm = m.addMenu("Oberfläche")
+        for a in self.design_actions.values():
+            dm.addAction(a)
+        m.addAction(self.a_settings)
+        m.addAction(self.a_cmd)
         m.addAction(self.a_night)
         m.addSeparator()
         pa = self._act("Alle PDFs in geschützter Ansicht öffnen", self.toggle_protect_always, checkable=True)
@@ -1873,7 +2744,9 @@ class MainWindow(QMainWindow):
         if self.settings.value("theme") != self.theme_mode:
             self.settings.setValue("theme", self.theme_mode)
         self.theme_actions[self.theme_mode].setChecked(True)
-        self.colors = apply_theme(QApplication.instance(), self.theme_mode)
+        self.design_actions[self.design].setChecked(True)
+        self.colors = apply_theme(QApplication.instance(), self.theme_mode, self.design)
+        self._build_chrome()
         self.view.setBackgroundBrush(QColor(self.colors["view_bg"]))
         self.thumbs.number_color = QColor(self.colors["muted"])
         if self.doc:
@@ -1893,6 +2766,7 @@ class MainWindow(QMainWindow):
         name = os.path.basename(self.path) if self.path else ("Unbenannt" if self.doc else "Kein Dokument")
         lock = " 🔒" if self.open_password else ""
         self.setWindowTitle("%s%s%s – %s" % ("● " if self.modified else "", name, lock, APP_NAME))
+        self._chrome_refresh()
 
     def _update_enabled(self):
         has = self.doc is not None
@@ -1931,11 +2805,13 @@ class MainWindow(QMainWindow):
 
     def on_zoom_changed(self):
         self.zoom_label.setText("%d %%" % round(self.view.zoom * 100))
+        self._chrome_refresh()
 
     def on_view_scrolled(self, pno):
         self.page_spin.blockSignals(True)
         self.page_spin.setValue(pno + 1)
         self.page_spin.blockSignals(False)
+        self._chrome_refresh()
         if 0 <= pno < self.thumbs.count():
             self.thumbs.blockSignals(True)
             if len(self.thumbs.selectedItems()) <= 1:
@@ -1976,6 +2852,7 @@ class MainWindow(QMainWindow):
         self.width_spin.blockSignals(False)
         self.statusBar().showMessage(TOOL_HINTS[tool])
         self._update_color_btn()
+        self._chrome_refresh()
 
     def _color_target(self):
         return "mark" if (self.view.tool in MARK_TOOLS or self.view.tool == T_HLPEN) else "pen"
@@ -4752,6 +5629,7 @@ class MainWindow(QMainWindow):
             self.width_spin.setValue(2)
             self.night_pages = False
             self.a_night.setChecked(False)
+            self.set_design("classic")
             self.apply_theme("system")
             self.settings.clear()       # apply_theme hat evtl. wieder geschrieben
             self.statusBar().showMessage("Alle gespeicherten Daten wurden gelöscht.", 6000)
