@@ -1,6 +1,6 @@
 # TODO – PDF Editor 2.1.2 bis zur Freigabe
 
-Stand: 23.12.2026 · Quellstand: Commit `1b01c98` · Gesamtstatus: **NOT RELEASE READY**
+Stand: 23.12.2026 · Quellstand: Commit `e3a83b5` (nach der Historienbereinigung neu nummeriert; frühere Angaben `1b01c98` u. a. sind ungültig) · Gesamtstatus: **NOT RELEASE READY**
 
 Legende: ☑ erledigt und nachgewiesen · ◐ Code fertig, Nachweis fehlt · ☐ offen
 Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = kann ich erledigen
@@ -58,12 +58,10 @@ Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = 
 ## Sonstiges
 
 - ☐ Einmaligen Fehler aus `functional_audit_test.py` untersuchen (trat im Lauf vom 23.12. nicht wieder auf, Ursache unbekannt) – Claude
-- ◐ Git-Historie bereinigen – **zurückgestellt, erst nach allen anderen Änderungen ausführen** – Du
-  - Alte Commits enthalten eine private Mail-Adresse und Benutzerpfade; Verfahren ist vorbereitet und an allen 20 Commits geprüft (0 Restreffer, Patches/Lock/Wheels byte-gleich)
-  - Anleitung und Werkzeuge liegen bewusst **außerhalb** des Repos: `Documents\Coding\historie-bereinigen\ANLEITUNG.md`
-  - Erfordert Force-Push inkl. der Tags `PDF-Editor` und `PDF-Editor-2.0.2` (beide haben veröffentlichte GitHub-Releases); 1 Fork behält die alte Historie, alte Commit-IDs bleiben zeitweise per Direktlink abrufbar (vollständig nur über GitHub Support)
-  - Danach Commit-IDs in der Doku aktualisieren
-- ☐ Commit `1b01c98` pushen? (lokal, nicht veröffentlicht) – Du
+- ☑ Git-Historie bereinigt und per Force-Push veröffentlicht (23.12.2026, inkl. Tags `PDF-Editor`, `PDF-Editor-2.0.2`); frischer Klon von GitHub: 0 Treffer für private Adresse und Benutzerpfade, Patches/Lock/Wheel-Blobs byte-gleich, beide Releases samt Setup-Dateien intakt. **Commit-IDs haben sich geändert** (alte IDs in Berichten sind ungültig).
+  - Offen: 1 Fork behält die alte Historie; alte Commit-IDs bleiben zeitweise per Direktlink/Cache abrufbar – vollständig entfernen nur über GitHub Support – Du
+  - Backup der alten Historie (lokal, nicht veröffentlichen): `Documents\Coding\historie-bereinigen\backup-vor-force-push.bundle`
+  - Nach weiteren Änderungen mit privaten Pfaden/Adressen: Verfahren in `Documents\Coding\historie-bereinigen\ANLEITUNG.md`
 - ☐ GitHub-Workflow `Linux (Nix)` läuft nur noch manuell (`workflow_dispatch`): Linux-Wheel ins Repo legen oder in CI bauen, dann `push`/`pull_request` wieder aktivieren – Du entscheiden
 - ☐ Entscheidung: Wheel `engine-dist/…whl` und `engine-build.lock.json` sind nicht mehr im Git (waren trotz `.gitignore` getrackt). Falls ein Build sie aus dem Repo erwartet, rückgängig machen – Du
 
