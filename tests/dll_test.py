@@ -83,15 +83,23 @@ if WIN:
 else:
     ok, bad, _ = dg.ModuleGuard(app, system_dirs=[sysdir]).check([evil + " (deleted)"])
     check("Gelöschte, aber geladene Datei: Verstoss", not ok, bad)
-    os.chown(syslib, 0, 0)
-    os.chmod(syslib, 0o644)
-    ok, bad, _ = dg.ModuleGuard(app, system_dirs=[sysdir]).check([syslib])
-    check("Systembibliothek (Besitzer root, nicht beschreibbar): in Ordnung", ok, bad)
-    os.chmod(syslib, 0o666)
-    ok, bad, _ = dg.ModuleGuard(app, system_dirs=[sysdir]).check([syslib])
-    check("Systembibliothek für alle beschreibbar: Verstoss", not ok and "Besitzer" in bad[0], bad)
-    os.chmod(syslib, 0o644)
-    os.chown(syslib, 1000, 1000)
+    if os.geteuid() == 0:
+        os.chown(syslib, 0, 0)
+        os.chmod(syslib, 0o644)
+        ok, bad, _ = dg.ModuleGuard(app, system_dirs=[sysdir]).check([syslib])
+        check("Systembibliothek (Besitzer root, nicht beschreibbar): in Ordnung", ok, bad)
+        os.chmod(syslib, 0o666)
+        ok, bad, _ = dg.ModuleGuard(app, system_dirs=[sysdir]).check([syslib])
+        check("Systembibliothek für alle beschreibbar: Verstoss", not ok and "Besitzer" in bad[0], bad)
+        os.chmod(syslib, 0o644)
+        os.chown(syslib, 1000, 1000)
+    else:
+        # ohne root: echte, root-eigene Bibliothek dieses Prozesses statt einer nachgebauten
+        rootlib = next((m for m in dg.loaded_modules() or [] if os.path.isfile(m) and os.stat(m).st_uid == 0), None)
+        ok, bad, _ = dg.ModuleGuard(app, system_dirs=[os.path.dirname(rootlib or sysdir)]).check([rootlib or syslib])
+        check("Systembibliothek (Besitzer root, nicht beschreibbar): in Ordnung", rootlib and ok, (rootlib, bad))
+        ts.skip("Systembibliothek für alle beschreibbar: Verstoss", "braucht root (Datei an root übergeben)")
+        # syslib gehört hier dem Testbenutzer = fremder Besitzer
     ok, bad, _ = dg.ModuleGuard(app, system_dirs=[sysdir]).check([syslib])
     check("Systemordner, fremder Besitzer: Verstoss", not ok and "Besitzer" in bad[0], bad)
 noman = os.path.join(_WORK, "ohne")

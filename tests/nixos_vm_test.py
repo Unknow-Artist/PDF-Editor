@@ -157,7 +157,13 @@ if store_dirs:
         if old is not None:
             os.environ["PDFEDITOR_SERVICE"] = old
     # _WORK liegt unter /tmp (nicht root-eigen): der Ordner selbst wird abgelehnt, die Store-Ziele nicht
-    check("Oberfläche: Store-Ziele der Treiber vertrauenswürdig", all(os.path.realpath(r) in dirs for r in want), dirs)
+    if os.geteuid() == 0:
+        check("Oberfläche: Store-Ziele der Treiber vertrauenswürdig",
+              all(os.path.realpath(r) in dirs for r in want), dirs)
+    else:
+        check("Treiberordner des Benutzers (nicht root-eigen) wird abgelehnt",
+              any("gehört nicht root" in str(x) for x in dirs), dirs)
+        skip("Oberfläche: Store-Ziele der Treiber vertrauenswürdig", "braucht root (root-eigener Treiberordner)")
     extra = [r for r in want if r != os.path.realpath(store_dirs[0])]
     check("PDF-Dienst: bekommt die Treiberordner NICHT (keine Grafik im Dienst)",
           extra and not any(r in sdirs for r in extra), sdirs)
@@ -248,8 +254,16 @@ os.chmod(fake, 0o755)
 _old_env = {k: os.environ.get(k) for k in ("PATH", "HOME", "LD_PRELOAD", "PYTHONPATH")}
 os.environ.update({"PATH": fake_dir + os.pathsep + (_old_env["PATH"] or ""), "HOME": fake_dir,
                    "LD_PRELOAD": "/tmp/boese.so", "PYTHONPATH": "/tmp/boese"})
+_real_trust = linuxpaths.trust_problem
 try:
     png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 40
+    if os.geteuid() != 0:
+        # Der Nachbau gehört dem Testbenutzer. Zuerst: genau so wird er abgelehnt. Danach gilt NUR dieser eine Pfad als
+        # vertrauenswürdig, damit Ablage, Umgebung und Rücklesen auch ohne root geprüft werden.
+        check("secret-tool des Benutzers (nicht root-eigen): nicht verwendet",
+              sec.secret_tool_path() is None and sec.signature_storage() is None and sec.save_signature(png) is False)
+        linuxpaths.trust_problem = lambda p, *a, **k: (
+            None if os.path.realpath(p) == os.path.realpath(fake) else _real_trust(p, *a, **k))
     check("Ablageort unter Linux: Schlüsselbund", sec.signature_storage() == "linux-secret-service"
           and sec.secret_tool_path() == os.path.realpath(fake), sec.signature_storage())
     check("Speichern im Schlüsselbund (mit Rücklese-Prüfung)", sec.save_signature(png) is True)
@@ -271,11 +285,15 @@ try:
     with open(os.path.join(fake_dir, "fake-keyring"), "w") as f:
         f.write("kein-base64-!!!")
     check("Beschädigter Eintrag im Schlüsselbund: wird nicht verwendet", sec.load_signature() is None)
-    os.chmod(fake_dir, 0o777)
-    check("secret-tool in fremd beschreibbarem Ordner: nicht verwendet (keine Ablage)",
-          sec.secret_tool_path() is None and sec.signature_storage() is None and sec.save_signature(png) is False)
-    os.chmod(fake_dir, 0o755)
+    if os.geteuid() == 0:
+        os.chmod(fake_dir, 0o777)
+        check("secret-tool in fremd beschreibbarem Ordner: nicht verwendet (keine Ablage)",
+              sec.secret_tool_path() is None and sec.signature_storage() is None and sec.save_signature(png) is False)
+        os.chmod(fake_dir, 0o755)
+    else:
+        skip("secret-tool in fremd beschreibbarem Ordner", "braucht root (sonst greift schon der Besitzer)")
 finally:
+    linuxpaths.trust_problem = _real_trust
     for k, v in _old_env.items():
         if v is None:
             os.environ.pop(k, None)

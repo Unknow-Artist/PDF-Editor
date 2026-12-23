@@ -75,6 +75,7 @@ def pinned(name):
 
 def run_py(code, env_extra=None, python=None, timeout=60):
     env = dict(os.environ)
+    env["QT_FORCE_STDERR_LOGGING"] = "1"   # Qt mit journald (NixOS) schriebe sonst ins Journal statt auf stderr
     env.update(env_extra or {})
     p = subprocess.run([python or sys.executable, "-I", "-c", code], stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, timeout=timeout, env=env)
@@ -89,8 +90,17 @@ check("Qt-Laufzeit = festgelegte Version", qVersion() == QT_PIN, "qVersion %s, f
 check("QLibraryInfo = PySide6 = shiboken6 = Qt", QLibraryInfo.version().toString() == PySide6.__version__
       == shiboken6.__version__ == qVersion(), (QLibraryInfo.version().toString(), PySide6.__version__,
                                                shiboken6.__version__))
-check("Installierte Pakete = festgelegt", metadata.version("PySide6-Essentials") == QT_PIN
-      and metadata.version("shiboken6") == QT_PIN)
+
+
+def dist_version(name):
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:            # z. B. Nix: Paket heisst dort anders -> Fehlschlag, kein Abbruch
+        return None
+
+
+_dists = (dist_version("PySide6-Essentials"), dist_version("shiboken6"))
+check("Installierte Pakete = festgelegt", _dists == (QT_PIN, QT_PIN), _dists)
 try:
     others = [d.metadata["Name"] for d in metadata.distributions()
               if (d.metadata["Name"] or "").lower().replace("_", "-") in ("pyside6", "pyside6-addons", "pyqt6", "pyqt5",
@@ -291,6 +301,8 @@ check("Versionsmischung erkannt (Qt6Gui 6.12.0, qjpeg 6.10.1), Laufzeit-DLLs nic
       len(bad) == 2 and "Qt6Gui" in bad[0] and "qjpeg" in bad[1], bad)
 ref = build.reference_hashes()
 key = next((k for k in ref if re.search(r"pyside6/.*(qt6core|libqt6core)", k)), None)
+# Nix: Qt liegt in einem eigenen Paket (qtbase); dort die PySide6-Erweiterung QtCore vergleichen
+key = key or next((k for k in ref if re.search(r"pyside6/qtcore\..*so", k)), None)
 if key:
     inv2 = [{"file": "_internal/" + key, "sha256": ref[key]}, {"file": "_internal/" + key.upper(), "sha256": "0" * 64}]
     hm = build.hash_mismatches(inv2, ref)

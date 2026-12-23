@@ -576,6 +576,29 @@ for label, fn in (("Inhalt verändert", swap), ("Eintrag ersetzt", swap_entry)):
           ok and open(target, "rb").read() == expect and not _tmp_files(),
           "vom System verweigert" if _BLOCKED else "erkannt")
 sec.atomic_write(target, b"%PDF-1.7 normal", verify=lambda b: None)
+if sys.platform != "win32" and os.geteuid() != 0:
+    # ab 2.1.2: Schreibschutz der Zieldatei gilt auch unter Linux (rename braucht nur Rechte am Ordner)
+    import stat as _st
+    _ro = os.path.join(os.path.dirname(target), "nur-lesen.pdf")
+
+    def _versuch(vorher, verify=None):
+        open(_ro, "wb").write(b"%PDF-1.7 original")
+        if vorher:
+            os.chmod(_ro, 0o444)
+        try:
+            sec.atomic_write(_ro, b"%PDF-1.7 neu", verify=verify)
+            verweigert = False
+        except PermissionError:
+            verweigert = True
+        inhalt = open(_ro, "rb").read()
+        rest = [n for n in os.listdir(os.path.dirname(_ro)) if n.startswith(sec.TEMP_PREFIX)]
+        modus = _st.S_IMODE(os.stat(_ro).st_mode)
+        os.chmod(_ro, 0o600)
+        return verweigert and inhalt == b"%PDF-1.7 original" and not rest and modus == 0o444, (verweigert, rest, oct(modus))
+    check("Schreibgeschützte Zieldatei: abgelehnt, Inhalt und Rechte unverändert, kein Rest", *_versuch(True))
+    check("Schreibschutz erst während der Prüfung gesetzt: ebenfalls abgelehnt",
+          *_versuch(False, verify=lambda b: os.chmod(_ro, 0o444)))
+    os.remove(_ro)
 check("Speichern ohne Eingriff: Zieldatei = geprüfte Bytes", open(target, "rb").read() == b"%PDF-1.7 normal")
 
 # ----------------------------------------------------------------------------------------------------------

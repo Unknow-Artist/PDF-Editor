@@ -280,8 +280,20 @@ def _posix_commit(tmp, path):
     os.replace(tmp, path)
 
 
+def _posix_require_writable(path):
+    """
+    ab 2.1.2: vorhandene, für den Benutzer schreibgeschützte Zieldatei nicht ersetzen (wie Windows). rename braucht nur
+    Schreibrecht auf den ORDNER und überging deshalb den Schreibschutz der Datei. Symlinks sind ausgenommen: Ersetzt
+    wird der Eintrag selbst, die Datei dahinter bleibt unberührt.
+    """
+    import errno
+    if os.path.lexists(path) and not os.path.islink(path) and not os.access(path, os.W_OK):
+        raise PermissionError(errno.EACCES, "Zieldatei schreibgeschützt")
+
+
 def _atomic_write_posix(path, folder, data, want, verify):
     import stat as _stat
+    _posix_require_writable(path)                                 # vor jeder Zwischendatei
     priv = tempfile.mkdtemp(prefix=TEMP_PREFIX, suffix=".d", dir=folder)     # 0700
     tmp = os.path.join(priv, "daten.tmp")
     fd = -1
@@ -302,6 +314,7 @@ def _atomic_write_posix(path, folder, data, want, verify):
         if not _stat.S_ISREG(st_tmp.st_mode) or (st_tmp.st_dev, st_tmp.st_ino) != (st_fd.st_dev, st_fd.st_ino):
             raise SecurityError("Die Zwischendatei wurde vor dem Ersetzen ausgetauscht – Speichern abgebrochen. "
                                 "Die vorhandene Datei wurde nicht verändert.")
+        _posix_require_writable(path)                             # Schreibschutz während des Speicherns gesetzt?
         _posix_commit(tmp, path)
         st_dst = os.lstat(path)
         if (st_dst.st_dev, st_dst.st_ino) != (st_fd.st_dev, st_fd.st_ino) \

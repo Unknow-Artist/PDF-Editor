@@ -16,6 +16,7 @@ Details: `docs/AENDERUNGEN_2.1.2.md`, `docs/SECURITY_AUDIT_2.1.2.md`, `docs/SECU
 
 ### Fehlerbehebungen
 - Windows 11: Der PDF-Dienst startet wieder (`DETACHED_PROCESS` statt `CREATE_NO_WINDOW`).
+- Linux: «Speichern» überschreibt schreibgeschützte PDFs nicht mehr, sondern meldet es und verweist auf «Speichern unter…».
 - Kein Fehlalarm «nicht vollständig überprüft» mehr bei PDFs mit Lesezeichen.
 - Geschriebener Text lässt sich in der gespeicherten PDF korrekt suchen und kopieren (ToUnicode).
 - Die Statusleiste nennt den Grund, wenn Text wegen der Schutzgrenzen nicht bearbeitbar ist.
@@ -25,7 +26,9 @@ Details: `docs/AENDERUNGEN_2.1.2.md`, `docs/SECURITY_AUDIT_2.1.2.md`, `docs/SECU
 - **NixOS-Paket lauffähig (23.12.2026):** Der PDF-Dienst startete im Nix-Paket nicht, es liess sich kein PDF öffnen. Zwei Ursachen behoben: Python wollte nach dem Einrichten der Sandbox `__pycache__` anlegen (seccomp beendete den Dienst), und die Prüfung auf CVE-2026-82035 lud das Paket `fitz`, dessen Warnung den Antwortkanal störte. Die Sandbox ist unverändert streng.
 - **Neu:** `nix run 'path:.#engine-bauen'` baut die gehärtete Engine unter NixOS; Linux-Engine jetzt mit PDFED-003. `nix develop` reicht die Engine-Prüfsummen an den Dienst weiter. Installationsanleitung für NixOS in der README.
 - **nixpkgs 26.11 statt 25.11:** Python 3.14.10 (wie Windows), Qt 6.12.1, PySide6 6.12.0. Offene Punkte dazu in `docs/ABHAENGIGKEITEN_2.1.2.md`.
-- **Nachweis:** Selbsttest des Pakets bestanden (49 innere, 32 äussere Prüfungen, cgroup v2 am echten Dienst). Alle 30 Testdateien unter NixOS mit 26.11 ausgeführt: 23 bestanden, 7 mit Fehlschlägen oder Abbruch (Umgebung ohne root, abweichende Paketversionen, Schreibschutz; `docs/nachweise/2.1.2/tests-nixos-26.11-2026-12-23.log`). Bekannt: Unter Linux überschreibt «Speichern» auch schreibgeschützte Dateien.
+- **Nachweis:** Selbsttest des Pakets bestanden (49 innere, 32 äussere Prüfungen, cgroup v2 am echten Dienst). Alle 30 Testdateien unter NixOS mit 26.11 ausgeführt: 23 bestanden, 7 mit Fehlschlägen oder Abbruch (Umgebung ohne root, abweichende Paketversionen, Schreibschutz; `docs/nachweise/2.1.2/tests-nixos-26.11-2026-12-23.log`).
+- **Danach korrigiert:** `qt_test`, `dll_test` und `nixos_vm_test` brechen unter NixOS nicht mehr ab; was root braucht, wird mit Grund übersprungen. Erneuter Gesamtlauf: 26 von 30 Dateien bestanden, 1317 Prüfungen bestanden, 10 fehlgeschlagen (abweichende Paketversionen, Nix-Paketaufbau, Start aus dem Quellordner), 17 übersprungen. Unter Windows noch nicht getestet.
+- **Workflow `linux-nix.yml`:** baut die Engine zuerst und prüft die tatsächliche Ausgabe des Selbsttests (noch nicht auf GitHub gelaufen).
 
 ## 2.1.1 – 22.12.2026 (nicht freigegeben)
 
