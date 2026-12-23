@@ -5926,7 +5926,7 @@ def main():
         return
     win = MainWindow()
     OPEN_WINDOWS.append(win)
-    win.show()
+    win.showMaximized()          # startet immer im Vollbild (maximiert, Taskleiste bleibt sichtbar)
     x11 = linuxgui.warning_text(QGuiApplication.platformName())
     if x11:                                 # ab 2.1.0: X11 erlaubt Mitlesen/Bildschirmfotos – sichtbar warnen
         win.show_display_warning(x11)
