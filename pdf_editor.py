@@ -1453,6 +1453,9 @@ class ActionButton(QToolButton):
             p.end()
 
 
+tr_text = theme.tr
+
+
 class CommandPalette(QFrame):
     """Befehlssuche (Strg+K): durchsucht alle Menübefehle und Werkzeuge, Enter führt den Befehl aus."""
 
@@ -1460,21 +1463,42 @@ class CommandPalette(QFrame):
         super().__init__(win, Qt.Popup | Qt.FramelessWindowHint)
         self.setObjectName("cmdPopup")
         self.win = win
+        self.setAttribute(Qt.WA_TranslucentBackground)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        box = QFrame()                                  # Eingabe als runde Pille mit Lupe und «Esc»
+        box.setObjectName("cmdInput")
+        box.setFixedHeight(52)
+        bl = QHBoxLayout(box)
+        bl.setContentsMargins(20, 0, 20, 0)
+        bl.setSpacing(12)
+        ico = QLabel()
+        ico.setPixmap(svg_icon("search", theme.COLORS.get("muted", "#666666"), 18).pixmap(18, 18))
+        bl.addWidget(ico)
         self.edit = QLineEdit()
         self.edit.setPlaceholderText("Befehl eingeben …")
         self.edit.textChanged.connect(self._fill)
         self.edit.returnPressed.connect(self._run)
-        lay.addWidget(self.edit)
+        bl.addWidget(self.edit, 1)
+        bl.addWidget(QLabel("Esc"))
+        lay.addWidget(box)
+        self.res = QFrame()                             # Vorschläge als abgerundete Fläche darunter
+        self.res.setObjectName("cmdResults")
+        rl = QVBoxLayout(self.res)
+        rl.setContentsMargins(6, 6, 6, 6)
         self.list = QListWidget()
+        self.list.setObjectName("suggest")
+        self.list.setItemDelegate(theme.SuggestDelegate(self.list))
+        self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
         self.list.itemActivated.connect(lambda *_: self._run())
         self.list.itemClicked.connect(lambda *_: self._run())
-        lay.addWidget(self.list)
+        rl.addWidget(self.list)
+        lay.addWidget(self.res)
         self.cmds = self._collect()
-        self.resize(520, 380)
+        self.resize(540, 60)
         self.edit.installEventFilter(self)
         self._fill("")
 
@@ -1501,15 +1525,36 @@ class CommandPalette(QFrame):
     def _fill(self, text):
         terms = text.lower().split()
         self.list.clear()
-        for name, a in self.cmds:
+        for name, a in sorted(self.cmds, key=lambda c: not c[1].isEnabled()):   # aktivierbare zuerst
             if all(t in name.lower() for t in terms):
                 sc = a.shortcut().toString(QKeySequence.NativeText)
+                cat, sep, title = name.partition(" › ")
+                if not sep:
+                    cat, title = tr_text("Werkzeuge"), name
                 it = QListWidgetItem("%s%s" % (name, ("      " + sc) if sc else ""))
                 it.setData(Qt.UserRole, id(a))
+                it.setData(Qt.UserRole + 1, title)
+                it.setData(Qt.UserRole + 2, cat)
+                it.setData(Qt.UserRole + 3, sc)
                 it.setFlags(it.flags() if a.isEnabled() else it.flags() & ~Qt.ItemIsEnabled)
                 self.list.addItem(it)
-        if self.list.count():
-            self.list.setCurrentRow(0)
+        self._select(0, 1)
+        rows = min(self.list.count(), 7)
+        self.res.setVisible(rows > 0)
+        self.list.setFixedHeight(rows * 44 + 4)
+        self.resize(self.width(), 52 + (8 + rows * 44 + 16 if rows else 0))
+
+    def _select(self, row, step):
+        """Wählt die nächste aktivierbare Zeile ab row (in Richtung step); deaktivierte Befehle werden übersprungen."""
+        n = self.list.count()
+        while 0 <= row < n:
+            it = self.list.item(row)
+            if it.flags() & Qt.ItemIsEnabled:
+                self.list.setCurrentRow(row, QItemSelectionModel.ClearAndSelect)
+                it.setSelected(True)
+                self.list.scrollToItem(it)
+                return
+            row += step
 
     def _run(self):
         it = self.list.currentItem()
@@ -1523,15 +1568,15 @@ class CommandPalette(QFrame):
 
     def eventFilter(self, obj, ev):
         if obj is self.edit and ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Down, Qt.Key_Up):
-            r = self.list.currentRow() + (1 if ev.key() == Qt.Key_Down else -1)
-            self.list.setCurrentRow(max(0, min(self.list.count() - 1, r)))
+            self._select(self.list.currentRow() + (1 if ev.key() == Qt.Key_Down else -1),
+                         1 if ev.key() == Qt.Key_Down else -1)
             return True
         return super().eventFilter(obj, ev)
 
     def popup(self, anchor=None):
         g = self.win.geometry()
         if anchor is not None and anchor.isVisible():    # klappt direkt unter dem Feld auf, rechtsbündig
-            self.resize(max(anchor.width(), 400), 380)
+            self.resize(max(anchor.width(), 540), self.height())
             br = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height()))
             x = max(g.x(), min(br.x() - self.width(), g.x() + g.width() - self.width()))
             self.move(x, br.y() + 4)

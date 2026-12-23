@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, Q
                                QVBoxLayout, QWidget, QButtonGroup, QRadioButton, QGridLayout,
                                QListWidget, QListWidgetItem)
 
+import theme
 import fonts
 import security as sec
 
@@ -1314,14 +1315,20 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Einstellungen")
         self.language = language
-        self.resize(480, 430)
+        self.resize(500, 520)
         self.design, self.mode = current, mode
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("<b>Design der Oberfläche</b>"))
         self.list = QListWidget()
+        self.list.setObjectName("suggest")
+        self.list.setItemDelegate(theme.SuggestDelegate(self.list, two_line=True))
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         for key, label, tip in designs:
             it = QListWidgetItem(label + chr(10) + tip)
             it.setData(Qt.UserRole, key)
+            it.setData(Qt.UserRole + 1, theme.tr(label))
+            it.setData(Qt.UserRole + 2, theme.tr(tip))
             self.list.addItem(it)
             if key == current:
                 self.list.setCurrentItem(it)

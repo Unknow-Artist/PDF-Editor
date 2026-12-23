@@ -4,7 +4,9 @@ import re
 from string import Template
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QRect, QSize
+from PySide6.QtGui import QColor, QFont, QPainter, QPalette
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
 LIGHT = dict(
     bg="#f3f4f6", panel="#ffffff", text="#1f2328", muted="#5f6368", border="#cfd4da",
@@ -167,14 +169,18 @@ QPushButton#primary, QToolButton#primary { background: $accent; color: $accent_t
 QPushButton#primary:hover, QToolButton#primary:hover { border: 1px solid $text; }
 QPushButton#primary:disabled, QToolButton#primary:disabled { background: $hover; color: $disabled; }
 QFrame#paletteTop { background: $panel; border-bottom: 1px solid $border; }
-QPushButton#cmdBtn { text-align: left; padding: 3px 8px; color: $muted;
-    border-radius: 5px; background: $input_bg; border: 1px solid $border; }
+QPushButton#cmdBtn { text-align: left; padding: 0 14px; color: $muted;
+    border-radius: 16px; background: $input_bg; border: 2px solid $text; }
 QPushButton#cmdBtn:hover { border-color: $accent; }
-QFrame#cmdPopup { background: $panel; border: 1px solid $border; border-radius: 10px; }
-QFrame#cmdPopup QLineEdit { padding: 3px 8px; min-height: 32px; border-radius: 5px; }
-QFrame#cmdPopup QListWidget { background: transparent; border: none; }
-QFrame#cmdPopup QListWidget::item { padding: 8px 10px; border-radius: 6px; border: none; }
-QFrame#cmdPopup QListWidget::item:selected { background: $checked_bg; color: $checked_text; border: none; }
+QFrame#paletteTop QLineEdit, QFrame#paletteTop QSpinBox { border-radius: 16px; border: 2px solid $text;
+    padding: 0 14px; background: $input_bg; }
+QFrame#cmdPopup { background: transparent; border: none; }
+QFrame#cmdInput { background: $input_bg; border: 2px solid $text; border-radius: 26px; }
+QFrame#cmdInput QLabel { background: transparent; color: $muted; }
+QFrame#cmdInput QLineEdit { border: none; background: transparent; padding: 0; font-size: 17px; }
+QFrame#cmdResults { background: $hover; border: none; border-radius: 18px; }
+QListWidget#suggest { background: transparent; border: none; }
+QListWidget#suggest QScrollBar:vertical { width: 8px; background: transparent; }
 QFrame#pillTop, QFrame#pillBottom { background: transparent; border: none; }
 QFrame#lightPill { background: $panel; border-radius: $pill_radius; border: none; }
 QFrame#lightPill QLabel { background: transparent; }
@@ -256,6 +262,9 @@ def _checkmark_file(color):
     return path.replace("\\", "/")
 
 
+COLORS = {}
+
+
 def apply_theme(app, mode, design="classic"):
     """mode: 'system' | 'light' | 'dark'; design: Schlüssel aus DESIGNS. Gibt das Farbschema (dict) zurück."""
     dark = system_is_dark(app) if mode == "system" else mode == "dark"
@@ -267,6 +276,8 @@ def apply_theme(app, mode, design="classic"):
     app.setPalette(_palette(colors))
     css = _STYLE.substitute({k: v for k, v in colors.items() if isinstance(v, str)})
     app.setStyleSheet(css.replace("CHECKMARK", _checkmark_file(colors["accent_text"])))
+    COLORS.clear()
+    COLORS.update(colors)
     return colors
 
 
@@ -1609,3 +1620,71 @@ EN = {
     'Deutsch': 'German',
     'English': 'English',
 }
+
+
+class SuggestDelegate(QStyledItemDelegate):
+    """Zeile wie ein Suchvorschlag: Titel (markiert fett) · muted Zusatz, optional rechts ein Kurzbefehl.
+    Rollen: UserRole+1 Titel, +2 Zusatz, +3 Kurzbefehl.  two_line=True: Zusatz in einer zweiten Zeile."""
+
+    def __init__(self, parent, two_line=False):
+        super().__init__(parent)
+        self.two_line = two_line
+
+    def sizeHint(self, opt, index):
+        return QSize(opt.rect.width(), 58 if self.two_line else 44)
+
+    def paint(self, p, opt, index):
+        c = COLORS or LIGHT
+        sel = bool(opt.state & QStyle.State_Selected)
+        r = opt.rect.adjusted(2, 2, -2, -2)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if sel:
+            p.setBrush(QColor(c["checked_bg"]))
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(r, 14, 14)
+        elif opt.state & QStyle.State_MouseOver:
+            p.setBrush(QColor(c["panel"]))
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(r, 14, 14)
+        title, meta, key = (index.data(Qt.UserRole + k) or "" for k in (1, 2, 3))
+        on = bool(opt.state & QStyle.State_Enabled)
+        fg = QColor(c["checked_text"] if sel else (c["text"] if on else c["disabled"]))
+        mu = QColor(c["checked_text"] if sel else c["muted"])
+        f = QFont(opt.font)
+        f.setPointSizeF(f.pointSizeF() * 1.1)
+        f.setBold(sel)
+        x = r.x() + 16
+        right = r.right() - 14
+        if key:
+            kf = QFont(opt.font)
+            p.setFont(kf)
+            kw = p.fontMetrics().horizontalAdvance(key)
+            p.setPen(mu)
+            p.drawText(QRect(right - kw, r.y(), kw, r.height()), Qt.AlignVCenter | Qt.AlignRight, key)
+            right -= kw + 14
+        p.setFont(f)
+        fm = p.fontMetrics()
+        if self.two_line:
+            p.setPen(fg)
+            p.drawText(QRect(x, r.y() + 6, right - x, 24), Qt.AlignVCenter | Qt.AlignLeft,
+                       fm.elidedText(title, Qt.ElideRight, right - x))
+            f.setBold(False)
+            f.setPointSizeF(opt.font.pointSizeF())
+            p.setFont(f)
+            p.setPen(mu)
+            p.drawText(QRect(x, r.y() + 28, right - x, 22), Qt.AlignVCenter | Qt.AlignLeft,
+                       p.fontMetrics().elidedText(meta, Qt.ElideRight, right - x))
+        else:
+            tw = min(fm.horizontalAdvance(title), right - x)
+            p.setPen(fg)
+            p.drawText(QRect(x, r.y(), tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                       fm.elidedText(title, Qt.ElideRight, tw))
+            if meta and right - x - tw > 30:
+                f.setBold(False)
+                p.setFont(f)
+                p.setPen(mu)
+                m = "  ·  " + meta
+                p.drawText(QRect(x + tw, r.y(), right - x - tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                           p.fontMetrics().elidedText(m, Qt.ElideRight, right - x - tw))
+        p.restore()
