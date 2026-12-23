@@ -68,3 +68,6 @@ CLAUDE.local.md
 .vs/
 *.code-workspace
 *.pyc
+
+# Persönliche Arbeitsliste: nur lokal, nicht veröffentlichen
+TODO.md
