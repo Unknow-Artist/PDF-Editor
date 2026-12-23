@@ -563,9 +563,42 @@ class _Layout:
             out.items.append(("l", cx, y, cx + 0.01 * s, y, max(lw * 2.2, 1.0)))
         return out
 
+    @staticmethod
+    def _quad(p0, c, p1, n=8):
+        return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p1[0],
+                 (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p1[1]) for t in (k / n for k in range(n + 1))]
+
+    def drawn_delim(self, ch, x0, top, h, size, mirror):
+        """Dünne gezeichnete Klammer (Matrizen): ( ) [ ] { } | ‖ als Linienzug. Rückgabe: (items, breite)."""
+        lw = max(0.05 * size, 0.5)
+        ch = {")": "(", "]": "[", "}": "{"}.get(ch, ch)
+        w = {"(": 0.26 * size + 0.035 * h, "[": 0.26 * size, "{": 0.34 * size, "|": 0.08 * size,
+             "∥": 0.2 * size}.get(ch, 0.3 * size)
+        q = self._quad
+        if ch == "(":
+            pts = [(w * abs(2 * t - 1) ** 2.8, top + t * h) for t in (k / 32 for k in range(33))]
+            pts = [(0.9 * px + 0.05 * w, py) for px, py in pts]
+        elif ch == "[":
+            pts = [(w * 0.9, top), (w * 0.1, top), (w * 0.1, top + h), (w * 0.9, top + h)]
+        elif ch == "{":
+            m = top + h / 2
+            pts = (q((w, top), (w * 0.5, top), (w * 0.5, top + 0.12 * h), 6) + [(w * 0.5, m - 0.12 * h)]
+                   + q((w * 0.5, m - 0.12 * h), (w * 0.5, m), (0.0, m), 6) + q((0.0, m), (w * 0.5, m), (w * 0.5, m + 0.12 * h), 6)
+                   + [(w * 0.5, top + 0.88 * h)] + q((w * 0.5, top + 0.88 * h), (w * 0.5, top + h), (w, top + h), 6))
+        elif ch == "∥":
+            items = [("l", x0 + w * 0.2, top, x0 + w * 0.2, top + h, lw), ("l", x0 + w * 0.8, top, x0 + w * 0.8, top + h, lw)]
+            return items, w
+        else:                                               # |
+            return [("l", x0 + w / 2, top, x0 + w / 2, top + h, lw)], w
+        if mirror:
+            pts = [(w - px, py) for px, py in pts]
+        return [("p", [(x0 + px, py) for px, py in pts], lw)], w
+
     def delim(self, n, size):
         _, left, nodes, right = n
         body = self.seq(nodes, size)
+        if any(x[0] == "grid" for x in nodes):
+            return self.grid_delim(left, right, body, size)
         h = max(body.asc + body.desc, 0.94 * size)
         dsize = max(size, h * 1.08)                 # Klammergrösse passend zum Inhalt
         out = _Box(0.0, max(body.asc, 0.72 * size), max(body.desc, 0.22 * size))
@@ -584,6 +617,18 @@ class _Layout:
         out.items += body.shifted(lg.w + pad, 0)
         out.items += rg.shifted(lg.w + 2 * pad + body.w, 0)
         out.w = lg.w + 2 * pad + body.w + rg.w
+        return out
+
+    def grid_delim(self, left, right, body, size):
+        pad = 0.14 * size
+        top, h = -(body.asc + 0.08 * size), body.asc + body.desc + 0.16 * size
+        li, lw_ = self.drawn_delim(left, 0.0, top, h, size, False) if left else ([], 0.0)
+        out = _Box(0.0, body.asc + 0.08 * size, body.desc + 0.08 * size)
+        out.items += li
+        out.items += body.shifted(lw_ + pad, 0)
+        ri, rw = self.drawn_delim(right, lw_ + 2 * pad + body.w, top, h, size, True) if right else ([], 0.0)
+        out.items += ri
+        out.w = lw_ + 2 * pad + body.w + rw
         return out
 
     def limits(self, n, size):
