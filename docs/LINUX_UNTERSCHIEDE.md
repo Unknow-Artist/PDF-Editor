@@ -26,7 +26,7 @@ nicht eingerichtet oder bestätigt werden, öffnet der PDF Editor keine PDFs (fa
 | AppImage / Flatpak / Snap | – | **nicht angeboten** | Abschnitt 6 |
 | Programmsignatur | Authenticode (signtool) | `SHA256SUMS`, optional SSH-Signatur (`ssh-keygen -Y`); unter Nix: Inhalts-Hashes in `flake.lock` | Unter Linux gibt es kein Authenticode |
 | Updates und CVE-Prüfung | `updates.bat`, Berichte beim Bau | Archiv: Berichte beim Bau (`build_linux.py`). Nix: `nix flake update`, CVE-Prüfung z. B. mit `vulnix`. Die Prüfwerkzeuge sind nicht im Nix-Paket | Abschnitt 6 |
-| Python | 3.14 (Release-Pflicht) | Nix: 3.13 aus nixpkgs (Standard), 3.14 als Variante `pdf-editor-py314` | Abschnitt 7 |
+| Python | 3.14 (Release-Pflicht) | Nix: 3.14 aus nixpkgs 26.11 | Abschnitt 7 |
 
 ---
 
@@ -127,10 +127,9 @@ Windows-Build.
 
 ## 7. Python-Version unter Nix
 
-Der Windows-Release verlangt Python 3.14. Das Nix-Paket nutzt standardmässig **Python 3.13** aus nixpkgs 25.11.
-nixpkgs baut PySide6 nur für seine Standard-Python vor. Die Variante mit 3.14 gibt es als
-`nix build .#pdf-editor-py314`. Der erste Bau übersetzt dabei PySide6 und die Qt-Bindungen selbst und dauert
-mehrere Stunden. Die PDF-Engine ist in beiden Fällen dasselbe gegen das Lock geprüfte Wheel.
+Der Windows-Release verlangt Python 3.14. Das Nix-Paket nutzt seit nixpkgs 26.11
+(23.12.2026) ebenfalls **Python 3.14** (vorher 3.13 aus nixpkgs 25.11). PySide6 ist dafür fertig gebaut im
+Nix-Cache. `pdf-editor-py314` ist nur noch ein anderer Name für dasselbe Paket.
 
 ---
 

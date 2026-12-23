@@ -115,6 +115,7 @@ def service_command():
 
 
 DEV_SITE_ENV = "PDFEDITOR_DEV_SITE_PACKAGES"
+ENGINE_PINS_ENV = "PDFEDITOR_ENGINE_PINS"             # = dllguard.ENGINE_PINS_ENV
 
 
 def source_python():
@@ -1421,6 +1422,10 @@ def _service_env():
         for k in ("PDFEDITOR_SYSTEM_LIB_DIRS",):              # ausdrückliche Angabe (Entwicklung/eigene Pakete)
             if os.environ.get(k):
                 env[k] = os.environ[k]
+        # ab 2.1.2, nur Quellmodus (nix develop): Prüfsummen der angepassten Engine-.so (dllguard._dev_engine_pins);
+        # ohne sie prüft der Dienst gegen den Lock und lehnt die von autoPatchelf angepasste Engine ab
+        if sys.platform.startswith("linux") and os.environ.get(ENGINE_PINS_ENV) and not packaged():
+            env[ENGINE_PINS_ENV] = os.environ[ENGINE_PINS_ENV]
     # Benutzerprofil der Oberfläche: der Dienst prüft, dass er es NICHT auflisten kann
     env["PDFEDITOR_PROFILE"] = os.path.abspath(os.path.expanduser("~"))
     env["PDFEDITOR_SERVICE"] = "1"
@@ -1892,6 +1897,9 @@ def apply_linux_self_sandbox():
         raise SandboxError(str(ex))
     if not sysdirs:
         raise SandboxError("keine vertrauenswürdigen Systembibliotheksordner gefunden")
+    if not packaged():
+        import dllguard
+        dllguard.preload_dev_engine_pins()       # ab 2.1.2: VOR dem User-Namensraum (dort erscheint root als «nobody»)
     plan = _bind_plan(sysdirs, fontdirs)
     facts["binds"] = plan
     facts["system_dirs_source"] = linuxpaths.system_dirs_source(app_dir() if frozen() else None)

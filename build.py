@@ -153,8 +153,8 @@ print(json.dumps({"mupdf": fz.VersionFitz, "pymupdf": fz.VersionBind, "js": int(
 # Engine-Korrekturen, die ein vorhandenes Wheel laut Lock enthalten muss (sonst baut build.bat die Engine neu)
 # ab 2.1.2: PDFED-003 (Textabschnitte wachsen geometrisch) ist für die WINDOWS-Engine Pflicht: dort machte das
 # lineare Wachstum eine Seite mit 2 Mio. Zeichen zum DoS (über 80 s für Darstellung bzw. Textauswertung). Unter
-# Linux gemessen 1,6 s (glibc kopiert beim Vergrössern nicht) – dort beim nächsten Engine-Bau mit aufgenommen.
-ENGINE_REQUIRED_PATCHES = ("PDFED-001", "PDFED-002") + (("PDFED-003",) if sys.platform == "win32" else ())
+# Linux gemessen 1,6 s (glibc kopiert beim Vergrössern nicht); seit dem Engine-Bau vom 23.12.2026 auch dort Pflicht.
+ENGINE_REQUIRED_PATCHES = ("PDFED-001", "PDFED-002", "PDFED-003")
 
 
 def load_engine_lock():

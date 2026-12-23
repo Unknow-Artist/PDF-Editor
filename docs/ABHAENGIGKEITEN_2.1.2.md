@@ -8,8 +8,8 @@ Gegenüber 2.1.1 gibt es **keine neuen Abhängigkeiten und keine Versionswechsel
 
 | Bestandteil | Version / Stand | Herkunft | Anmerkung |
 |---|---|---|---|
-| PyMuPDF | 1.28.2 | eigenes Wheel, `tools/build_pymupdf.py` | Windows-Wheel neu gebaut am 22.12.2026, SHA-256 `0539cd70…dd9bd3f` (Lock). Linux-Wheel unverändert aus 2.1.1 (`11b20399…`). **Ohne** `pymupdf/__main__.py` im Programm (CVE-2026-82035). Die korrigierte PyMuPDF 2.x verlangt Anpassungen und ist ein eigener Schritt |
-| MuPDF | 1.28.7 (`7f219ad8`), ohne PDF-JavaScript | Git-Tag + Lock | Patches PDFED-001 (Schwärzungsposition), PDFED-002 (FreeType ULABS), **neu PDFED-003** (lange Textabschnitte linear; nur Windows-Wheel, siehe unten) |
+| PyMuPDF | 1.28.2 | eigenes Wheel, `tools/build_pymupdf.py` | Windows-Wheel neu gebaut am 22.12.2026, SHA-256 `0539cd70…dd9bd3f` (Lock). Linux-Wheel neu gebaut am 23.12.2026 (`98c75c1d…`). **Ohne** `pymupdf/__main__.py` im Programm (CVE-2026-82035). Die korrigierte PyMuPDF 2.x verlangt Anpassungen und ist ein eigener Schritt |
+| MuPDF | 1.28.7 (`7f219ad8`), ohne PDF-JavaScript | Git-Tag + Lock | Patches PDFED-001 (Schwärzungsposition), PDFED-002 (FreeType ULABS), **neu PDFED-003** (lange Textabschnitte linear; Windows- und Linux-Wheel) |
 | FreeType | 2.15.0 | MuPDF-Unterbau | PDFED-002 |
 | HarfBuzz | 13.1.1 | MuPDF-Unterbau | WASM-Shaper nicht übersetzt, Subsetter nicht aufgerufen (nachgeprüft, `CVE_UEBERSICHT_2.1.2.md`) |
 | OpenJPEG | 2.5.4 | MuPDF-Unterbau | Encoder nie benutzt |
@@ -17,11 +17,18 @@ Gegenüber 2.1.1 gibt es **keine neuen Abhängigkeiten und keine Versionswechsel
 | zlib | 1.3.2 | MuPDF-Unterbau | gz*-Dateien nicht übersetzt |
 | lcms2mt 2.19, libjpeg 10, brotli 1.2.1, gumbo 0.10.1, cmark-gfm 0.29.0.gfm.13, mujs 1.3.8 | laut Lock | MuPDF-Unterbau | mujs: JavaScript abgeschaltet (`FZ_ENABLE_JS 0`). Ohne Versionsangabe in den Quellen: extract, zint, zxing-cpp (zint/zxing-cpp nicht eingebaut) |
 | fontTools | 4.68.0 | PyPI (`requirements*.txt`, SHA-256) | nur Subsetting im Dienst |
-| Python | Windows-Bau: 3.14.10; Linux-Wheel: 3.13.18 | python.org / nixpkgs | |
+| Python | Windows-Bau: 3.14.10; Linux-Wheel: 3.13.12 | python.org / nixpkgs | |
 
 ### PDFED-003 und die Linux-Engine
 
-Das Linux-Wheel wurde **nicht** neu gebaut, weil in der Prüfumgebung kein Linux-Bausystem vorhanden war. Es enthält PDFED-003 deshalb nicht. `build.py` verlangt PDFED-003 vorerst nur unter Windows (`ENGINE_REQUIRED_PATCHES`). Dort ist der Fehler gemessen: 2 Mio. Zeichen brauchen über 180 s. Unter Linux mass 2.1.1 für denselben Angriffsfall 1.6 s, weil glibc-`realloc` grosse Blöcke mit `mremap` vergrössert. Vor einem Linux-Release das Linux-Wheel mit PDFED-003 neu bauen und die Bedingung in `build.py` auf alle Plattformen ausdehnen.
+**Nachtrag 23.12.2026:** Das Linux-Wheel ist unter NixOS (x86_64) mit PDFED-003 neu gebaut (`nix run 'path:.#engine-bauen'`, `nix/engine-bau.nix`), SHA-256 `98c75c1d…8feff34`. 400'000 Zeichen in einem Textabschnitt: 0,17 s. `build.py` verlangt PDFED-003 jetzt auf allen Plattformen. Das Wheel ist für das Nix-Paket bestimmt: Seine Bibliotheken enthalten Suchpfade in den Nix-Store. Für das `tar.gz` (Ubuntu, Fedora …) ist es nicht getestet.
+
+**Abweichende Versionen im Nix-Paket:** Oberfläche und Python kommen aus nixpkgs 26.11 (`flake.lock`, Commit `1fbe61b5`), nicht aus `requirements-linux.txt`: Python 3.14.10 (wie Windows), Qt 6.12.1 und PySide6 6.12.0 statt 6.11.3, fontTools 4.63.0 statt 4.68.0. Bis 23.12.2026 war es nixpkgs 25.11 mit Qt 6.10.2; dafür galten 30 Einträge aus `cve_review.json`, für 6.12.1 keiner. PyPI meldet für diese Versionen keine Lücken.
+
+Offen vor einem Release:
+- `cve_review.json` enthält für Qt 6.12.1 und dessen Drittbibliotheken noch keinen Prüfvermerk (nur für 6.11.3).
+- **CVE-2026-124650** (Qt GUI, Stapelüberlauf bei präparierten Farbschriften, CVSS 4.0, nur Absturz; veröffentlicht 14.12.2026) betrifft Qt 6.9.0 bis 6.12.1, also **auch das 6.11.3 des Windows-Programms**, und fehlt im Register. Korrektur in Qt 6.12.2, laut Hinweis des Herstellers noch nicht erschienen. Die Oberfläche lädt keine Schriftdateien (kein `QFontDatabase`/`addApplicationFont`); Schriften aus PDFs verarbeitet nur der isolierte Dienst mit der eigenen Engine.
+- Die Oberfläche nutzt FreeType 2.14.3 aus nixpkgs (CVE-2026-95512, CVE-2026-50811 dort offen bzw. nicht nachgewiesen behoben). Betroffen wären nur auf dem System installierte Schriften; die Engine im Dienst hat 2.15.0.
 
 ## Oberfläche (ohne PDF-Engine)
 

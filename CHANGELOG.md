@@ -22,7 +22,10 @@ Details: `docs/AENDERUNGEN_2.1.2.md`, `docs/SECURITY_AUDIT_2.1.2.md`, `docs/SECU
 
 ### Tests
 - Die Tests verwenden eigene Einstellungen statt der Registry; Übersprungenes zählt nie als bestanden; neu ist `v212_test.py`.
-
+- **NixOS-Paket lauffähig (23.12.2026):** Der PDF-Dienst startete im Nix-Paket nicht, es liess sich kein PDF öffnen. Zwei Ursachen behoben: Python wollte nach dem Einrichten der Sandbox `__pycache__` anlegen (seccomp beendete den Dienst), und die Prüfung auf CVE-2026-82035 lud das Paket `fitz`, dessen Warnung den Antwortkanal störte. Die Sandbox ist unverändert streng.
+- **Neu:** `nix run 'path:.#engine-bauen'` baut die gehärtete Engine unter NixOS; Linux-Engine jetzt mit PDFED-003. `nix develop` reicht die Engine-Prüfsummen an den Dienst weiter. Installationsanleitung für NixOS in der README.
+- **nixpkgs 26.11 statt 25.11:** Python 3.14.10 (wie Windows), Qt 6.12.1, PySide6 6.12.0. Offene Punkte dazu in `docs/ABHAENGIGKEITEN_2.1.2.md`.
+- **Nachweis:** Selbsttest des Pakets bestanden (49 innere, 32 äussere Prüfungen, cgroup v2 am echten Dienst). Alle 30 Testdateien unter NixOS mit 26.11 ausgeführt: 23 bestanden, 7 mit Fehlschlägen oder Abbruch (Umgebung ohne root, abweichende Paketversionen, Schreibschutz; `docs/nachweise/2.1.2/tests-nixos-26.11-2026-12-23.log`). Bekannt: Unter Linux überschreibt «Speichern» auch schreibgeschützte Dateien.
 
 ## 2.1.1 – 22.12.2026 (nicht freigegeben)
 

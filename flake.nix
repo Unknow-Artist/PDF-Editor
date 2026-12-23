@@ -1,10 +1,11 @@
 # PDF Editor – Nix-Flake (ab 2.1.0)
 #
+#   nix run .#engine-bauen            EINMAL ZUERST: gehärtete Engine bauen (Wheel ist nicht im Repository)
 #   nix build .#pdf-editor            Programm (Oberfläche startet den PDF-Dienst selbst: Namensräume, pivot_root,
 #                                     Landlock, seccomp, cgroup v2 über systemd-run --user --scope)
 #   nix build .#pdf-editor-systemd    dasselbe, Dienst aber über den systemd-Socket (NixOS-Modul unten)
 #   nix run .#pdf-editor
-#   nix build .#pdf-editor-py314      Variante mit Python 3.14 (wie Windows; übersetzt PySide6 selbst, dauert lange)
+#   nix build .#pdf-editor-py314      bisheriger Name, seit nixpkgs 26.11 = pdf-editor (Python 3.14 wie Windows)
 #   nix develop                       Entwicklung/Tests: python3 tests/run_all.py (Engine wie im Paket geprüft)
 #   nix profile install .             ins eigene Profil: «PDF Editor» in der Suche des Startmenüs
 #   NixOS: imports = [ pdf-editor.nixosModules.default ];  programs.pdf-editor.enable = true;
@@ -21,7 +22,7 @@
 {
   description = "PDF Editor – PDF-Bearbeitung mit isoliertem PDF-Dienst (gehärtete MuPDF 1.28.7 ohne PDF-JavaScript)";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs }:
     let
@@ -46,7 +47,7 @@
         ];
       };
 
-      # pyAttr: «python313» (Standard, in nixpkgs 25.11 vorgebaut) oder «python314» (wie der Windows-Release)
+      # pyAttr: «python314» (Standard ab 2.1.2: wie der Windows-Release, in nixpkgs 26.11 vorgebaut)
       mkPackages = pkgs: pyAttr:
         let
           py = pkgs.${pyAttr};
@@ -170,23 +171,23 @@
         };
     in {
       packages = forAllSystems (pkgs:
-        (mkPackages pkgs "python313").packages
-        // lib.optionalAttrs (pkgs ? python314) {
-          # ab 2.1.0: Python 3.14 wie im Windows-Release. NICHT Standard: nixpkgs 25.11 baut PySide6 nur für die
-          # Standard-Python (3.13) vor; der erste Bau dieser Variante übersetzt PySide6 selbst (mehrere Stunden).
+        (mkPackages pkgs "python314").packages
+        // {
+          # bisheriger Name der Variante mit Python 3.14 – seit nixpkgs 26.11 dasselbe wie der Standard
           pdf-editor-py314 = (mkPackages pkgs "python314").packages.pdf-editor;
         });
 
       # ab 2.1.0: «nix develop» – Quellmodus und Tests (python3 tests/run_all.py) mit derselben geprüften Engine
       devShells = forAllSystems (pkgs:
         let
-          d = (mkPackages pkgs "python313").dev;
+          d = (mkPackages pkgs "python314").dev;
           plug = pkgs.qt6.qtbase.qtPluginPrefix;
         in {
           default = pkgs.mkShell {
             packages = [
-              (d.py.withPackages (ps: [ ps.pyside6 ps.fonttools d.pymupdf-gehaertet ]))
+              (d.py.withPackages (ps: [ ps.pyside6 ps.fonttools ps.packaging d.pymupdf-gehaertet ]))
               pkgs.qt6.qtwayland pkgs.libsecret pkgs.qpdf pkgs.git pkgs.unzip pkgs.fontconfig
+              pkgs.gdb   # harfbuzz_test (Messung)
             ];
             PDFEDITOR_ENGINE_PINS = "${d.enginePins}";
             QT_PLUGIN_PATH = "${pkgs.qt6.qtwayland}/${plug}:${pkgs.qt6.qtbase}/${plug}";
@@ -202,6 +203,12 @@
           type = "app";
           program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.pdf-editor}/bin/pdf-editor";
           meta.description = "PDF Editor starten";
+        };
+        # ab 2.1.2: gehärtete Engine bauen (vor dem ersten «nix build»; das Wheel liegt nicht im Repository)
+        engine-bauen = {
+          type = "app";
+          program = "${import ./nix/engine-bau.nix { inherit pkgs; }}/bin/engine-bauen";
+          meta.description = "Gehärtete PDF-Engine bauen (engine-dist/, engine-build.lock.json)";
         };
       });
 

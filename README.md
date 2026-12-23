@@ -77,35 +77,86 @@ tar xzf output/PDF-Editor-2.1.0-linux-x86_64.tar.gz && sudo ./PDF-Editor-2.1.0-l
 
 Das Installationsskript prüft `SHA256SUMS` (und die Signatur, wenn `PDFEDITOR_SIGN_ALLOWED` gesetzt ist) und installiert root-eigen nach `/opt/pdf-editor`. Unter X11 zeigt das Programm eine rote Sicherheitswarnung (X11 erlaubt Mitlesen und Bildschirmfotos) – Wayland wird bevorzugt.
 
-### NixOS / Nix ohne Systemkonfiguration (ab 2.1.0)
+### NixOS / Nix: Installation (ab 2.1.0)
 
-Als normaler Benutzer ins eigene Profil installieren. Danach steht der PDF Editor in der Suche des Startmenüs und
-unter «Öffnen mit» für PDFs:
+Voraussetzungen: x86_64, systemd-Benutzersitzung mit cgroup v2 (unter NixOS Standard), Internet und einige GB freier
+Platz. Alle Befehle als normaler Benutzer im Projektordner ausführen, nicht mit `sudo`.
+
+**1. Nix-Flakes für dieses Terminal einschalten** (entfällt, wenn sie im System schon aktiv sind):
 
 ```bash
-cd pdf-editor
-nix --extra-experimental-features 'nix-command flakes' profile install 'path:.'
+cd PDF-Editor
+export NIX_CONFIG="experimental-features = nix-command flakes"
 ```
 
-Neue Version: alten Eintrag entfernen (`nix profile remove pdf-editor`), dann erneut installieren.
+**2. Gehärtete PDF-Engine bauen** (einmalig, rund 5–10 Minuten; das Wheel liegt nicht im Repository):
 
-Weitere Ausgaben des Flakes: `nix develop` (Entwicklung und Tests: `python3 tests/run_all.py`),
-`nix build .#pdf-editor-py314` (Python 3.14 wie unter Windows; übersetzt PySide6 selbst, dauert Stunden).
-`flake.lock` legt nixpkgs auf einen Commit samt Inhalts-Hash fest; CI: `.github/workflows/linux-nix.yml`.
+```bash
+nix run 'path:.#engine-bauen'
+```
 
-### NixOS (ab 2.1.0)
+Der Befehl lädt die Quellen, prüft alle Commits und SHA-256-Werte, baut und testet die Engine. Er legt sie in
+`engine-dist/` ab und trägt ihre Prüfsumme in `engine-build.lock.json` ein. Nötig ist er erneut nur, wenn sich
+`tools/build_pymupdf.py` oder `patches/` ändern.
+
+**3. Installieren** – entweder a) oder b):
+
+a) **Nur für den eigenen Benutzer** (ohne Systemkonfiguration):
+
+```bash
+nix profile add 'path:.'          # ältere Nix-Versionen: nix profile install 'path:.'
+```
+
+b) **Systemweit über `/etc/nixos/configuration.nix`** (Pfad anpassen):
 
 ```nix
-# flake.nix des Systems
-inputs.pdf-editor.url = "path:/pfad/zu/pdf-editor";
-# configuration.nix
-imports = [ pdf-editor.nixosModules.default ];
-programs.pdf-editor.enable = true;
-# optional: Dienst zusätzlich als systemd-Socket-Unit (DynamicUser, äussere Sandbox)
-# programs.pdf-editor.systemdDienst = true;  users.users.<name>.extraGroups = [ "pdf-editor" ];
+{
+  imports = [
+    # … vorhandene Einträge …
+    (builtins.getFlake "path:/home/<name>/PDF-Editor").nixosModules.default
+  ];
+  nix.settings.experimental-features = [ "nix-command" "flakes" ];
+  programs.pdf-editor.enable = true;
+}
 ```
 
-Ohne NixOS-Modul: `nix run .#pdf-editor`. Das Flake verwendet genau das Engine-Wheel aus `engine-dist/` (SHA-256 laut Lock, sonst Abbruch) und hinterlegt die exakte Laufzeit-Closure als vertrauenswürdige Systemordner.
+Danach `sudo nixos-rebuild switch --impure` (`--impure`, weil der Ordner nicht mit einem Hash festgelegt ist). Beim
+ersten Mal müssen Flakes schon aktiv sein: `sudo env NIX_CONFIG="$NIX_CONFIG" nixos-rebuild switch --impure`.
+
+Wer sein System selbst als Flake führt, nimmt stattdessen `inputs.pdf-editor.url = "path:/pfad/zu/PDF-Editor";` und
+`imports = [ pdf-editor.nixosModules.default ];`. Optional läuft der PDF-Dienst zusätzlich als systemd-Socket-Unit
+(DynamicUser, äussere Sandbox): `programs.pdf-editor.systemdDienst = true;` und
+`users.users.<name>.extraGroups = [ "pdf-editor" ];`.
+
+**4. Prüfen und starten:**
+
+```bash
+pdf-editor --selftest-security >/dev/null 2>&1 && echo "Sandbox in Ordnung" || echo "FEHLER"
+pdf-editor
+```
+
+«PDF Editor» steht auch im Startmenü und bei PDFs unter «Öffnen mit». Fehlt der Eintrag, einmal ab- und wieder anmelden.
+
+| Aufgabe | Befehl (Installation a) |
+|---|---|
+| Ohne Installation ausprobieren | `nix run 'path:.'` |
+| Neue Version übernehmen | Projektordner aktualisieren, dann `nix profile upgrade PDF-Editor` |
+| Entfernen | `nix profile remove PDF-Editor` |
+| Namen des Eintrags anzeigen (entspricht dem Ordnernamen) | `nix profile list` |
+
+Bei Installation b) aktualisiert `sudo nixos-rebuild switch --impure`; zum Entfernen die Einträge löschen und neu bauen.
+
+| Meldung | Bedeutung |
+|---|---|
+| `engine-dist/… does not exist` / `No such file` | Schritt 2 fehlt, oder es wurde `.` statt `path:.` verwendet (`engine-dist/` ist in Git ignoriert, Git-Flakes sehen es nicht) |
+| `Engine-Wheel weicht von engine-build.lock.json ab` | Wheel und Lock passen nicht zusammen: Schritt 2 wiederholen |
+| `experimental Nix feature … is disabled` | Schritt 1 fehlt in diesem Terminal |
+
+Das Flake verwendet genau das Engine-Wheel aus `engine-dist/` (SHA-256 laut Lock, sonst Abbruch) und hinterlegt die
+exakte Laufzeit-Closure als vertrauenswürdige Systemordner. `flake.lock` legt nixpkgs auf einen Commit samt
+Inhalts-Hash fest. Entwicklung und Tests: `nix develop 'path:.'`, darin `python3 tests/run_all.py`. Python 3.14 wie
+unter Windows.
+CI: `.github/workflows/linux-nix.yml` (nur manuell).
 
 ---
 

@@ -263,11 +263,11 @@
   "platforms": {
     "linux-x86_64": {
       "schema": 1,
-      "created": "2026-12-14T20:16:04+00:00",
+      "created": "2026-12-23T12:19:09+00:00",
       "platform": "linux-x86_64",
-      "python": "3.13.18",
+      "python": "3.13.12",
       "wheel": "pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl",
-      "wheel_sha256": "11b20399ea176384da51f143af4bf74c903227fc414410e64cf7a9cb0abb5cee",
+      "wheel_sha256": "98c75c1d4f27511838df9b5f6a1d3d2ad67ccc0f46c4dddf8d455712d8feff34",
       "pymupdf": {
         "version": "1.28.2",
         "sdist_url": "https://files.pythonhosted.org/packages/source/p/pymupdf/pymupdf-1.28.2.tar.gz",
@@ -303,7 +303,8 @@
           "scripts/wrap/__main__.py": "78e3d0ec34677dd080b773cfbaa916bef6defa10e74c8bce47d806775402f67c",
           "source/pdf/pdf-op-filter.c": "4d5cdd0b0aba28c698d6dabf794333371cecb17f916c34eebc006bd40d6098e7",
           "platform/win32/libmupdf.vcxproj": "ab841e7c5e619617e76acb2db57b8884e063304424dde2c5db9bac0c59eb2061",
-          "thirdparty/freetype/include/freetype/internal/ftcalc.h": "ba5b888d10da513a1b4016688e6005304c95ed62734717efb3d61174ba6dc999"
+          "thirdparty/freetype/include/freetype/internal/ftcalc.h": "ba5b888d10da513a1b4016688e6005304c95ed62734717efb3d61174ba6dc999",
+          "source/fitz/text.c": "aa09c56f1bcdc19df2feabbbd406611cc4fb438492e10baf00333498b61e7335"
         },
         "hardening": [
           "FZ_ENABLE_JS=0",
@@ -321,6 +322,7 @@
         "patches": {
           "PDFED-001": "source/pdf/pdf-op-filter.c – Textposition nach entfernten Zeichen (Regression seit 1.28.5, Commit 5962a9346)",
           "PDFED-002": "thirdparty/freetype/include/freetype/internal/ftcalc.h – ULABS-Argument geklammert (FreeType 2.15.0, gedrehter Text; upstream 3e8df65)",
+          "PDFED-003": "source/fitz/text.c – fz_grow_text_span wächst geometrisch statt um je 36 Einträge (quadratische Laufzeit unter Windows, DoS)",
           "HB-ARTIFEX-001": "thirdparty/harfbuzz – Artifex-Symbolumbenennung (hb-rename.h) auf HarfBuzz 13.1.1"
         }
       },
@@ -506,14 +508,14 @@
       },
       "build_tools_requirements_sha256": "974c0e20fcf10a6e1ba3b01f5df5a38c2670ff8dda348cb8a751215123af77bb",
       "toolchain": {
-        "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
-        "cxx": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
-        "make": "GNU Make 4.3",
-        "ld": "GNU ld (GNU Binutils for Ubuntu) 2.42",
-        "nm": "GNU nm (GNU Binutils for Ubuntu) 2.42",
-        "libc": "glibc 2.39",
-        "distribution": "Ubuntu 24.04.5 LTS",
-        "kernel": "6.18.44-fc-v1607",
+        "cc": "gcc (GCC) 14.3.0",
+        "cxx": "g++ (GCC) 14.3.0",
+        "make": "GNU Make 4.4.1",
+        "ld": "GNU ld (GNU Binutils) 2.44",
+        "nm": "GNU nm (GNU Binutils) 2.44",
+        "libc": "glibc 2.40",
+        "distribution": "NixOS 26.11 (Zokor)",
+        "kernel": "6.18.67",
         "machine": "x86_64",
         "automatic": true
       },
@@ -535,13 +537,14 @@
           0.004996514059958169,
           0.00497714772639244
         ],
-        "file": "<Build-Ordner>/wheel-check/pymupdf/__init__.py"
+        "long_span_seconds": 0.1669933795928955,
+        "file": "/pdfed-build/work/wheel-check/pymupdf/__init__.py"
       },
       "native_files": {
-        "pymupdf/_extra.so": "592054cbeeeb5ce4e8a451a913da582c67e3b4a3e7bc78e516c84e0e847f2fa1",
-        "pymupdf/_mupdf.so": "f8d28c3d4a304c7ff4cfcd365b532f80f8e3fe79d87134df5c58070e53eeba4e",
-        "pymupdf/libmupdf.so.28.7": "8a086dc0b216eabc16babc7c6e751b009fa159aa4b23551ba937eca2590d781b",
-        "pymupdf/libmupdfcpp.so.28.7": "77ffdf96abb423722b3c6fec935c8fb5990bca132d45cadb8abc35991e60fb9a"
+        "pymupdf/_extra.so": "c9b0e03cab650071314da81fc5c651b37a04934125b4ea7ba070c443ef1d2843",
+        "pymupdf/_mupdf.so": "729bdd01554b12028630347f482581421b995bfa7a6a3eac01548855d721a973",
+        "pymupdf/libmupdf.so.28.7": "a86b447c932f97799870899f3f52c3b67f271a452982348897838406fee3136a",
+        "pymupdf/libmupdfcpp.so.28.7": "21e85b23031b53e7ac00d1128c001a1b87da83f55224d0139bf7edc9129d0e25"
       }
     }
   }
