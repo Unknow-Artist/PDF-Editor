@@ -3,6 +3,13 @@
 Ältere Versionen: `docs/AENDERUNGEN_*.md`.
 
 
+## Unveröffentlicht (Branch design-auswahl)
+
+### Oberfläche
+- **Design-Auswahl** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Dunkel mit Befehlssuche (Strg+K), Pillen in Limette hell/dunkel und Rosa. Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
+- **Neues Programm-Logo** (Fenster, `icon.ico`, Linux-Symbol); als PNG eingebettet, gelesen mit dem eingebauten PNG-Leser von Qt (keine Bildformat-Plugins).
+- Neuer Test `tests/design_test.py`.
+
 ## 2.1.2 – 22.12.2026 (NICHT FREIGEGEBEN)
 
 Details: `docs/AENDERUNGEN_2.1.2.md`, `docs/SECURITY_AUDIT_2.1.2.md`, `docs/SECURITY_TEST_RESULTS_2.1.2.md`.

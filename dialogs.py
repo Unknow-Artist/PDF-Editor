@@ -15,7 +15,8 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, Q
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
                                QPlainTextEdit, QPushButton, QSpinBox, QTextEdit, QToolButton,
-                               QVBoxLayout, QWidget, QButtonGroup, QRadioButton, QGridLayout)
+                               QVBoxLayout, QWidget, QButtonGroup, QRadioButton, QGridLayout,
+                               QListWidget, QListWidgetItem)
 
 import fonts
 import security as sec
@@ -1302,3 +1303,53 @@ class SanitizeDialog(QDialog):
 
     def options(self):
         return {k: cb.isChecked() for k, cb in self.boxes.items()}
+
+
+class SettingsDialog(QDialog):
+    """Einstellungen (ab 2.2): Design der Oberfläche wählen. Ergebnis: .design und .mode."""
+
+    def __init__(self, parent, designs, current, mode):
+        super().__init__(parent)
+        self.setWindowTitle("Einstellungen")
+        self.resize(480, 430)
+        self.design, self.mode = current, mode
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("<b>Design der Oberfläche</b>"))
+        self.list = QListWidget()
+        for key, label, tip in designs:
+            it = QListWidgetItem(label + chr(10) + tip)
+            it.setData(Qt.UserRole, key)
+            self.list.addItem(it)
+            if key == current:
+                self.list.setCurrentItem(it)
+        self.list.currentItemChanged.connect(lambda *_: self._changed())
+        lay.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Farbmodus:"))
+        self.mode_box = QComboBox()
+        for key, label in (("system", "Wie Windows (automatisch)"), ("light", "Hell"), ("dark", "Dunkel")):
+            self.mode_box.addItem(label, key)
+        self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(mode)))
+        row.addWidget(self.mode_box, 1)
+        lay.addLayout(row)
+        self.note = QLabel("")
+        self.note.setStyleSheet("color:gray;")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self._changed()
+
+    def _key(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it else self.design
+
+    def _changed(self):
+        self.note.setText("")
+
+    def _accept(self):
+        self.design = self._key()
+        self.mode = self.mode_box.currentData()
+        self.accept()
