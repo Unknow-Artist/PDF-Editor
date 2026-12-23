@@ -1467,6 +1467,8 @@ class CommandPalette(QFrame):
         self.edit.returnPressed.connect(self._run)
         lay.addWidget(self.edit)
         self.list = QListWidget()
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideRight)
         self.list.itemActivated.connect(lambda *_: self._run())
         self.list.itemClicked.connect(lambda *_: self._run())
         lay.addWidget(self.list)
@@ -1525,9 +1527,15 @@ class CommandPalette(QFrame):
             return True
         return super().eventFilter(obj, ev)
 
-    def popup(self):
+    def popup(self, anchor=None):
         g = self.win.geometry()
-        self.move(g.x() + (g.width() - self.width()) // 2, g.y() + 90)
+        if anchor is not None and anchor.isVisible():    # klappt direkt unter dem Feld auf, rechtsbündig
+            self.resize(max(anchor.width(), 400), 380)
+            br = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height()))
+            x = max(g.x(), min(br.x() - self.width(), g.x() + g.width() - self.width()))
+            self.move(x, br.y() + 4)
+        else:
+            self.move(g.x() + (g.width() - self.width()) // 2, g.y() + 90)
         self.show()
         self.edit.setFocus()
 
@@ -2078,6 +2086,10 @@ class MainWindow(QMainWindow):
         if builder is None:
             builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
         self.search_edit.setFixedWidth(230 if self.design == "classic" else 160)
+        for w in (self.search_edit, self.width_spin):    # Grössen der Palette-Leiste zurücksetzen
+            w.setMinimumHeight(0)
+            w.setMaximumHeight(16777215)
+        self.width_spin.setFixedWidth(62)
         self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…" if self.design == "classic" else
                                             ("Suchen" if self.design in PILL_DESIGNS else "Suchen (Strg+F)"))
         builder()
@@ -2412,11 +2424,17 @@ class MainWindow(QMainWindow):
             key = next(x[3] for x in TOOLS if x[0] == t)
             l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
         l.addSpacing(8)
+        BW, BH = 196, 32                                  # alle drei Felder gleich gross
         l.addWidget(h(self.color_btn))
+        self.width_spin.setFixedSize(BW, BH)
+        self.search_edit.setFixedSize(BW, BH)
         l.addWidget(h(self.width_spin))
         l.addStretch(1)
         l.addWidget(h(self.search_edit))
-        cmd = QPushButton("  Befehl suchen    Strg+K")
+        l.addSpacing(6)
+        cmd = QPushButton(" Befehl suchen   Strg+K")
+        cmd.setFixedSize(BW, BH)
+        self._cmd_btn = cmd
         cmd.setIcon(svg_icon("search", self.colors["text"], 16))
         cmd.setObjectName("cmdBtn")
         cmd.setFocusPolicy(Qt.NoFocus)
@@ -2744,7 +2762,7 @@ class MainWindow(QMainWindow):
 
     def open_palette(self):
         self._palette = CommandPalette(self)
-        self._palette.popup()
+        self._palette.popup(getattr(self, "_cmd_btn", None) if self.design == "palette" else None)
 
     def set_design(self, key):
         key = key if key in DESIGN_KEYS else "classic"

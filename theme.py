@@ -166,10 +166,10 @@ QPushButton#primary, QToolButton#primary { background: $accent; color: $accent_t
 QPushButton#primary:hover, QToolButton#primary:hover { border: 1px solid $text; }
 QPushButton#primary:disabled, QToolButton#primary:disabled { background: $hover; color: $disabled; }
 QFrame#paletteTop { background: $panel; border-bottom: 1px solid $border; }
-QPushButton#cmdBtn { text-align: left; padding: 6px 12px; min-width: 190px; color: $text;
+QPushButton#cmdBtn { text-align: left; padding: 0 12px; color: $text;
     border-radius: 6px; background: $input_bg; border: 1px solid $muted; }
 QFrame#cmdPopup { background: $panel; border: 1px solid $border; border-radius: 10px; }
-QFrame#cmdPopup QLineEdit { padding: 8px 10px; font-size: 14px; }
+QFrame#cmdPopup QLineEdit { padding: 0 10px; min-height: 32px; font-size: 13px; border-radius: 6px; }
 QFrame#cmdPopup QListWidget { background: transparent; border: none; }
 QFrame#cmdPopup QListWidget::item { padding: 8px 10px; border-radius: 6px; border: none; }
 QFrame#cmdPopup QListWidget::item:selected { background: $checked_bg; color: $checked_text; border: none; }
