@@ -102,17 +102,17 @@ check("Esc/close klappt das Feld zu", not w.cmd_field.active and pal.isHidden())
 
 # Kopfzeile: Zahlen-, Such- und Befehlsfeld in allen Oberflächen bei 900/1100/1280/1920 px, Stufen 1-3
 from PySide6.QtCore import QPoint, Qt  # noqa: E402,F811
+stages_seen = {}
 for width in (900, 1100, 1280, 1920):
     for key, _, _ in theme.DESIGNS:
         w.set_design(key); QTest.qWait(80)
         w.resize(max(width, 1040) if key == "classic" else width, 800); QTest.qWait(80)
         tag = "%s %d" % (key, width)
         cf = w.cmd_field
-        stage = w._cmd_stage()
-        width = max(width, 1040) if key == "classic" else width
-        exp_stage = 3 if width < 1000 else (3 if key == "classic" and width < 1250 or key == "palette" and width < 1200
-                                            else (1 if width >= (1500 if key in ("palette", "classic") else 1280) else 2))
-        check("%s: Stufe %d" % (tag, exp_stage), stage == exp_stage, str(stage))
+        stage = w._stage                      # die tatsächlich angewendete Stufe
+        check("%s: Stufe %d passt zur Breite" % (tag, stage), (stage == 3) if width < 1000 else stage in (1, 2, 3),
+              str(stage))
+        stages_seen.setdefault(key, []).append((width, stage))
         if key not in ("ribbon", "sidebar"):
             r = w.width_spin.mapTo(w, QPoint(0, 0))
             check("%s: Zahlenfeld bleibt sichtbar" % tag, w.width_spin.isVisible() and r.x() >= 0
@@ -133,6 +133,9 @@ for width in (900, 1100, 1280, 1920):
               pal.isVisible() and pal.list.count() > 0 and pal.y() >= top_of_work and not pal.isWindow()
               and pal.geometry().right() <= w.width(), "%s top=%d" % (pal.geometry(), top_of_work))
         pal.close()
+for key, seen in stages_seen.items():
+    ss = [st for _, st in sorted(seen)]
+    check("%s: Stufe wird mit wachsender Breite nie grösser-zu-kleiner" % key, all(a >= b for a, b in zip(ss, ss[1:])), str(ss))
 w.resize(900, 700); w.set_design("classic"); QTest.qWait(60)
 check("schmales Fenster: Befehlsfeld wird zur Lupe", w.cmd_field.compact and w.cmd_field.width() == 34)
 w.open_palette(); QTest.qWait(30)

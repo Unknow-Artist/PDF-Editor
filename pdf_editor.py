@@ -2264,6 +2264,7 @@ class MainWindow(QMainWindow):
         return tb
 
     def _clear_chrome(self):
+        self._top_bar = None
         for w in getattr(self, "_persist", []):
             w.setParent(None)
         for tb in self._chrome_tbs:
@@ -2468,6 +2469,7 @@ class MainWindow(QMainWindow):
             stack.setCurrentIndex(i)
         group.idClicked.connect(pick)
         self.top_lay.addWidget(top)
+        self._top_bar = top
         self.top_lay.addWidget(bar)
         sb = self.statusBar()
         self._sb_label("sb_tool", 160)
@@ -2509,6 +2511,7 @@ class MainWindow(QMainWindow):
         l.addWidget(h(self.cmd_field))
         l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
         self.top_lay.addWidget(top)
+        self._top_bar = top
         rail = self._track(QFrame())
         rail.setObjectName("rail")
         from PySide6.QtWidgets import QScrollArea
@@ -2639,13 +2642,16 @@ class MainWindow(QMainWindow):
             key = next(x[3] for x in TOOLS if x[0] == t)
             l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
         l.addSpacing(8)
+        l.addStretch(1)                                   # Zahlen-, Such- und Befehlsfeld sitzen als Gruppe rechts, ohne Lücke
         l.addWidget(h(self.color_btn))
+        l.addSpacing(6)
         l.addWidget(h(self.width_spin))
-        l.addStretch(1)
+        l.addSpacing(8)
         l.addWidget(h(self.search_edit))
         l.addSpacing(8)
         l.addWidget(h(self.cmd_field))
         self.top_lay.addWidget(top)
+        self._top_bar = top
         self._sb_label("sb_tool", 90)
         self._sb_label("sb_name", 140)
         self._sb_label("sb_page", 80)
@@ -2815,6 +2821,7 @@ class MainWindow(QMainWindow):
         l.addWidget(cp)
         l.addWidget(self._abtn(self.a_save, "text", "pillSave", label="Speichern"))
         self.top_lay.addWidget(top)
+        self._top_bar = top
 
         # Seiten links (schwebend)
         pages = QFrame()
@@ -2992,13 +2999,24 @@ class MainWindow(QMainWindow):
         self.palette_popup()
 
     def _cmd_stage(self):
-        """1: Suchfeld + Befehlsfeld, 2: Befehlsfeld nur als Lupe, 3: auch das Suchfeld wird zur Lupe (ein gemeinsames Feld)."""
+        """1: Suchfeld + Befehlsfeld, 2: Befehlsfeld nur als Lupe, 3: auch das Suchfeld wird zur Lupe (ein gemeinsames Feld).
+        Die Stufe richtet sich nach der Breite, die die Leiste wirklich braucht; so lässt sich das Fenster bis auf eine
+        kleine Lücke verkleinern. Unter ~1000 px immer Stufe 3."""
         w = self.width()
         if w < CMD_COMPACT_BELOW:
             return 3
-        if self.design == "classic" and w < 1250 or self.design == "palette" and w < 1200:
-            return 3
-        return 1 if w >= (1500 if self.design in ("palette", "classic") else 1280) else 2
+        top = getattr(self, "_top_bar", None)
+        if top is None:                                   # Design «Klassisch»: Werkzeugleisten, feste Schwellen
+            return 3 if w < 1250 else (1 if w >= 1500 else 2)
+        sw = self._search_wrap if getattr(self, "_search_wrap", None) is not None else self.search_edit
+        extra_search = sw.width() + 12 if sw.isVisible() else 0
+        base3 = top.minimumSizeHint().width() - extra_search - (self.cmd_field.width() - CmdField.W_COMPACT)
+        need2 = base3 + (sw.width() if sw.isVisible() else self.search_edit.width()) + 12 + 24
+        need1 = need2 + (CmdField.W_NORMAL - CmdField.W_COMPACT)
+        cur = getattr(self, "_stage", None)               # Hysterese: beim Aufweiten etwas mehr Platz verlangen
+        if w >= need1 + (0 if cur == 1 else 40):
+            return 1
+        return 2 if w >= need2 + (40 if cur == 3 else 0) else 3
 
     def _update_cmd_mode(self):
         """Die Stufen wechseln beim Ändern der Fensterbreite automatisch. «Zoom» (Linienstärke) bleibt immer sichtbar."""
