@@ -23,27 +23,19 @@ DARK = dict(
 )
 
 # Ab 2.2: wählbare Oberflächen-Designs (Einstellungen). «classic» = bisherige Oberfläche (Hell/Dunkel/System);
-# die übrigen Designs bringen Anordnung der Bedienelemente UND feste Farben mit (ausser ribbon/sidebar: Hell/Dunkel).
+# jedes Design gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel).
 DESIGNS = [
     ("classic", "Klassisch (bisherige Oberfläche)", "Zwei Werkzeugleisten oben, Seitenleiste links."),
     ("ribbon", "Büro-Leiste mit Reitern", "Reiter Lesen · Bearbeiten · Kommentieren · Seiten · Schützen, grosse Knöpfe."),
     ("sidebar", "Werkzeugleiste links + Eigenschaften", "Senkrechte Werkzeugleiste und rechts ein Eigenschaften-Bereich."),
-    ("palette", "Dunkel mit Befehlssuche", "Kompakte Leiste mit Tastenbuchstaben, Befehlssuche mit Strg+K."),
-    ("lime", "Pillen – Limette hell", "Runde, schwebende Leisten; Betriebsarten unten."),
-    ("lime_dark", "Pillen – Limette dunkel", "Wie «Limette hell», aber dunkel."),
+    ("palette", "Kompakt mit Befehlssuche", "Kompakte Leiste mit Tastenbuchstaben, Befehlssuche mit Strg+K."),
+    ("lime", "Pillen – Limette", "Runde, schwebende Leisten in Limette; Betriebsarten unten."),
     ("pink", "Pillen – Rosa", "Runde, schwebende Leisten in Rosa und Lila."),
 ]
 DESIGN_KEYS = tuple(d[0] for d in DESIGNS)
-PILL_DESIGNS = ("lime", "lime_dark", "pink")
-# Designs mit festen Farben (Hell/Dunkel-Wahl gilt dort nicht)
-FIXED_COLORS = {
-    "palette": dict(
-        bg="#1f2023", panel="#2a2b2e", text="#e8eaed", muted="#b4bac1", border="#45484d",
-        hover="#36383c", checked_bg="#8ab4f8", checked_border="#8ab4f8", checked_text="#0b1a33",
-        input_bg="#1f2023", view_bg="#141517", sel_bg="#24446e", sidebar="#26272a",
-        disabled="#6b6f75", accent="#8ab4f8", accent_text="#0b1a33", tooltip_bg="#3a3c40",
-        tooltip_text="#e8eaed", pill_bg="#2a2b2e", pill_text="#e8eaed", pill_active="#8ab4f8",
-        pill_active_text="#0b1a33", radius="6px", pill_radius="6px", is_dark=True),
+PILL_DESIGNS = ("lime", "pink")
+# Farbfamilien der Pillen-Designs (je hell und dunkel; Hell/Dunkel/System wählt die Einstellung)
+PILL_COLORS = {
     "lime": dict(
         bg="#dfe6ee", panel="#ffffff", text="#10151c", muted="#566273", border="#c4cfdb",
         hover="#eef2f6", checked_bg="#c6f24e", checked_border="#10151c", checked_text="#10151c",
@@ -65,6 +57,13 @@ FIXED_COLORS = {
         disabled="#b3a2c4", accent="#ffb3d9", accent_text="#2a1f3d", tooltip_bg="#2a1f3d",
         tooltip_text="#ffffff", pill_bg="#2a1f3d", pill_text="#ffffff", pill_active="#ffb3d9",
         pill_active_text="#2a1f3d", radius="14px", pill_radius="22px", is_dark=False),
+    "pink_dark": dict(
+        bg="#1f1730", panel="#2e2342", text="#f3e8ff", muted="#b9a6d3", border="#43365c",
+        hover="#3a2d52", checked_bg="#ffb3d9", checked_border="#f3e8ff", checked_text="#2a1f3d",
+        input_bg="#2e2342", view_bg="#1f1730", sel_bg="#6b2f55", sidebar="#2e2342",
+        disabled="#7a6a96", accent="#ffb3d9", accent_text="#2a1f3d", tooltip_bg="#f3e8ff",
+        tooltip_text="#2a1f3d", pill_bg="#f3e8ff", pill_text="#2a1f3d", pill_active="#ffb3d9",
+        pill_active_text="#2a1f3d", radius="14px", pill_radius="22px", is_dark=True),
 }
 
 _STYLE = Template("""
@@ -255,10 +254,10 @@ def _checkmark_file(color):
 
 def apply_theme(app, mode, design="classic"):
     """mode: 'system' | 'light' | 'dark'; design: Schlüssel aus DESIGNS. Gibt das Farbschema (dict) zurück."""
-    if design in FIXED_COLORS:
-        colors = dict(FIXED_COLORS[design])
+    dark = system_is_dark(app) if mode == "system" else mode == "dark"
+    if design in PILL_DESIGNS:
+        colors = dict(PILL_COLORS[design + ("_dark" if dark else "")])
     else:
-        dark = system_is_dark(app) if mode == "system" else mode == "dark"
         colors = dict(DARK if dark else LIGHT)
         colors["is_dark"] = dark
     app.setPalette(_palette(colors))

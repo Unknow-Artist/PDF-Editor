@@ -47,6 +47,26 @@ for key, _, _ in theme.DESIGNS:
     w.choose_tool(pe.T_EDIT); QTest.qWait(30)
     if shots:
         w.grab().save(os.path.join(shots, "design_%s.png" % key))
+from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtWidgets import QToolButton  # noqa: E402
+for key in theme.PILL_DESIGNS:
+    for size in ((1280, 720), (1100, 640)):
+        w.set_design(key); w.resize(*size); QTest.qWait(200)
+        sv = w.findChild(QToolButton, "pillSave")
+        right = sv.mapTo(w, QPoint(sv.width(), 0)).x()
+        check("%s %dx%d: Speichern vollständig sichtbar" % (key, *size), sv.isVisible() and right <= w.width(), "%d/%d" % (right, w.width()))
+        m = w.cw["f_modes"]
+        bottom = m.mapTo(w, QPoint(0, m.height())).y()
+        check("%s %dx%d: Dock im Fenster" % (key, *size), bottom <= w.height(), "%d/%d" % (bottom, w.height()))
+        scr = w.screen().availableGeometry()
+        check("%s %dx%d: Dock über Taskleiste" % (key, *size), m.mapToGlobal(QPoint(0, m.height())).y() <= scr.bottom() + 1)
+w.resize(1400, 900)
+for key, _, _ in theme.DESIGNS:
+    for mode in ("light", "dark"):
+        w.set_design(key); w.apply_theme(mode); QTest.qWait(80)
+        check("Design %s hell/dunkel: %s" % (key, mode), w.theme_mode == mode and w.colors["is_dark"] == (mode == "dark"))
+        if shots:
+            w.grab().save(os.path.join(shots, "mode_%s_%s.png" % (key, mode)))
 for mode in ("dark", "light", "system"):
     w.set_design("ribbon"); w.apply_theme(mode); QTest.qWait(50)
 check("Farbmodus-Wechsel im Büro-Design", w.theme_mode == "system")

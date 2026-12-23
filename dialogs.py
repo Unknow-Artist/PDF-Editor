@@ -1347,9 +1347,7 @@ class SettingsDialog(QDialog):
         return it.data(Qt.UserRole) if it else self.design
 
     def _changed(self):
-        fixed = self._key() not in ("classic", "ribbon", "sidebar")
-        self.mode_box.setEnabled(not fixed)
-        self.note.setText("Dieses Design bringt feste Farben mit – der Farbmodus gilt dort nicht." if fixed else "")
+        self.note.setText("")
 
     def _accept(self):
         self.design = self._key()

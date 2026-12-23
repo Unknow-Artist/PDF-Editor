@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QButtonGroup, QStackedWidget, QComboBox)
+                               QFrame, QHBoxLayout, QPushButton, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -1233,6 +1233,7 @@ class ThumbList(QListWidget):
         self.setViewMode(QListWidget.ListMode)
         self.setIconSize(QSize(self.THUMB_W, self.THUMB_H + 20))
         self.setUniformItemSizes(True)
+        self.setGridSize(QSize(self.THUMB_W + 22, self.THUMB_H + 36))   # Auswahlrahmen nur um die Seite
         self.setSpacing(3)
         self.setSelectionMode(QListWidget.ExtendedSelection)
         self.setDragDropMode(QListWidget.InternalMove)
@@ -1552,6 +1553,7 @@ class MainWindow(QMainWindow):
 
         self.setWindowIcon(app_icon())
         self.resize(1320, 880)
+        self._fit_done = False
         self.setAcceptDrops(True)
 
         self.view = PdfView(self)
@@ -1597,6 +1599,10 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self._chrome_tbs, self._chrome_widgets, self._chrome_sb, self.cw = [], [], [], {}
         self.design = self.settings.value("design", "classic")
+        if self.design == "lime_dark":                  # frühere Fassung: «Limette dunkel» = Limette + Dunkel
+            self.design = "lime"
+            self.settings.setValue("theme", "dark")
+            self.settings.setValue("design", "lime")
         if self.design not in DESIGN_KEYS:
             self.design = "classic"
         self.theme_mode = "system"
@@ -2005,6 +2011,7 @@ class MainWindow(QMainWindow):
                    "palette": self._chrome_palette}.get(self.design)
         if builder is None:
             builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
+        self.search_edit.setFixedWidth(230 if self.design == "classic" else 160)
         self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…" if self.design == "classic" else
                                             ("Suchen" if self.design in PILL_DESIGNS else "Suchen (Strg+F)"))
         builder()
@@ -2205,6 +2212,7 @@ class MainWindow(QMainWindow):
         self.cw["name"] = name
         l.addWidget(name)
         l.addStretch(1)
+        l.addWidget(h(self.insert_btn))
         l.addWidget(h(self.search_edit))
         l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
         self.top_lay.addWidget(top)
@@ -2274,8 +2282,12 @@ class MainWindow(QMainWindow):
         dl.addStretch(1)
         self.cw["grp_draw"] = dg
         pl.addWidget(dg)
-        pl.addWidget(h(self.insert_btn))
-        pl.addWidget(self._abtn(self.a_apply_marks, "text"))
+        rg = QWidget()                              # nur bei Schwärzen-Werkzeugen
+        rgl = QVBoxLayout(rg)
+        rgl.setContentsMargins(0, 0, 0, 0)
+        rgl.addWidget(self._abtn(self.a_apply_marks, "text"))
+        self.cw["grp_redact"] = rg
+        pl.addWidget(rg)
         hint = QLabel("")
         hint.setObjectName("propsHint")
         hint.setWordWrap(True)
@@ -2365,6 +2377,10 @@ class MainWindow(QMainWindow):
         if not getattr(self, "_floats", None) or "pagepill" not in self.cw:
             return
         W, H = self.right_host.width(), self.right_host.height()
+        scr = self.screen()
+        if scr is not None:                     # nur der sichtbare Teil zählt (Taskleiste nicht überlappen)
+            vis = scr.availableGeometry().bottom() + 1 - self.right_host.mapToGlobal(QPoint(0, 0)).y()
+            H = max(200, min(H, vis))
         cw = self.cw
         sub, modes, zoom, colr, pages = cw["f_sub"], cw["f_modes"], cw["f_zoom"], cw["f_color"], cw["pagepill"]
         for w in (sub, modes, zoom, colr, pages):
@@ -2378,6 +2394,31 @@ class MainWindow(QMainWindow):
         pages.move(24, 16)
         for w in self._floats:
             w.raise_()
+
+    def _fit_to_screen(self):
+        """Fenster nie grösser als der nutzbare Bildschirm (sonst liegt die untere Leiste unter der Taskleiste)."""
+        scr = self.screen() or QGuiApplication.primaryScreen()
+        if scr is None:
+            return
+        av = scr.availableGeometry()
+        fr = self.frameGeometry()
+        extra_w, extra_h = fr.width() - self.width(), fr.height() - self.height()
+        w = min(self.width(), max(640, av.width() - extra_w))
+        h = min(self.height(), max(480, av.height() - extra_h))
+        if (w, h) != (self.width(), self.height()):
+            self.resize(w, h)
+        fr = self.frameGeometry()
+        x = min(max(fr.x(), av.left()), max(av.left(), av.right() - fr.width() + 1))
+        y = min(max(fr.y(), av.top()), max(av.top(), av.bottom() - fr.height() + 1))
+        if (x, y) != (fr.x(), fr.y()):
+            self.move(x, y)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if not self._fit_done:
+            self._fit_done = True
+            self._fit_to_screen()
+            QTimer.singleShot(0, self._place_floats)
 
     def eventFilter(self, obj, ev):
         if obj is getattr(self, "right_host", None) and ev.type() in (QEvent.Resize, QEvent.Show):
@@ -2411,10 +2452,13 @@ class MainWindow(QMainWindow):
         lab.setFont(f)
         st = QLabel("")
         st.setObjectName("muted")
-        nl.addWidget(lab)
+        lab.setMinimumWidth(40)
+        lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # lange Namen kürzen statt Speichern abschneiden
+        nl.addWidget(lab, 1)
         nl.addWidget(st)
         self.cw["name"], self.cw["name_state"] = lab, st
-        l.addWidget(name)
+        name.setMaximumWidth(420)
+        l.addWidget(name, 1)
         for a in (self.a_open, self.a_undo, self.a_redo):
             pill = QFrame()
             pill.setObjectName("lightPill")
@@ -2582,6 +2626,9 @@ class MainWindow(QMainWindow):
         if "grp_text" in cw:
             cw["grp_text"].setVisible(tool in BOX_TOOLS)
             cw["grp_draw"].setVisible(tool in MARK_TOOLS + PEN_TOOLS + FREEHAND_TOOLS)
+            cw["grp_redact"].setVisible(tool in REDACT_TOOLS)
+            # Eigenschaften-Bereich nur zeigen, wenn das Werkzeug etwas einzustellen hat
+            self.props_host.setVisible(tool in BOX_TOOLS + MARK_TOOLS + PEN_TOOLS + FREEHAND_TOOLS + REDACT_TOOLS)
         if self.design == "palette" and "sb_tool" in cw:
             cw["sb_tool"].setText(tname)
         if "modes" in cw:
