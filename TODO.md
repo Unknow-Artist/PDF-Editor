@@ -43,7 +43,9 @@ Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = 
   - [ ] Hauptprogramm, PDF-Dienst, Installer, Deinstaller signieren; `signtool verify`, Zeitstempel, Kette – Du/Claude
   - [ ] Isolierte Windows-11-VM: Neuinstallation, Start, Sandbox-Selbsttest, PDF bearbeiten/speichern, Schwärzung + Restprüfung, Upgrade von 2.0.2, Deinstallation (Reste: Dateien, Prozesse, Dienste, Registry), Windows-Anwendungssteuerung – Du
   - [x] Inno Setup 6 ist installiert (`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`, nicht im PATH) – `build.py` muss ihn dort finden
-  - [ ] Veröffentlichte Setups 2.0.1/2.0.2 auf eingebettete private Pfade prüfen: Rohscan der EXE-Dateien 0 Treffer, **Inhalt aber komprimiert und nicht geprüft** (innoextract 1.9 kennt die neue Inno-Version nicht). Möglich: in einer Wegwerf-VM installieren und die installierten Dateien durchsuchen – Du/Claude
+  - [ ] **Befund Build-Pfad in der Engine:** Testbau 2.1.2 (23.12.2026, lokal, nicht veröffentlicht) durchsucht (149 Dateien + PyInstaller-Archive): eigener Code sauber, aber die selbstgebaute Engine enthält einen absoluten Build-Pfad im Benutzerprofil des Build-Rechners (`C:\Users\<Benutzer>\AppData\Local\PDFEditor-Build\<Hash>\mupdf`) (in `pymupdf/_build.py`, außerdem 3 Treffer in `mupdfcpp64.dll`). Wegen desselben Build-Pfads im Engine-Lock sehr wahrscheinlich auch in den veröffentlichten Setups 2.0.1/2.0.2 (deren Inhalt ist komprimiert und konnte nicht geprüft werden). Beim nächsten Engine-Neubau mit neutralem Pfad bauen (z. B. festes Verzeichnis oder `subst`-Laufwerk; MSVC `/pathmap`) und `_build.py` bereinigen; ändert den Wheel-Hash und den Engine-Lock – Claude/Du
+  - [ ] Das Engine-Wheel (`engine-dist/…whl`) liegt in der Git-Historie; der Pfad darin ist im komprimierten Wheel nicht per Textsuche sichtbar (nicht umgeschrieben, Hash muss gleich bleiben) – bei Bedarf Wheel aus der Historie entfernen – Du entscheiden
+  - [ ] Veralteten Testbau-Ordner `dist\`, `build\`, `output\` (lokal, ignoriert) vor dem Release-Build löschen (Phase H)
   - [ ] Hash-Abweichung klären: veröffentlichtes `PDF-Editor-Setup-2.0.1.exe` hat SHA-256 `aae8c954…fde880`, in `docs/AENDERUNGEN_2.0.1_WINDOWS.md` steht `d2ff0ff9…810ee7` (anderer Build). Veröffentlichtes `…2.0.2.exe`: `bad63da4…159cce`, keine Gegenstelle in der Doku – Du
   - [ ] LPAC bleibt aus, bis Funktion und Rechte nachgewiesen sind (Testplan W-LPAC)
 
@@ -62,8 +64,8 @@ Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = 
 - ☐ Einmaligen Fehler aus `functional_audit_test.py` untersuchen (trat im Lauf vom 23.12. nicht wieder auf, Ursache unbekannt) – Claude
 - ☑ Git-Historie bereinigt und per Force-Push veröffentlicht (23.12.2026, inkl. Tags `PDF-Editor`, `PDF-Editor-2.0.2`); frischer Klon von GitHub: 0 Treffer für private Adresse und Benutzerpfade, Patches/Lock/Wheel-Blobs byte-gleich, beide Releases samt Setup-Dateien intakt. **Commit-IDs haben sich geändert** (alte IDs in Berichten sind ungültig).
   - Offen: 1 Fork behält die alte Historie; alte Commit-IDs bleiben zeitweise per Direktlink/Cache abrufbar – vollständig entfernen nur über GitHub Support – Du
-  - Backup der alten Historie (lokal, nicht veröffentlichen): `Documents\Coding\historie-bereinigen\backup-vor-force-push.bundle`
-  - Nach weiteren Änderungen mit privaten Pfaden/Adressen: Verfahren in `Documents\Coding\historie-bereinigen\ANLEITUNG.md`
+  - Backup der alten Historie: nur lokal, in einem Ordner `historie-bereinigen` neben dem Projektordner (nicht im Repo, nicht veröffentlichen)
+  - Nach weiteren Änderungen mit privaten Pfaden/Adressen: Verfahren steht in `ANLEITUNG.md` im selben lokalen Ordner
 - ☐ GitHub-Workflow `Linux (Nix)` läuft nur noch manuell (`workflow_dispatch`): Linux-Wheel ins Repo legen oder in CI bauen, dann `push`/`pull_request` wieder aktivieren – Du entscheiden
 - ☐ Entscheidung: Wheel `engine-dist/…whl` und `engine-build.lock.json` sind nicht mehr im Git (waren trotz `.gitignore` getrackt). Falls ein Build sie aus dem Repo erwartet, rückgängig machen – Du
 
