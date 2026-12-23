@@ -58,7 +58,11 @@ Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = 
 ## Sonstiges
 
 - ☐ Einmaligen Fehler aus `functional_audit_test.py` untersuchen (trat im Lauf vom 23.12. nicht wieder auf, Ursache unbekannt) – Claude
-- ☐ Entscheidung: Git-Historie bereinigen (alte Commits enthalten private Mail-Adresse und alte Pfade; erfordert `git filter-repo` + Force-Push) – Du
+- ◐ Git-Historie bereinigen – **zurückgestellt, erst nach allen anderen Änderungen ausführen** – Du
+  - Alte Commits enthalten eine private Mail-Adresse und Benutzerpfade; Verfahren ist vorbereitet und an allen 20 Commits geprüft (0 Restreffer, Patches/Lock/Wheels byte-gleich)
+  - Anleitung und Werkzeuge liegen bewusst **außerhalb** des Repos: `Documents\Coding\historie-bereinigen\ANLEITUNG.md`
+  - Erfordert Force-Push inkl. der Tags `PDF-Editor` und `PDF-Editor-2.0.2` (beide haben veröffentlichte GitHub-Releases); 1 Fork behält die alte Historie, alte Commit-IDs bleiben zeitweise per Direktlink abrufbar (vollständig nur über GitHub Support)
+  - Danach Commit-IDs in der Doku aktualisieren
 - ☐ Commit `1b01c98` pushen? (lokal, nicht veröffentlicht) – Du
 - ☐ GitHub-Workflow `Linux (Nix)` läuft nur noch manuell (`workflow_dispatch`): Linux-Wheel ins Repo legen oder in CI bauen, dann `push`/`pull_request` wieder aktivieren – Du entscheiden
 - ☐ Entscheidung: Wheel `engine-dist/…whl` und `engine-build.lock.json` sind nicht mehr im Git (waren trotz `.gitignore` getrackt). Falls ein Build sie aus dem Repo erwartet, rückgängig machen – Du
