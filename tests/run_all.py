@@ -39,7 +39,8 @@ TESTS = ["architecture_test.py", "security_test.py", "function_test.py", "pages_
          "nixos_vm_test.py",                 # ab 2.1.0: Befunde vom ersten Start auf einer NixOS-VM
          "v210_text_test.py",                # ab 2.1.0: Tabulatoren, Schrift übernehmen, Direkteingabe, leere Felder
          "wx_test.py",                       # ab 2.1.1: W^X auch ohne MDWE (RW -> RX gesperrt)
-         "cve_82035_test.py",                # ab 2.1.1: PyMuPDF-Kommandozeile (CVE-2026-82035)
+         "cve_82035_test.py",
+         "installer_test.py",                # ab 2.1.2: install.sh/uninstall.sh (Zielprüfung, Signaturpflicht, Rollback)                # ab 2.1.1: PyMuPDF-Kommandozeile (CVE-2026-82035)
          "textblocks_perf_test.py",          # ab 2.1.1: Textgruppierung ohne quadratische Laufzeit, Grenzen
          "malicious_pdf_test.py",            # ab 2.1.1: manipulierte PDFs gegen den echten Dienst
          "v212_test.py",                     # ab 2.1.2: Aktionsketten, ToUnicode, Quellmodus, text_status

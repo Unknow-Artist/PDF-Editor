@@ -21,3 +21,6 @@
 
 # Patches werden per SHA-256 geprüft (tools/build_pymupdf.py): Zeilenenden nie umwandeln
 *.patch -text
+
+# Shell-Skripte brauchen LF (CRLF bricht sie unter Linux)
+*.sh   text eol=lf

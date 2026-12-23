@@ -112,7 +112,8 @@ def package(version, appdir, release):
     shutil.rmtree(stage, ignore_errors=True)
     top = stage / ("PDF-Editor-%s-linux-%s" % (version, arch))
     shutil.copytree(appdir, top / "PDF-Editor", symlinks=True)
-    for rel in ("packaging/linux/install.sh", "packaging/apparmor/pdf-editor-dienst",
+    for rel in ("packaging/linux/install.sh", "packaging/linux/uninstall.sh", "packaging/linux/pfadpruefung.sh",
+                "packaging/apparmor/pdf-editor-dienst",
                 "packaging/systemd/pdf-editor-dienst.socket", "packaging/systemd/pdf-editor-dienst@.service",
                 "docs/SECURITY_LINUX_NIXOS_SANDBOX.md",
                 "packaging/linux/pdf-editor.desktop", "packaging/linux/pdf-editor.png"):   # ab 2.1.0: Menüeintrag
@@ -120,6 +121,7 @@ def package(version, appdir, release):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, dst)
     os.chmod(top / "paket" / "install.sh", 0o755)
+    os.chmod(top / "paket" / "uninstall.sh", 0o755)
     n = write_sums(top / "PDF-Editor", top / "SHA256SUMS")
     print("SHA256SUMS: %d Dateien" % n)
     sign(top / "SHA256SUMS", release)
