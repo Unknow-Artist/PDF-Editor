@@ -1460,7 +1460,7 @@ CMD_COMPACT_BELOW = 1000
 class CmdField(QFrame):
     """Befehlsfeld in der Leiste (Pille): Lupe · «Befehl suchen» · «Strg+K». Klick oder Strg+K klappt es auf;
     die Vorschläge erscheinen direkt darunter (kein eigenes Fenster). Schmale Fenster: nur die Lupe."""
-    W_NORMAL, W_MERGED, W_OPEN, W_COMPACT = 236, 260, 340, 34
+    W_NORMAL, W_MERGED, W_OPEN, W_COMPACT = 230, 260, 340, 34
 
     def __init__(self, win):
         super().__init__()
@@ -2196,7 +2196,7 @@ class MainWindow(QMainWindow):
         self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…")
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setObjectName("topSearch")
-        self.search_edit.setFixedSize(210, 34)
+        self.search_edit.setFixedSize(220, 34)
         self.search_edit.returnPressed.connect(self.search_next)
         self.search_edit.textChanged.connect(self._search_text_changed)
         self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), "Shift+F3", short="▲")
@@ -2235,7 +2235,7 @@ class MainWindow(QMainWindow):
         self.width_spin.setSuffix(" pt")
         self.width_spin.setObjectName("topSpin")
         self.width_spin.setAlignment(Qt.AlignCenter)
-        self.width_spin.setFixedSize(76, 34)
+        self.width_spin.setFixedSize(72, 34)
         self.width_spin.setToolTip("Linienstärke für Freihand und Formen bzw. Breite des Leuchtstifts")
         self.width_spin.valueChanged.connect(self._width_changed)
         # Einfügen (Dropdown)
@@ -2321,8 +2321,8 @@ class MainWindow(QMainWindow):
                    "palette": self._chrome_palette}.get(self.design)
         if builder is None:
             builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
-        self.search_edit.setFixedSize(210, 34)           # in allen Oberflächen gleich gross
-        self.width_spin.setFixedSize(76, 34)
+        self.search_edit.setFixedSize(220, 34)           # in allen Oberflächen gleich gross
+        self.width_spin.setFixedSize(72, 34)
         self.search_edit.setPlaceholderText("Suchen (Strg+F)")
         builder()
         self._search_wrap = None if self.design not in PILL_DESIGNS else getattr(self, "_search_wrap", None)
@@ -3056,12 +3056,17 @@ class MainWindow(QMainWindow):
         if self.cmd_field.active:
             self.palette_popup().fill(self.cmd_field.edit.text())
         QTimer.singleShot(0, self._apply_min_width)
+        QTimer.singleShot(60, self._apply_min_width)
 
     def _apply_min_width(self):
         """Fenster nie schmaler als die Kopfzeile: Mindestbreite = Breite, die die Leiste in der aktuellen Stufe braucht
         (Zahlenfeld, Suche/Lupe bleiben vollständig sichtbar). Im Design «Klassisch» mindestens 1040 px, sonst
         verschwänden Suche, Befehl und Linienstärke im Überlauf-Menü der Werkzeugleiste."""
-        need = self.centralWidget().minimumSizeHint().width()
+        cw = self.centralWidget()
+        if cw.layout() is not None:
+            cw.layout().invalidate()
+            cw.layout().activate()
+        need = cw.minimumSizeHint().width()
         if self.design == "classic":
             need = max(need, 1040)
         if self.minimumWidth() != need:
