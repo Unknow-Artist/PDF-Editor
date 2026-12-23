@@ -42,8 +42,7 @@ build-engine/
 engine-dist/
 build-engine-alt-*/
 
-# Wird bei jedem Engine-Build erzeugt (Nachweise liegen unter docs/nachweise/)
-/engine-build.lock.json
+# engine-build.lock.json MUSS im Repository liegen (flake.nix und das fertige Programm lesen sie); nicht ignorieren.
 
 # Protokolle der Test-VM (tools/vm)
 logs/

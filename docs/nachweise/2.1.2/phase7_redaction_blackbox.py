@@ -1,5 +1,5 @@
 import sys, re, binascii
-ROOT = r"C:\Users\<Benutzer>\Documents\Coding\PDF-Editor"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))   # Projektordner
 sys.path.insert(0, ROOT); sys.path.insert(0, ROOT + r"\tests")
 import testsupport as ts
 ts.allow_dev_engine(); fz = ts.engine()
