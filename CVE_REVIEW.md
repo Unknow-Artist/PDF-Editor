@@ -16,7 +16,6 @@ Stand 08.12.2026 · Grundlage: `cve_review.json` (reviewed 2026-12-08), Windows-
 | CVE-2026-6192 | OpenJPEG | 2.5.4 | niedrig | nicht erreichbar | Encoder, im Programm nicht verwendet | – (nicht als KI markiert) |
 | CVE-2026-38076 | jbig2dec | 0.20 | hoch | behoben | Korrektur-Commit per merge-base nachgewiesen | – |
 | CVE-2026-85091 | zlib (Engine und Qt) | 1.3.2 | hoch | Ausnahme | Fehler nur in `gzwrite.c`; MuPDF übersetzt `gzwrite.c` nicht (Qt: siehe `cve_review.json`) | **offen** |
-| CVE-2026-76844 | zlib (Engine und Qt) | 1.3.2 | unbekannt | Ausnahme | wie oben | **offen** |
 | CVE-2026-118968 | Qt Multimedia | 6.11.3 | mittel | Ausnahme | Modul nicht im Programm | **offen** |
 | CVE-2026-15037 | Qt XML | 6.11.3 | niedrig | Ausnahme | Modul nicht im Programm | Ausnahme ohne KI-Vermerk |
 | CVE-2026-116337 | Qt Network | 6.11.3 | niedrig | Ausnahme | Modul nicht im Programm | Ausnahme ohne KI-Vermerk |
