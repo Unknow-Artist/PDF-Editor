@@ -1,0 +1,7 @@
+This plugin does not support propagateSizeHints()
+FAIL Eigene PDF geöffnet                                        
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/editing_regression_test.py", line 57, in <module>
+    check("Normale lokale PDF ist NICHT in geschützter Ansicht (voll bearbeitbar)", not w.protected)
+                                                                                        ^^^^^^^^^^^
+AttributeError: 'MainWindow' object has no attribute 'protected'

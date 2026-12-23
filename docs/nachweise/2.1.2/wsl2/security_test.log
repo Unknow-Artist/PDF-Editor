@@ -1,0 +1,19 @@
+This plugin does not support propagateSizeHints()
+
+== A) Fehlerhafte und manipulierte PDFs ==
+OK   Defekte Datei sicher behandelt: leere Datei                abgelehnt: Die Datei ist leer.
+OK   Defekte Datei sicher behandelt: Zufallsbytes               abgelehnt: Die Datei ist keine PDF (PDF-Kennung fehlt).
+OK   Defekte Datei sicher behandelt: PNG mit .pdf-Endung        abgelehnt: Die Datei ist keine PDF (PDF-Kennung fehlt).
+OK   Defekte Datei sicher behandelt: nur PDF-Kopf               abgelehnt: Aus Sicherheitsgründen werden keine PDFs vera
+OK   Defekte Datei sicher behandelt: abgeschnittene PDF         abgelehnt: Aus Sicherheitsgründen werden keine PDFs vera
+OK   Defekte Datei sicher behandelt: kaputte Objekte            abgelehnt: Aus Sicherheitsgründen werden keine PDFs vera
+OK   Fuzzing (80 manipulierte PDFs): kein Absturz               0 geöffnet, 80 sicher abgelehnt
+
+== B) Grössen- und Komplexitätsgrenzen ==
+OK   Zu grosse Datei abgelehnt, ohne sie einzulesen             
+FAIL Zu viele Seiten abgelehnt (im Dienst)                      hler weiter auf, das Setup erneut ausführen (Dokumentation: «Sandbox-Diagnose»).
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/security_test.py", line 210, in <module>
+    pm = w.view.items[0].pixmap()
+         ~~~~~~~~~~~~^^^
+IndexError: list index out of range

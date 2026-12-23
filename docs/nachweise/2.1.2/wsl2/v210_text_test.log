@@ -1,0 +1,45 @@
+
+== T1: Tabulatoren im Satz ==
+OK   Tabstopp-Abstand Oberfläche = Dienst (Vorschau wie PDF)    (3.0, 3.0)
+OK   Ohne Umbruch: jedes Stück steht auf einem Tabstopp (36 pt-Raster) [0.0, 72.0, 108.0, 144.0, 180.0, 216.0, 252.0]
+OK   Keine Tabulatorzeichen im gezeichneten Text                
+OK   Mit Tabulatoren deutlich breiter als mit Leerzeichen (nicht zusammengeschoben) (265.3439998626709, 114.67199885845184)
+OK   Mit Umbruch (Feldbreite 500): gleiche Lage wie ohne Umbruch [0.0, 72.0, 108.0, 144.0, 180.0, 216.0, 252.0]
+OK   Schmales Feld: Umbruch zwischen den Spalten, keine leere Zeile 3
+OK   Tab am Absatzanfang = Einzug (bleibt auch mit Umbruch)     [36.0]
+OK   Eigene Tabstopps werden verwendet                          {'A': 0.0, 'B': 100.0, 'C': 250.0}
+OK   Rechtsbündig mit Tabulatoren: letztes Stück endet am rechten Rand {'A': 319.34, 'B': 355.34, 'C': 391.34}
+OK   Im PDF: jedes Stück an seinem Tabstopp (7 getrennte Wörter, nicht zusammengeschoben) ([75.0, 147.0, 183.0, 219.0, 255.0, 291.0, 327.0], [75.0, 147.0, 183.0, 219.0, 255.0, 291.0, 327.0])
+OK   Tabstopps in Felddaten werden geprüft (Zahlen, begrenzt, sortiert, ohne Doppelte) [0.5, 30.0, 50.0, 10000.0]
+
+== T2/T3: bestehenden Text bearbeiten ==
+OK   Spalten im Original -> Tabulatoren (nicht ein Leerzeichen) "34'000'001\t23\t500\t39"
+OK   Tabstopps an den ursprünglichen Stellen                    [88.0, 118.0, 153.0]
+OK   Normaler Fliesstext bleibt ohne Tabulator                  Ganz normaler Fliesstext in einer Zeile.
+OK   Schriftname aus der PDF -> gleiche installierte Schrift mit Fett/Kursiv-Dateien {'path': '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 'name': 'DejaVuSans', 'variants': {'b': '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'}}
+OK   Arial/Helvetica -> Standardfamilie «Serifenlos» (echtes Fett/Kursiv) {'family': 'sans'}
+OK   Times New Roman PS MT -> Serif                             
+OK   Unbekannte Schrift -> ähnliche Standardfamilie (Ersatz)    
+OK   Stilnamen werden erkannt (Subset-Präfix, MT/PS, Bold/Italic) 
+This plugin does not support propagateSizeHints()
+FAIL Test-PDF geöffnet                                          
+FAIL Bearbeiten-Dialog bekommt die Schrift des Originals (nicht nur «Serifenlos») None
+FAIL Grösse und Farbe des Originals im Dialog                   (None, None)
+FAIL Geändertes Textfeld: Text mit Tabulatoren, eigene Tabstopps gespeichert None
+FAIL Geändertes Textfeld: installierte Schrift inkl. Fett-Datei None
+FAIL Erstes Stück bleibt fett (Format übernommen)               None
+FAIL Speichern                                                  
+OK   Nach dem Bearbeiten: Spalten stehen wieder an ihrer Stelle (±1.5 pt) {"34'000'001": 72.0, '23': 160.0, '500': 190.0, '39': 225.0, 'Ganz': 72.0, 'normaler': 103.45999908447266, 'Fliesstext': 156.9309844970703, 'in': 212.93197631835938, 'einer': 226.42897033691406, 'Zeile.': 257.9769592285156}
+OK   Im PDF: geänderter Text in der Original-Schrift (DejaVu Sans, erstes Stück fett) {"34'000'001": 'DejaVuSans-Bold', '23': 'DejaVuSans', '500': 'DejaVuSans', '39': 'DejaVuSans'}
+
+== T6: Seitentext direkt unter einem eigenen Textfeld (Windows-VM 22.12.2026) ==
+OK   Gruppierung: Text des eigenen Feldes wird nicht mit dem Seitentext darunter verschmolzen [1]
+FAIL Öffnen (Feld über Seitentext)                              
+FAIL Seitentext direkt unter dem Textfeld ist bearbeitbar (vorher «kein bearbeitbarer Text») None
+
+== T4: Direkteingabe – alles sichtbar, sauberer Rahmen ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/v210_text_test.py", line 223, in <module>
+    vis = ed.viewport().width()
+          ^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'viewport'

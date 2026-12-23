@@ -1,0 +1,94 @@
+
+== A: seccomp-Programm ==
+OK   Positivliste enthält keinen gefährlichen Systemaufruf      []
+OK   Gemessene Liste ist Teil der Positivliste (Reserve getrennt dokumentiert) 
+OK   seccomp-Programm x86_64 übersetzbar (Dienst 183, Wächter 44 Befehle) 
+OK   seccomp-Programm aarch64 übersetzbar (Dienst 169, Wächter 42 Befehle) 
+OK   Programm beginnt mit Architekturprüfung und endet mit «Prozess beenden» 
+OK   Wächter: nur warten und beenden (kein Lesen, Schreiben, Öffnen) ('wait4', 'close', 'exit_group', 'exit', 'rt_sigreturn', 'restart_syscall', 'brk', 'munmap', 'futex')
+
+== B: seccomp aktiv (eigener Prozess, nur der Filter) ==
+OK   Erlaubte Aufrufe + Threads funktionieren unter dem Filter  (0, [{'ok': True, 'pid': 979}])
+OK   socket -> vom OS verweigert (errno 13), Prozess läuft weiter (0, [{'errno': 13}])
+OK   fork -> vom OS verweigert (errno 1), Prozess läuft weiter  (0, [{'errno': 1}])
+OK   wx -> vom OS verweigert (errno 13), Prozess läuft weiter   (0, [{'errno': 13}])
+OK   verbotener Aufruf reboot -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'reboot'}])
+OK   verbotener Aufruf mount -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'mount'}])
+OK   verbotener Aufruf ptrace -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'ptrace'}])
+OK   verbotener Aufruf unshare -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'unshare'}])
+OK   verbotener Aufruf kexec_load -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'kexec_load'}])
+OK   verbotener Aufruf init_module -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'init_module'}])
+OK   verbotener Aufruf bpf -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'bpf'}])
+OK   verbotener Aufruf kill -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'kill'}])
+OK   verbotener Aufruf setns -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'setns'}])
+OK   verbotener Aufruf perf_event_open -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'perf_event_open'}])
+OK   verbotener Aufruf userfaultfd -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'userfaultfd'}])
+OK   verbotener Aufruf io_uring_setup -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'io_uring_setup'}])
+
+== C: Echter Dienst – Namensräume, Dateisystem, Netz (innen und aussen geprüft) ==
+   Dienst nicht gestartet: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).
+FAIL PDF-Dienst startet mit Stufe linux-namespaces-seccomp      False
+
+== D: Nachweis – Schadcode IM Dienst kann nichts (bösartige PDF mit Codeausführung) ==
+FAIL Schadcode im Dienst: Benutzerdatei lesen – verweigert      (1, [])
+FAIL Schadcode im Dienst: Benutzerprofil auflisten – verweigert (1, [])
+FAIL Schadcode im Dienst: /etc/passwd lesen – verweigert        (1, [])
+FAIL Schadcode im Dienst: Datei im Benutzerordner anlegen – verweigert (1, [])
+FAIL Schadcode im Dienst: Programmordner verändern – verweigert (1, [])
+FAIL Schadcode im Dienst: Internet-Verbindung – verweigert      (1, [])
+FAIL Schadcode im Dienst: Verbindung zu 127.0.0.1 – verweigert  (1, [])
+FAIL Schadcode im Dienst: Unix-Socket (D-Bus) – verweigert      (1, [])
+FAIL Schadcode im Dienst: socket() direkt (ohne Python) – verweigert (1, [])
+FAIL Schadcode im Dienst: neuen Prozess erzeugen – verweigert   (1, [])
+FAIL Schadcode im Dienst: sich durch ein anderes Programm ersetzen – verweigert (1, [])
+FAIL Schadcode im Dienst: ausführbaren UND beschreibbaren Speicher anlegen – verweigert (1, [])
+FAIL Schadcode im Dienst: fremde Prozesse sehen – verweigert    (1, [])
+FAIL Schadcode im Dienst: Programm starten (/bin/sh) – verweigert bzw. Dienst von seccomp beendet (1, [])
+OK   Keine Datei im Benutzerordner entstanden                   
+OK   Programmordner unverändert                                 
+FAIL Schadcode im Dienst: Neustart/Herunterfahren (reboot) -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Dateisystem einhängen -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: anderen Prozess steuern (ptrace) -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: neue Namensräume -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: anderen Kernel laden -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Kernelmodul laden -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: BPF-Programme -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Signale an Prozesse -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: chroot -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Kernel-Schlüsselbund -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+
+== E: cgroup v2 ==
+OK   Prüflogik: korrekte Grenzen -> alle bestanden              [('cgroup v2: eigene cgroup (nicht die Wurzel)', True, '/user.slice/dienst.scope'), ('cgroup v2: memory.max ≤ 4294967296', True, '4294967296'), ('cgroup v2: memory.swap.max = 0', True, '0'), ('cgroup v2: pids.max ≤ 16', True, '16'), ('cgroup v2: cpu.max ≤ 400000 100000', True, '400000 100000'), ('cg
+OK   Prüflogik: memory.max = max -> NICHT bestanden             
+OK   Prüflogik: memory.max HÖHER als verlangt -> NICHT bestanden 
+OK   Prüflogik: memory.max kleiner (strenger) -> bestanden      
+OK   Prüflogik: fremder Prozess in der cgroup -> NICHT bestanden 
+OK   Prüflogik: Wurzel-cgroup (keine eigene) -> NICHT bestanden 
+OK   Prüflogik: kein cgroup v2 -> NICHT bestanden (fail-closed) 
+OK   CPU-Grenze = 50 % der GESAMTEN Rechenleistung (wie Windows) (400000, 100000)
+FAIL cgroup v2 am echten Dienst                                 Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).
+OK   Speichergrenze greift: Prozess über memory.max wird vom Kernel beendet (systemd-scope) -9
+
+== F: dllguard/linuxpaths – NixOS-Store-Pfade, Vertrauensmodell ==
+SKIP Nix-Store-Pfad akzeptiert                                  kein /nix/store auf diesem System
+SKIP Nachgebauter Store mit root-Rechten                        Test läuft nicht als root (Besitzwechsel nicht möglich)
+OK   Benutzerordner ist kein Systemordner (Vertrauensprüfung)   
+OK   Bibliothek aus einem Benutzerordner abgelehnt              ['/tmp/pdfeditor-userlib-hlmtfc1s/libboese.so: ausserhalb von Programm- und Systemordnern']
+OK   Ausdrücklich angegebener Benutzerordner -> LinuxPathError (fail-closed) 
+OK   dllguard mit ungültiger Systemordner-Angabe: KEINE Bibliothek zugelassen (fail-closed) ['Systemordner-Konfiguration ungültig: PDFEDITOR_SYSTEM_LIB_DIRS: /tmp/pdfeditor-userlib-hlmtfc1s: gehört nicht root (UID 1000)']
+OK   linux-pfade.json mit Benutzerordner -> LinuxPathError (fail-closed) 
+OK   linux-pfade.json mit ungültigem Format -> LinuxPathError   
+OK   Abgeleitete Systemordner: nur vertrauenswürdige, keine Programm-/venv-Ordner ['/usr/lib', '/usr/lib64', '/usr/local/lib', '/usr/lib/wsl/lib', '/usr/lib/x86_64-linux-gnu', '/usr/lib32']
+OK   ELF-Leser: Abhängigkeiten des Python-Interpreters lesbar   (['libpthread.so.0', 'libdl.so.2', 'libutil.so.1', 'libm.so.6', 'libc.so.6'], [], ['$ORIGIN/../lib'])
+OK   Keine Windows-Schriftordner unter Linux                    
+
+== G: Oberfläche – Wayland/X11 ==
+OK   Wayland-Sitzung: Qt auf «wayland» gestellt                 {'WAYLAND_DISPLAY': 'wayland-0', 'QT_QPA_PLATFORM': 'wayland;xcb'}
+OK   Ausdrückliche Wahl (QT_QPA_PLATFORM) bleibt                
+OK   Reines X11: sichtbare Sicherheitswarnung                   
+OK   XWayland: Warnung                                          
+OK   Wayland: keine Warnung                                     
+OK   Tests/offscreen: keine Warnung                             
+OK   Zwischenablage: nur kodierte Formate (kein Qt-Bilddecoder), auch X11/Wayland-BMP-Namen 
+
+49/75 Tests bestanden, 2 übersprungen

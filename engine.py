@@ -1597,6 +1597,9 @@ def _action_type(doc, x):
     return None
 
 
+MEDIA_ANNOT_SUBTYPES = ("/RichMedia", "/3D", "/Screen", "/Movie", "/Sound")     # Anmerkungen, die Medien/3D abspielen
+
+
 def active_content(doc, max_objects=None):
     """
     Findet aktive Inhalte (nur lesen, nichts wird ausgeführt). Rückgabe {Bezeichnung: Anzahl}.
@@ -1653,12 +1656,13 @@ def active_content(doc, max_objects=None):
                 for trig in AA_TRIGGERS:
                     inline(x, "AA/" + trig)
             st = doc.xref_get_key(x, "Subtype")[1]
-            if st in ("/RichMedia", "/3D", "/Screen", "/Movie", "/Sound"):
+            if st in MEDIA_ANNOT_SUBTYPES:
                 add("Multimedia/3D-Inhalt")
             if st == "/FileAttachment":
                 add("Dateianhang (Anmerkung)")
-        except Exception:
-            add("Unlesbares Objekt")
+        except Exception as ex:
+            if not _is_freed_object(ex):                      # gelöschtes Objekt zählt nicht; sonst nicht prüfbar
+                add("Unlesbares Objekt")
     for r in sorted(action_refs):               # Aktionsart der verwiesenen Aktions-Objekte (riskante Arten sind
         try:                                    # oben schon über ihr eigenes /S gezählt)
             if 0 < r < doc.xref_length():
@@ -1667,8 +1671,9 @@ def active_content(doc, max_objects=None):
                     add(UNKNOWN_ACTION)
             else:
                 add(UNKNOWN_ACTION)
-        except Exception:
-            add("Unlesbares Objekt")
+        except Exception as ex:
+            if not _is_freed_object(ex):                      # gelöschtes Objekt zählt nicht; sonst nicht prüfbar
+                add("Unlesbares Objekt")
     try:
         cat = doc.pdf_catalog()
         if doc.xref_get_key(cat, "Names/JavaScript")[0] != "null":
@@ -1680,6 +1685,53 @@ def active_content(doc, max_objects=None):
     except Exception:
         add("Unlesbares Objekt")
     return found
+
+
+def _remove_media_annotations(doc):
+    """Multimedia-/3D-Anmerkungen (RichMedia, 3D, Screen, Movie, Sound) ganz entfernen: aus der Anmerkungsliste der
+    Seite und danach (auch unverknüpfte Reste) als Objekt leeren. Ab 2.1.2 – vorher blieben sie stehen und die
+    Restprüfung meldete trotzdem Erfolg. Fehler brechen ab (SecurityError)."""
+    removed = 0
+    media = set()
+    for x in range(1, doc.xref_length()):
+        try:
+            if doc.xref_get_key(x, "Subtype")[1] in MEDIA_ANNOT_SUBTYPES and not doc.xref_is_stream(x):
+                media.add(x)
+        except Exception as ex:
+            if _is_freed_object(ex):
+                continue
+            raise SecurityError("Multimedia-Anmerkungen konnten nicht geprüft werden (Objekt %d: %s)."
+                                % (x, type(ex).__name__))
+    if not media:
+        return 0
+    try:
+        for page in doc:
+            for ax, _t, _i in page.annot_xrefs():
+                if ax in media:
+                    page.delete_annot(page.load_annot(ax))
+                    removed += 1
+        for x in sorted(media):
+            if doc.xref_get_key(x, "Subtype")[1] in MEDIA_ANNOT_SUBTYPES:
+                doc.update_object(x, "<< >>")         # nicht verknüpfte Reste (sonst bleibt der Untertyp stehen)
+                removed += 1
+    except SecurityError:
+        raise
+    except Exception as ex:
+        raise SecurityError("Multimedia-Anmerkungen konnten nicht entfernt werden (%s)." % type(ex).__name__)
+    return removed
+
+
+def _open_action_is_destination(doc, x):
+    """/OpenAction als Array ist nur dann ein harmloses Sprungziel, wenn es auf eine SEITE zeigt (oder mit einer
+    Seitenzahl beginnt). Ein Array, das auf ein anderes Objekt (z. B. eine Aktion) verweist, ist keins – ab 2.1.2
+    wird es entfernt (vorher blieb «/OpenAction [5 0 R]» mit einer Programmstart-Aktion stehen)."""
+    t, v = doc.xref_get_key(x, "OpenAction")
+    if t != "array":
+        return True                                   # Wörterbuch/Verweis: bewertet chain_ok
+    m = re.match(r"\[\s*(\d+) 0 R", v or "")
+    if m:
+        return doc.xref_get_key(int(m.group(1)), "Type")[1] == "/Page"
+    return bool(re.match(r"\[\s*\d+\b", v or ""))
 
 
 def remove_active_content(doc, keep_uri=True):
@@ -1709,7 +1761,8 @@ def remove_active_content(doc, keep_uri=True):
             if doc.xref_get_key(x, "AA")[0] != "null":
                 doc.xref_set_key(x, "AA", "null")
                 removed += 1
-            if doc.xref_get_key(x, "OpenAction")[0] != "null" and not chain_ok(x, "OpenAction", {"/GoTo"}):
+            if doc.xref_get_key(x, "OpenAction")[0] != "null" and (
+                    not chain_ok(x, "OpenAction", {"/GoTo"}) or not _open_action_is_destination(doc, x)):
                 doc.xref_set_key(x, "OpenAction", "null")
                 removed += 1
             # ab 2.0.2: jede NICHT als harmlos bekannte Aktionsart (auch unbekannte) wird entfernt –
@@ -1721,8 +1774,11 @@ def remove_active_content(doc, keep_uri=True):
                 doc.xref_set_key(x, "Next", "null")           # Aktionsketten (nicht /Next von Lesezeichen)
                 removed += 1
         except Exception as ex:
+            if _is_freed_object(ex):
+                continue                                      # gelöschtes Objekt: nicht mehr Teil des Dokuments
             raise SecurityError("Aktive Inhalte konnten nicht vollständig entfernt werden (Objekt %d: %s)."
                                 % (x, type(ex).__name__))
+    removed += _remove_media_annotations(doc)
     cat = doc.pdf_catalog()
     if doc.xref_get_key(cat, "Names/JavaScript")[0] != "null":
         doc.xref_set_key(cat, "Names/JavaScript", "null")
@@ -1767,7 +1823,45 @@ SANITIZE_DEFAULTS = dict(metadata=True, javascript=True, embedded=True, thumbnai
 # Bereinigung bisher trotzdem Erfolg.
 _ACTIVE_LEFT = ("JavaScript", "Automatische", "Programmstart", "Übermittlung", "Import", "andere Datei",
                 "eingebettete Datei", "Unbekannte Aktion", "XFA", "Unlesbares Objekt", "Medienwiedergabe", "Ton",
-                "Film", "RichMedia")
+                "Film", "RichMedia", "Multimedia")      # ab 2.1.2: auch Multimedia-/3D-Anmerkungen
+
+
+def _is_freed_object(ex):
+    """Fehler eines GELÖSCHTEN (freien) Objekteintrags – entsteht nach dem Entfernen von Objekten in dieser Sitzung
+    (z. B. «Alle Treffer schwärzen»). Ein gelöschtes Objekt gehört nicht mehr zum Dokument; jeder andere Fehler
+    bleibt ein Fehler."""
+    return "cannot find object in xref" in str(ex)
+
+
+def _scrub_objects(doc, javascript, xml_metadata):
+    """
+    Objekt-Durchlauf von PyMuPDFs scrub() (JavaScript-Aktionsobjekte leeren, XMP-Objekte und /Metadata-Verweise
+    entfernen), aber ohne dessen Abbruch bei GELÖSCHTEN (freien) Objekten. Nur der Fehler «cannot find object in
+    xref» eines gelöschten Eintrags wird übersprungen; jeder andere Fehler und ein leeres Objekt brechen ab
+    (SecurityError) – es gibt keine stille Teil-Bereinigung.
+    """
+    if not (javascript or xml_metadata):
+        return
+    for x in range(1, doc.xref_length()):
+        try:
+            obj = doc.xref_object(x, compressed=False)
+        except Exception as ex:
+            if _is_freed_object(ex):
+                continue
+            raise SecurityError("Bereinigung nicht vollständig möglich (Objekt %d: %s)." % (x, type(ex).__name__))
+        if not obj:
+            raise SecurityError("Bereinigung nicht vollständig möglich (Objekt %d ist leer)." % x)
+        if javascript and doc.xref_get_key(x, "S")[1] == "/JavaScript":
+            doc.update_object(x, "<</S/JavaScript/JS()>>")
+            continue
+        if not xml_metadata:
+            continue
+        if doc.xref_get_key(x, "Type")[1] == "/Metadata":
+            doc.update_object(x, "<<>>")
+            doc.update_stream(x, b"deleted", new=True)
+            continue
+        if doc.xref_get_key(x, "Metadata")[0] != "null":
+            doc.xref_set_key(x, "Metadata", "null")
 
 
 def sanitize(doc, options=None):
@@ -1784,10 +1878,15 @@ def sanitize(doc, options=None):
     # Schwärzungs-Markierungen werden hier NIE angewendet (das geschieht nur nach ausdrücklicher Bestätigung)
     marks = {p.number: suspend_marks(p) for p in doc}
     try:
+        # ab 2.1.2: javascript/xml_metadata erledigt _scrub_objects (PyMuPDFs scrub bricht bei gelöschten Objekten
+        # ab – z. B. nach «Alle Treffer schwärzen» – mit «bad xref»/«cannot find object»)
         doc.scrub(attached_files=o["embedded"], clean_pages=False, embedded_files=o["embedded"],
-                  hidden_text=o["hidden_text"], javascript=o["javascript"], metadata=o["metadata"],
+                  hidden_text=o["hidden_text"], javascript=False, metadata=o["metadata"],
                   redactions=False, redact_images=0, remove_links=o["links"], reset_fields=False,
-                  reset_responses=False, thumbnails=o["thumbnails"], xml_metadata=o["metadata"])
+                  reset_responses=False, thumbnails=o["thumbnails"], xml_metadata=False)
+        if o["metadata"]:
+            doc.del_xml_metadata()
+        _scrub_objects(doc, o["javascript"], o["metadata"])
         if o["embedded"]:               # Dateianhang-Anmerkungen ganz entfernen (nicht nur leeren)
             for p in doc:
                 for a in list(p.annots(types=[fz.PDF_ANNOT_FILE_ATTACHMENT])):

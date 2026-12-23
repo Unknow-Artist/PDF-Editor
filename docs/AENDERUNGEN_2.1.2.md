@@ -39,3 +39,20 @@ Details: `docs/SECURITY_AUDIT_2.1.2.md` und `docs/SECURITY_FIXES_2.1.2.md`.
 ## Nicht geändert
 
 Windows-Sandbox (AppContainer, Token, Job-Objekt, Mitigations, ACG, DLL-Positivliste), Netzwerksperren, Dateizugriff über Handles, die Abfolge der Linux-Sandbox, Abhängigkeitsversionen. Keine bestehende Prüfung wurde abgeschwächt.
+
+## Phase 4: Datenschutz (nur Prüfstand)
+
+- `tests/architecture_test.py`: Der Unterprozess (Abschnitt B) benutzt eigene Einstellungen (INI im Temp-Ordner) statt der echten Registry des Benutzers; vorher landeten die Test-PDFs in «Zuletzt geöffnet». Nachweis: 29/29, Registry vor/nach identisch. Bericht: `docs/PRIVACY_AUDIT_2.1.2.md`. Am Produktcode keine Änderung.
+
+## Phase 5: Funktionsprüfung (nur Prüfstand)
+
+- Neu: `tests/functional_audit_test.py` (160 Prüfungen: Speichern bei vollem Datenträger/Absturz/Schreibschutz, Rückgängig/Wiederholen für 14 Bearbeitungsarten, Kompatibilität, Stabilität, Suche, Passwortschutz), eingetragen in `tests/run_all.py`. Bericht: `docs/FUNCTIONAL_AUDIT_2.1.2.md`. Am Produktcode keine Änderung.
+
+## Phase 7 – unabhängige Abschlussprüfung (23.12.2026)
+
+Vier Befunde einer unabhängigen Prüfung, behoben und mit Tests abgesichert (`tests/v212_test.py` Teil E, 18 neue Prüfungen). Einzelheiten und Ergebnisse: `FINAL_SECURITY_AND_RELEASE_AUDIT_2.1.2.md`.
+- **N-1 (mittel) `engine.py` `remove_active_content`, `_remove_media_annotations`, `_ACTIVE_LEFT`:** Multimedia-Anmerkungen (RichMedia, 3D, Screen, Movie, Sound) werden beim Bereinigen jetzt entfernt, und die Restprüfung kennt «Multimedia/3D-Inhalt». Vorher meldete die Bereinigung Erfolg, obwohl sie in der Datei blieben.
+- **N-2 (mittel-niedrig) `engine.py` `sanitize`, `_scrub_objects`, `remove_active_content`, `active_content`:** «Bereinigen» nach «Alle Treffer schwärzen» brach ab (PyMuPDFs `scrub` verträgt keine gelöschten Objekte). Der Objekt-Durchlauf von `scrub` ist jetzt eigener Code, der nur den Fehler eines gelöschten Objekts überspringt; jeder andere Fehler bleibt ein `SecurityError`.
+- **N-3 (niedrig) `engine.py` `_open_action_is_destination`:** `/OpenAction` als Array, das auf eine Aktion statt auf eine Seite zeigt, wird entfernt.
+- **N-4 (niedrig) `tests/redaction_test.py`:** fehlendes `pdftotext` zählt jetzt als «übersprungen» statt die Prüfung stillschweigend wegzulassen.
+

@@ -1,0 +1,38 @@
+
+== A: Gegenprobe ohne Schutz ==
+OK   A: Proben laufen                                           {'W^X: beschreibbarer UND ausführbarer Speicher verweigert': [False, 'angelegt!'], 'W^X: RW -> RX mit mprotect verweigert (nachträglich ausführbar)': [False, 'ausführbar geworden!'], 'W^X: RW -> RX mit pkey_mprotect verweigert (nachträglich ausführbar)': [False, 'ausführbar geworden!'], 'W^X: anonym
+OK   A: ohne Schutz wird RW -> RX erkannt (Probe meldet «ausführbar geworden») [False, 'ausführbar geworden!']
+
+== B: nur die alte Regel (2.1.0: kein W+X zugleich) ==
+OK   B: alte Regel verweigert RWX                               {'W^X: beschreibbarer UND ausführbarer Speicher verweigert': [True, 'Fehler 13'], 'W^X: RW -> RX mit mprotect verweigert (nachträglich ausführbar)': [False, 'ausführbar geworden!'], 'W^X: RW -> RX mit pkey_mprotect verweigert (nachträglich ausführbar)': [False, 'ausführbar geworden!'], 'W^X: anonyme
+OK   B: alte Regel lässt RW -> RX DURCH (die Lücke, die 2.1.1 schliesst) [False, 'ausführbar geworden!']
+
+== C: nur seccomp 2.1.1 (wie ein Kernel ohne MDWE) ==
+OK   C: Kindprozess nicht durch seccomp beendet (Proben brauchen nur erlaubte Aufrufe) (0, {'W^X: beschreibbarer UND ausführbarer Speicher verweigert': [True, 'Fehler 13'], 'W^X: RW -> RX mit mprotect verweigert (nachträglich ausführbar)': [True, 'Fehler 13'], 'W^X: RW -> RX mit pkey_mprotect verweigert (nachträglich ausführbar)': [True, 'Fehler 13'], 'W^X: anonymer ausführbarer Speic
+OK   C: W^X: beschreibbarer UND ausführbarer Speicher verweigert [True, 'Fehler 13']
+OK   C: W^X: RW -> RX mit mprotect verweigert (nachträglich ausführbar) [True, 'Fehler 13']
+OK   C: W^X: RW -> RX mit pkey_mprotect verweigert (nachträglich ausführbar) [True, 'Fehler 13']
+OK   C: W^X: anonymer ausführbarer Speicher verweigert          [True, 'Fehler 13']
+
+== D: nur MDWE (Kernel ab 6.3) ==
+OK   D: MDWE aktiv gemeldet                                     ['W^X erzwungen (MDWE: kein nachträglich ausführbarer Speicher) + seccomp', True, 'PR_GET_MDWE=1', True]
+OK   D: MDWE allein verweigert RW -> RX                         [True, 'Fehler 13']
+OK   D: MDWE allein verweigert RWX                              [True, 'Fehler 13']
+
+== E: echter Dienst ==
+   Dienst nicht gestartet: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).
+FAIL E: Dienst startet (Engine lädt trotz «kein PROT_EXEC bei mprotect») 
+
+== F: Kernel ohne MDWE (EINVAL simuliert) ==
+OK   F: kein «erzwungen» ohne MDWE                              ('W^X: Kernel ohne MDWE – Ersatz: seccomp sperrt jedes nachträgliche Ausführbarmachen (Nachweis: W^X-Proben)', True, 'PR_SET_MDWE nicht unterstützt (EINVAL)', False)
+OK   F: aktiv = False (aarch64-BTI-Ausnahme bleibt dann gesperrt) ('W^X: Kernel ohne MDWE – Ersatz: seccomp sperrt jedes nachträgliche Ausführbarmachen (Nachweis: W^X-Proben)', True, 'PR_SET_MDWE nicht unterstützt (EINVAL)', False)
+OK   F: aarch64 ohne MDWE: kein BTI-Sonderfall im Filter        
+OK   F: aarch64 mit MDWE: BTI-Sonderfall genau R|X|BTI (mprotect, pkey_mprotect) 
+OK   F: x86_64: nie ein BTI-Sonderfall                          
+OK   F: anderer Fehler als EINVAL -> Abbruch (fail-closed)      
+
+== G: fail-closed ==
+OK   G: Dienst prüft vor jeder PDF-Verarbeitung alle Prüfungen von innen (inner_checks) 
+OK   G: fehlgeschlagene Probe wird als NICHT bestanden gemeldet 
+
+20/21 Tests bestanden

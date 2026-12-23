@@ -1,0 +1,44 @@
+
+== 1: Aufrufpfad im Programmcode ==
+OK   Kein Aufruf von extract_objects/embedded_get und kein Import von pymupdf.__main__ []
+
+== 2: Engine-Wheel ==
+OK   Engine-Wheel vorhanden                                     ['pymupdf-1.28.2-cp314-abi3-win_amd64.whl', 'pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl']
+OK   pymupdf-1.28.2-cp314-abi3-win_amd64.whl: __init__ importiert __main__ nicht 
+OK   pymupdf-1.28.2-cp314-abi3-win_amd64.whl: Version betroffen (1.28.2) – darum wird die Kommandozeile im Programm entfernt 1.28.2
+OK   pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl: __init__ importiert __main__ nicht 
+OK   pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl: Version betroffen (1.28.2) – darum wird die Kommandozeile im Programm entfernt 1.28.2
+
+== 3: Bau (build.py) ==
+OK   PyInstaller schliesst pymupdf.__main__ aus                 
+OK   Dienst-Bau verwendet ENGINE_CLI_EXCLUDE                    
+OK   is_engine_cli_path erkennt .py/.pyc/.pyo, __pycache__/__main__.cpython-*.pyc (2.1.1: übersehen) und fitz []
+OK   is_engine_cli_path: keine Fehltreffer (andere Pakete, __init__, ähnliche Namen) []
+Entfernt (nicht benötigt): 5 Dateien, z. B. _internal/fitz/__main__.pyo, _internal/pymupdf/__main__.py, _internal/pymupdf/__pycache__/__main__.cpython-314.pyc, _internal/pymupdf/__pycache__/__main__.cpython-314.opt-2.pyc, _internal/fitz/__pycache__/__main__.cpython-313.pyc
+OK   prune() entfernt alle Fassungen der Kommandozeile (pymupdf + fitz, inkl. __pycache__) []
+OK   release_cli_problems meldet Fundstellen in Paketlisten (Linux-tar.gz) 
+OK   archive_cli_modules findet pymupdf.__main__ und fitz.__main__ im PYZ-Archiv ['fitz.__main__', 'pymupdf.__main__']
+OK   archive_cli_modules: sauberes Archiv -> keine Funde        
+OK   archive_cli_modules: unlesbares Archiv -> Fehler statt «nicht gefunden» (fail-closed) 
+OK   verify_bundle() prüft Dateien UND das Archiv des Dienstes (Quelltext) 
+OK   build_linux.py prüft das fertige tar.gz (release_cli_problems) 
+
+== 4: flake.nix ==
+OK   flake.nix entfernt pymupdf/fitz __main__.py/.pyc/.pyo und __pycache__/__main__.* Muster nicht gefunden
+OK   flake.nix prüft das beim Bauen (installCheck inkl. __pycache__ und fitz) 
+SKIP NixOS-Paket tatsächlich gebaut und geprüft                 nix ist auf diesem Rechner nicht verfügbar
+
+== 5: Pflichtprüfung im fertigen Dienst ==
+OK   engine_cli_modules prüft pymupdf UND fitz (2.1.1: nur pymupdf) 
+warning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+OK   Entwicklungsumgebung: Kommandozeile wird gefunden (Wheel enthält sie – Prüfung schlägt also wirklich an) ['pymupdf.__main__']
+
+== 6: cve_review.json / cve_check ==
+OK   Eintrag CVE-2026-82035 vorhanden                           
+OK   Version 1.28.2 als betroffen erkannt                       
+OK   als KI-Bewertung markiert, nicht automatisch bestätigt     
+OK   blockiert den Release bis zur Bestätigung                  
+OK   gültige Ausnahme (Begründung, Nachweis, Ablaufdatum)       (True, 'Betroffener Code (pymupdf/__main__.py) ist ab 2.1.1 nicht im Programm; vorher nie aufgerufen. Wechsel auf eine korrigierte PyMuPDF-Version beim nächsten Engine-Bau (PyMuPDF 2.x verlangt Anpassungen). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-22)')
+OK   keine Ausnahme/«nicht erreichbar» gilt ohne Bestätigung des Inhabers []
+
+27/27 Tests bestanden, 1 übersprungen

@@ -1,0 +1,52 @@
+
+== A: Versionen ==
+OK   Festgelegt: PySide6-Essentials = shiboken6                                 6.11.3
+OK   Qt-Laufzeit = festgelegte Version                                          qVersion 6.11.3, festgelegt 6.11.3
+OK   QLibraryInfo = PySide6 = shiboken6 = Qt                                    ('6.11.3', '6.11.3', '6.11.3')
+OK   Installierte Pakete = festgelegt                                           
+OK   Keine zweite Qt-Bindung/kein PySide6-Addons installiert                    []
+
+== B: CVE-2026-105924 praktisch ==
+OK   Präpariertes CBOR (URL-Tag, leer) -> JSON: kein Absturz                    Code 0 typ Type.Url | json ok ''
+SKIP Präparierte Plugin-Datei + QT_DEBUG_PLUGINS                                nur unter Linux mit gcc (ELF-Note)
+SKIP Gegenprobe mit Qt 6.12.0                                                   PDFEDITOR_QT_GEGENPROBE_PY nicht gesetzt
+
+== C: CVE-Liste mit Versionsbereichen ==
+OK   CVE-2026-105924: 6.11.2 und 6.12.0 betroffen, 6.11.3 / 6.12.1 / 6.8.10 nicht 
+OK   CVE-2026-15037: 6.11.3 betroffen, 6.12.0 nicht                             
+OK   Leere Bereichsliste: Fehler statt «nicht betroffen»                        
+OK   Qt 6.11.3: offen nur CVE-2026-15037 (Qt XML), -116337 (Qt Network), -118968 (Qt Multimedia), alle mit Ausnahme (['CVE-2026-116337', 'CVE-2026-118968', 'CVE-2026-15037'], ['KI-gestützte Bewertungen ohne Bestätigung durch den Inhaber
+OK   Gegenprobe Qt 6.12.0: CVE-2026-105924 (Qt Core) aufgeführt, ohne Ausnahme  ['CVE-2026-100140', 'CVE-2026-105924', 'CVE-2026-105925', 'CVE-2026-110944', 'CVE-2026-111487', 'CVE-2026-114366', 'CVE-
+OK   Qt 6.12.1: keine bekannte Lücke aus der Liste                              []
+OK   Jede Qt-Ausnahme betrifft ein Modul, das im Bundle verboten ist            (['Qt3D', 'Qt5Compat', 'QtHttpServer', 'QtMultimedia', 'QtNetwork', 'QtWebSockets', 'QtXml'], [])
+OK   Kein Qt-Core/Gui/Widgets-Eintrag mit Ausnahme (diese Module sind immer im Programm) 
+OK   Jeder Qt-Eintrag mit Versionsbereichen, Quelle, Erreichbarkeits-Begründung 
+
+== D: Bundle-Regeln (build.py) ==
+Entfernt (nicht benötigt): 27 Dateien, z. B. _internal/PySide6/plugins/generic/qtuiotouchplugin.dll, _internal/PySide6/plugins/iconengines/qsvgicon.dll, _internal/PySide6/plugins/imageformats/qgif.dll, _internal/PySide6/plugins/imageformats/qicns.dll, _internal/PySide6/plugins/imageformats/qico.dll, _internal/PySide6/plugins/imageformats/qjpeg.dll, _internal/PySide6/plugins/imageformats/qpdf.dll, _internal/PySide6/plugins/imageformats/qsvg.dll
+OK   Nur das Plattform-Plugin qwindows bleibt (keine Bildformat-, SVG-, Icon-, TLS-Plugins) ['Qt6Core.dll', 'Qt6Gui.dll', 'Qt6PrintSupport.dll', 'Qt6Widgets.dll', 'plugins/platforms/qwindows.dll']
+OK   Nicht benötigte Qt-Module entfernt (Svg, Xml, Network, Pdf, Qml, Sql, opengl32sw) ['Qt6Core.dll', 'Qt6Gui.dll', 'Qt6PrintSupport.dll', 'Qt6Widgets.dll', 'plugins/platforms/qwindows.dll']
+OK   Danach keine unerwarteten Plugins, keine verbotenen Dateien                
+OK   Später hinzugekommenes Plugin wird erkannt (Build bricht ab)               
+OK   Linux-Testbuild: Plattform-Plugins des Systems erlaubt, Bildleser-Plugins trotzdem nicht 
+OK   Selbsttest des fertigen Programms: gültiger Bericht ok, jede Abweichung bricht den Build ab []
+OK   Versionsmischung erkannt (Qt6Gui 6.12.0, qjpeg 6.10.1), Laufzeit-DLLs nicht beanstandet ['_internal/PySide6/Qt6Gui.dll hat Version 6.12.0.0 statt Qt 6.11.3', '_internal/PySide6/plugins/imageformats/qjpeg.dll 
+OK   Byte-Vergleich mit installiertem PySide6: gleich ok, abweichend erkannt    ['_internal/PYSIDE6/QT/LIB/LIBQT6CORE.SO.6 weicht von der installierten Version ab (SHA-256)']
+SKIP Echte Windows-DLLs (pefile)                                                PDFEDITOR_QT_WHEEL_DIR nicht gesetzt
+
+== E: Bildformate (am Inhalt erkannt, im PDF-Dienst dekodiert) ==
+FAIL PNG, JPEG, BMP, GIF, TIFF: am Inhalt erkannt und im Dienst dekodiert       [('PNG', 'SecurityError: Der PDF-Dienst ist nicht verfügbar.'), ('JPEG', 'SecurityError: Der PDF-Dienst ist nicht verfüg
+OK   SVG/TGA/WebP/ICO/XPM/PPM/XBM/PGM abgewiesen – auch unter dem Namen .png (16 Dateien) 16
+OK   Beschädigtes PNG: im Dienst abgewiesen                                     
+OK   Oberfläche liest keine fremden Bilddateien mit Qt (kein QImage(datei)/QImageReader(datei)/QPixmap(datei)) 
+
+== F: Oberfläche ==
+This plugin does not support propagateSizeHints()
+OK   Hauptfenster startet und ist sichtbar                                      
+OK   Menüleiste: Menüs mit Einträgen                                            ['Datei', 'Bearbeiten', 'Einfügen', 'Seiten', 'Werkzeuge', 'Ansicht', 'Hilfe']
+OK   Werkzeugleisten mit Aktionen                                               4 Leisten, 49 Aktionen
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/qt_test.py", line 439, in <module>
+    pms = [w.view.items[i].pixmap() for i in range(3)]
+           ~~~~~~~~~~~~^^^
+IndexError: list index out of range

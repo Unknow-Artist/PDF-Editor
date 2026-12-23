@@ -132,6 +132,23 @@ code = r'''
 import os, sys, json
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, %(root)r)
+# ab 2.1.2: eigene Einstellungen des Prüfstands (INI im Temp-Ordner) statt der echten Registry des Benutzers;
+# vorher landeten die Test-PDFs in dessen Liste «Zuletzt geöffnet». Muss vor dem Import von pdf_editor laufen.
+# Bewusst NICHT testsupport importieren: das schaltet die geschützte Ansicht ab, die dieser Test ohne Hilfe prüft.
+import tempfile
+import PySide6.QtCore as _qc
+_real_qsettings, _sdir = _qc.QSettings, tempfile.mkdtemp(prefix="pdfeditor-settings-")
+
+
+class _TestSettings(_real_qsettings):
+    def __init__(self, *a, **k):
+        if len(a) == 2 and not k and all(isinstance(x, str) for x in a):
+            super().__init__(os.path.join(_sdir, "{}-{}.ini".format(*a)), _real_qsettings.Format.IniFormat)
+        else:
+            super().__init__(*a, **k)
+
+
+_qc.QSettings = _TestSettings
 import security as sec
 import pdf_editor as pe
 from PySide6.QtWidgets import QApplication, QMessageBox

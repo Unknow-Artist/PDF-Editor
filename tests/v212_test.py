@@ -8,6 +8,8 @@
      Bindestrich -> U+00AD; Suchen/Kopieren in der gespeicherten PDF lieferte andere Zeichen)
   C. Quellmodus unter Windows (sandbox.py, pdf_service.py): Dienst startet ohne venv-Weiterleiter
   D. Seiteninformation meldet den Grund, wenn Textblöcke nicht bearbeitbar sind (text_status, echter Dienst)
+  E. Befunde der unabhängigen Abschlussprüfung (Phase 7): Multimedia-Anmerkungen, /OpenAction-Array mit Aktion,
+     Bereinigen nach «Alle Treffer schwärzen» (gelöschte Objekte)
 Aufruf: python tests/v212_test.py
 """
 import os
@@ -206,6 +208,126 @@ if sys.platform == "win32":
           or "CREATE_NO_WINDOW |" not in open(os.path.join(ts.ROOT, "sandbox.py"), encoding="utf-8").read())
 else:
     ts.skip("Quellmodus unter Windows", "nur unter Windows")
+
+print("\n== E: Abschlussprüfung Phase 7 (N-1 Multimedia-Anmerkungen, N-2 gelöschte Objekte, N-3 /OpenAction-Array) ==")
+SAN = dict(engine.SANITIZE_DEFAULTS)
+
+
+def sanitized(raw):
+    """Bereinigen wie im Dienst, speichern, neu öffnen: (Bericht, verify_clean, aktive Inhalte ohne Links, Rohdaten)"""
+    d = fz.open("pdf", raw)
+    rep = engine.sanitize(d, SAN)
+    saved = d.tobytes(garbage=3)
+    d2 = fz.open("pdf", saved)
+    act = {k: v for k, v in engine.active_content(d2).items() if k != "Webadresse (Link)"}
+    return rep, engine.verify_clean(d2, SAN), act, saved
+
+
+def annots_pdf(subtypes):
+    o = {1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+         3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [%s] >>"
+            % " ".join("%d 0 R" % (5 + i) for i in range(len(subtypes))),
+         4: b"<< /Length 0 >>\nstream\n\nendstream"}
+    for i, st in enumerate(subtypes):
+        o[5 + i] = "<< /Type /Annot /Subtype /%s /Rect [0 0 10 10] >>" % st
+    return raw_pdf(o)
+
+
+for st in ("RichMedia", "3D", "Screen", "Movie", "Sound"):
+    raw = annots_pdf([st])
+    check("N-1 Vorher: %s-Anmerkung wird als Multimedia erkannt" % st,
+          "Multimedia/3D-Inhalt" in engine.active_content(fz.open("pdf", raw)))
+    rep, left, act, saved = sanitized(raw)
+    check("N-1 Bereinigen entfernt die %s-Anmerkung (keine aktiven Inhalte, nichts offen, nicht in der Datei)" % st,
+          not act and not rep["rest"] and not left and (b"/Subtype /" + st.encode()) not in saved
+          and (b"/Subtype/" + st.encode()) not in saved, (act, rep["rest"], left))
+rep, left, act, saved = sanitized(annots_pdf(["RichMedia", "Screen", "Movie", "Sound", "3D"]))
+check("N-1 Alle fünf Multimedia-Anmerkungen zusammen entfernt, Seite bleibt erhalten",
+      not act and fz.open("pdf", saved).page_count == 1 and not list(fz.open("pdf", saved)[0].annots()), act)
+# Restprüfung muss ein übrig gebliebenes Multimedia-Objekt auch melden (Gegenprobe der neuen Meldung)
+d = fz.open("pdf", annots_pdf(["Movie"]))
+check("N-1 Restprüfung kennt «Multimedia/3D-Inhalt» (verify_clean meldet es, solange es vorhanden ist)",
+      any("Multimedia" in x for x in engine.verify_clean(d, SAN)), engine.verify_clean(d, SAN))
+# harmlose Anmerkungen bleiben
+o = {1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+     3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [5 0 R] >>",
+     4: b"<< /Length 0 >>\nstream\n\nendstream",
+     5: "<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (Notiz) >>"}
+rep, left, act, saved = sanitized(raw_pdf(o))
+check("N-1 Gegenprobe: eine normale Textanmerkung bleibt beim Bereinigen erhalten",
+      [a.info["content"] for a in fz.open("pdf", saved)[0].annots()] == ["Notiz"])
+
+# N-3: /OpenAction als Array, das auf eine Aktion statt auf eine Seite zeigt
+o = {1: "<< /Type /Catalog /Pages 2 0 R /OpenAction [5 0 R] >>", 2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+     3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+     4: b"<< /Length 0 >>\nstream\n\nendstream", 5: "<< /S /Launch /F (cmd.exe) >>"}
+rep, left, act, saved = sanitized(raw_pdf(o))
+check("N-3 /OpenAction [Verweis auf Aktion] wird entfernt (nichts offen, kein Launch in der Datei)",
+      not act and not rep["rest"] and not left and b"Launch" not in saved, (act, rep["rest"], left))
+o[1] = "<< /Type /Catalog /Pages 2 0 R /OpenAction [3 0 R /Fit] >>"
+d = fz.open("pdf", raw_pdf(o))
+engine.remove_active_content(d)
+check("N-3 Gegenprobe: ein echtes Sprungziel [Seite /Fit] bleibt als /OpenAction erhalten",
+      d.xref_get_key(d.pdf_catalog(), "OpenAction")[0] == "array", d.xref_get_key(d.pdf_catalog(), "OpenAction"))
+
+# N-2: «Alle Treffer schwärzen» (purge_term löscht Objekte) und danach Bereinigen
+SECRET = "TOPSECRET4711"
+d = fz.open()
+pg = d.new_page()
+pg.insert_text((72, 100), "Vertraulich " + SECRET, fontsize=12)
+pg.insert_link({"kind": fz.LINK_URI, "from": fz.Rect(72, 90, 200, 105), "uri": "http://x/?q=" + SECRET})
+pg.add_text_annot((300, 300), "Kommentar " + SECRET)
+pg.add_freetext_annot(fz.Rect(300, 400, 500, 440), "Freitext " + SECRET)
+d.set_toc([[1, "Kapitel " + SECRET, 1]])
+d.set_metadata({"title": "T " + SECRET, "author": SECRET})
+d.set_xml_metadata("<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+                   "<rdf:Description><dc:title xmlns:dc='http://purl.org/dc/elements/1.1/'>%s</dc:title></rdf:Description>"
+                   "</rdf:RDF></x:xmpmeta>" % SECRET)
+d.embfile_add("anlage-%s.txt" % SECRET, ("Inhalt " + SECRET).encode())
+engine.redact_rects(pg, [fz.Rect(h) + (-1, -1, 1, 1) for h in pg.search_for(SECRET)])
+engine.purge_term(d, SECRET)
+freed = 0
+for x in range(1, d.xref_length()):
+    try:
+        d.xref_object(x, compressed=False)
+    except Exception:
+        freed += 1
+check("N-2 Vorbedingung: purge_term hinterlässt gelöschte Objekte (%d)" % freed, freed > 0)
+try:
+    rep = engine.sanitize(d, SAN)
+    err = None
+except Exception as ex:
+    rep, err = None, ex
+check("N-2 Bereinigen nach «Alle Treffer schwärzen» bricht nicht ab", err is None, err)
+if rep is not None:
+    saved = d.tobytes(garbage=3, deflate=1)
+    d2 = fz.open("pdf", saved)
+    raw_all = saved + b"".join((d2.xref_stream(x) or b"") for x in range(1, d2.xref_length()) if d2.xref_is_stream(x))
+    check("N-2 Danach: nichts offen, Geheimnis nirgends in der gespeicherten Datei, XMP und Eigenschaften leer",
+          not rep["rest"] and not engine.verify_clean(d2, SAN) and SECRET.encode() not in raw_all
+          and not (d2.get_xml_metadata() or "").strip(), rep["rest"])
+
+# Gegenprobe zu N-2: sanitize meldet weiterhin jeden anderen Fehler (kein Verschlucken)
+bad = fz.open("pdf", raw_pdf({1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                              3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+                              4: b"<< /Length 0 >>\nstream\n\nendstream"}))
+real = bad.xref_object
+
+
+def boom(x, *a, **k):
+    if x == 3:
+        raise RuntimeError("code=7: kaputt")
+    return real(x, *a, **k)
+
+
+bad.xref_object = boom
+try:
+    engine._scrub_objects(bad, True, True)
+    raised = False
+except engine.SecurityError:
+    raised = True
+check("N-2 Gegenprobe: ein anderer Fehler als «gelöschtes Objekt» bricht die Bereinigung ab (SecurityError)", raised)
+
 
 print("\n== D: Seiteninformation meldet den Grund (echter Dienst) ==")
 import client  # noqa: E402

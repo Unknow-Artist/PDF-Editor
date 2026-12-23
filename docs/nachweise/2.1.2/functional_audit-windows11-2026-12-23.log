@@ -1,0 +1,173 @@
+
+== A: Speichern und Datenintegrität ==
+OK   A0 Dokument geöffnet, nicht geschützt                      
+OK   A1 Voller Datenträger: Speichern meldet Misserfolg         False
+OK   A1 Original unverändert (SHA-256)                          
+OK   A1 Keine Zwischendatei zurückgeblieben                     []
+OK   A1 Benutzer wird gewarnt, Hinweis «nicht verändert»        [('warning', 'Speichern nicht möglich: No space left on device\n\nDie vorhandene Datei wurde nicht verändert.')]
+OK   A1 Dokument bleibt als «geändert» markiert (keine falsche Erfolgsmeldung) 
+OK   A2 Absturz-Prozess endete hart (Exitcode 9)                9
+OK   A2 Zieldatei nach Absturz unverändert (SHA-256)            
+OK   A2 Zieldatei weiterhin lesbar und vollständig              
+OK   A2 Zwischendatei des Absturzes ist als eigener Rest erkennbar ['.~pdfeditor-icv7ju07.tmp']
+OK   A2 Aufräumen entfernt nur den Rest (Original und andere Dateien bleiben) []
+OK   A3 Schreibgeschützte Datei: Misserfolg gemeldet            False
+OK   A3 Original unverändert                                    
+OK   A3 Keine Zwischendatei                                     []
+OK   A4 Leere Zieldatei wird mit gültiger PDF überschrieben     
+OK   A4 Ergebnis ist lesbar, enthält die Notiz und alle Seiten  3
+OK   A5 Ziel ist ein Ordner: Misserfolg gemeldet, Ordner unverändert False
+OK   A6 Speichern unter neuem Namen                             
+OK   A6 Originaldatei unverändert                               
+OK   A6 Erneut öffnen: 3 Seiten, Notiz vorhanden, nicht geschützt 
+OK   A7 Überschreiben der eigenen Datei klappt                  
+OK   A7 Datei hat sich geändert und enthält beide Notizen       
+OK   A7 Keine Zwischendateien nach erfolgreichem Speichern      []
+
+== B: Rückgängig/Wiederholen für jede Bearbeitungsart ==
+OK   B Leere Seite einfügen: ändert das Dokument                
+OK   B Leere Seite einfügen: Rückgängig-Eintrag angelegt        
+OK   B Leere Seite einfügen: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Leere Seite einfügen: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Seite duplizieren: ändert das Dokument                   
+OK   B Seite duplizieren: Rückgängig-Eintrag angelegt           
+OK   B Seite duplizieren: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Seite duplizieren: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Seite drehen: ändert das Dokument                        
+OK   B Seite drehen: Rückgängig-Eintrag angelegt                
+OK   B Seite drehen: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Seite drehen: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Notiz: ändert das Dokument                               
+OK   B Notiz: Rückgängig-Eintrag angelegt                       
+OK   B Notiz: Rückgängig stellt den Zustand vorher exakt her    
+OK   B Notiz: Wiederholen stellt den Zustand nachher exakt her  
+OK   B Markierung: ändert das Dokument                          
+OK   B Markierung: Rückgängig-Eintrag angelegt                  
+OK   B Markierung: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Markierung: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Freihand: ändert das Dokument                            
+OK   B Freihand: Rückgängig-Eintrag angelegt                    
+OK   B Freihand: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Freihand: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Linie/Pfeil: ändert das Dokument                         
+OK   B Linie/Pfeil: Rückgängig-Eintrag angelegt                 
+OK   B Linie/Pfeil: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Linie/Pfeil: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Form (Rechteck): ändert das Dokument                     
+OK   B Form (Rechteck): Rückgängig-Eintrag angelegt             
+OK   B Form (Rechteck): Rückgängig stellt den Zustand vorher exakt her 
+OK   B Form (Rechteck): Wiederholen stellt den Zustand nachher exakt her 
+OK   B Formularfeld: ändert das Dokument                        
+OK   B Formularfeld: Rückgängig-Eintrag angelegt                
+OK   B Formularfeld: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Formularfeld: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Seitenzahlen: ändert das Dokument                        
+OK   B Seitenzahlen: Rückgängig-Eintrag angelegt                
+OK   B Seitenzahlen: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Seitenzahlen: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Wasserzeichen: ändert das Dokument                       
+OK   B Wasserzeichen: Rückgängig-Eintrag angelegt               
+OK   B Wasserzeichen: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Wasserzeichen: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Lesezeichen: ändert das Dokument                         
+OK   B Lesezeichen: Rückgängig-Eintrag angelegt                 
+OK   B Lesezeichen: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Lesezeichen: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Bild/Stempel: ändert das Dokument                        
+OK   B Bild/Stempel: Rückgängig-Eintrag angelegt                
+OK   B Bild/Stempel: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Bild/Stempel: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Seite löschen: ändert das Dokument                       
+OK   B Seite löschen: Rückgängig-Eintrag angelegt               
+OK   B Seite löschen: Rückgängig stellt den Zustand vorher exakt her 
+OK   B Seite löschen: Wiederholen stellt den Zustand nachher exakt her 
+OK   B Rückgängig-Speicher begrenzt                             14
+OK   B Alles rückgängig = Ausgangsdokument (3 Seiten, nur Originaltext) 
+OK   B Alles wiederholt = Endzustand                            
+
+== C: Kompatibilität ==
+OK   C PDF-1.3: öffnen und Seite 1 darstellen                   2 Seiten
+OK   C PDF-1.3: bearbeiten und speichern                        
+OK   C PDF-1.3: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (2, True, True)
+OK   C PDF-1.4: öffnen und Seite 1 darstellen                   2 Seiten
+OK   C PDF-1.4: bearbeiten und speichern                        
+OK   C PDF-1.4: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (2, True, True)
+OK   C PDF-1.7: öffnen und Seite 1 darstellen                   2 Seiten
+OK   C PDF-1.7: bearbeiten und speichern                        
+OK   C PDF-1.7: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (2, True, True)
+OK   C PDF-2.0: öffnen und Seite 1 darstellen                   2 Seiten
+OK   C PDF-2.0: bearbeiten und speichern                        
+OK   C PDF-2.0: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (2, True, True)
+OK   C Gescannt: öffnen und Seite 1 darstellen                  1 Seiten
+OK   C Gescannt: bearbeiten und speichern                       
+OK   C Gescannt: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (1, True, True)
+OK   C Gescannt: Bild nach dem Speichern noch vorhanden         
+OK   C Formular: geöffnet                                       
+OK   C Formular: Felder ausfüllen                               
+OK   C Formular: speichern                                      
+OK   C Formular: Werte nach dem Speichern erhalten              {'name': 'Max Muster', 'haken': 'Yes'}
+OK   C Eingebettete Schrift: öffnen und Seite 1 darstellen      1 Seiten
+OK   C Eingebettete Schrift: bearbeiten und speichern           
+OK   C Eingebettete Schrift: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (1, True, True)
+OK   C Verschluesselt richtiges Passwort: öffnen und Seite 1 darstellen 1 Seiten
+OK   C Verschluesselt richtiges Passwort: bearbeiten und speichern 
+OK   C Verschluesselt richtiges Passwort: Passwortschutz bleibt nach dem Speichern erhalten (Datei verlangt weiter ein Passwort) needs_pass=True
+OK   C Verschluesselt richtiges Passwort: gespeicherte Datei lässt sich mit dem Passwort öffnen 
+OK   C Verschluesselt richtiges Passwort: gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (1, True, True)
+OK   C Verschlüsselt: falsches Passwort wird abgelehnt (nicht geöffnet) False
+OK   C Verschlüsselt: Programm fragt nach falschem Passwort erneut (3 Abfragen) 4
+OK   C Verschlüsselt: Abbruch der Passwortabfrage öffnet nicht  (False, 1)
+OK   C Abgeschnittene PDF: kein Absturz, Dienst danach benutzbar False
+OK   C Fremd-PDF 0 (2 Seiten): öffnen und Seite 1 darstellen    2 Seiten
+OK   C Fremd-PDF 0 (2 Seiten): bearbeiten und speichern         
+OK   C Fremd-PDF 0 (2 Seiten): gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (2, True, True)
+OK   C Fremd-PDF 0: Text vor/nach dem Bearbeiten gleich (Notiz ausgenommen) 4543/4543 Zeichen
+OK   C Fremd-PDF 1 (22 Seiten): öffnen und Seite 1 darstellen   22 Seiten
+OK   C Fremd-PDF 1 (22 Seiten): bearbeiten und speichern        
+OK   C Fremd-PDF 1 (22 Seiten): gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (22, True, True)
+OK   C Fremd-PDF 1: Text vor/nach dem Bearbeiten gleich (Notiz ausgenommen) 36309/36309 Zeichen
+OK   C Fremd-PDF 2 (6 Seiten): öffnen und Seite 1 darstellen    6 Seiten
+OK   C Fremd-PDF 2 (6 Seiten): bearbeiten und speichern         
+OK   C Fremd-PDF 2 (6 Seiten): gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (6, True, True)
+OK   C Fremd-PDF 2: Text vor/nach dem Bearbeiten gleich (Notiz ausgenommen) 13485/13485 Zeichen
+OK   C Fremd-PDF 3 (3 Seiten): öffnen und Seite 1 darstellen    3 Seiten
+OK   C Fremd-PDF 3 (3 Seiten): bearbeiten und speichern         
+OK   C Fremd-PDF 3 (3 Seiten): gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (3, True, True)
+OK   C Fremd-PDF 3: Text vor/nach dem Bearbeiten gleich (Notiz ausgenommen) 3647/3647 Zeichen
+OK   C Fremd-PDF 4 (11 Seiten): öffnen und Seite 1 darstellen   11 Seiten
+OK   C Fremd-PDF 4 (11 Seiten): bearbeiten und speichern        
+OK   C Fremd-PDF 4 (11 Seiten): gespeicherte Datei – Seitenzahl gleich, Text erhalten, Notiz vorhanden (11, True, True)
+OK   C Fremd-PDF 4: Text vor/nach dem Bearbeiten gleich (Notiz ausgenommen) 3098/3098 Zeichen
+
+== D: Stabilität ==
+OK   D 300 Seiten: öffnen                                       2.5 s
+OK   D 300 Seiten: Öffnen unter 120 s                           2.5 s
+OK   D 300 Seiten: letzte Seite darstellen                      0.01 s
+OK   D 300 Seiten: bearbeiten + speichern                       2.2 s
+OK   D 40x Öffnen/Darstellen hintereinander ohne Fehler         40/40 in 1.0 s
+OK   D Speicherzuwachs der Oberfläche nach 40x Öffnen unter 200 MB 2 MB
+OK   D 150 Bearbeitungsschritte hintereinander ohne Fehler      0 Fehler, 3.1 s
+OK   D Rückgängig-Speicher bleibt begrenzt (30 Einträge, Grenze 30) 
+OK   D Speichern nach 150 Schritten                             
+
+== E: Funktionen ohne eigene Prüfung in den übrigen Tests ==
+OK   E1 Suche: Treffer auf der richtigen Seite                  [2]
+OK   E1 Suche: 4 Treffer, «Weiter» läuft ringförmig             4
+OK   E1 Suche: Reihenfolge 0,1,2,3,0                            [0, 1, 2, 3, 0]
+OK   E1 Suche ohne Treffer: leere Trefferliste, kein Fehler     
+OK   E2 Kommentarliste enthält die Notiz                        ({'items': [{'pno': 1, 'xref': 16, 'rect': [150.0, 300.0, 166.0, 316.0], 'type': 0, 'type_name': 'Text', 'who': '', 'con
+OK   E3 Lesezeichen löschen entfernt Eintrag samt Unterkapitel, «Kapitel B» bleibt [(1, 'Kapitel B')]
+OK   E4 Markierung gesetzt                                      
+OK   E4 Alle Schwärzungs-Markierungen entfernt                  
+OK   E4 Speichern nach dem Entfernen der Markierungen klappt ohne Schwärzungs-Rückfrage 
+OK   E4 Text der Seite 1 unverändert (nichts geschwärzt)        
+OK   E5 Verschlüsselte PDF mit Passwort geöffnet                
+OK   E5 Passwortschutz entfernen und speichern                  
+OK   E5 Gespeicherte Datei verlangt kein Passwort mehr und enthält den Text 
+OK   E6 Mit Passwort schützen: geschützte Kopie wurde geschrieben 
+OK   E6 Kopie verlangt ein Passwort                             1
+OK   E6 Kopie lässt sich mit dem Passwort öffnen und enthält den Text 
+OK   E6 Original (ungeschützt) bleibt unverändert               
+SKIP E7 Drucken                                                 kein Drucker/Druckdialog in der Testumgebung – nicht getestet
+
+160/160 Tests bestanden, 1 übersprungen

@@ -1,0 +1,81 @@
+
+== A: Abhängigkeitsdateien ==
+OK   Alle Pakete mit fester Version (==), keine fremden Quellen/Optionen []
+OK   Jedes Paket mit SHA-256-Hash                               []
+OK   Direkte und indirekte Abhängigkeiten vollständig festgelegt (inkl. pip, Engine-Werkzeuge) set()
+OK   PDF-Engine NICHT aus PyPI (pymupdf nicht in requirements.txt) ['PySide6-Essentials', 'shiboken6', 'fonttools']
+OK   build.bat: pip zuerst aus requirements-pip.txt, alles mit --require-hashes 
+OK   build.bat: Engine in eigener Umgebung (.venv-engine) bauen, nur geprüftes Wheel installieren 
+OK   build.bat: kein anderer Paket-Index (--index-url/--extra-index-url/--find-links) 
+OK   Python-Bereich in build.bat ((3, 11)–(3, 14)) passt zu allen Laufzeitpaketen []
+
+== B: Getestete Versionen = festgelegte Versionen ==
+OK   Tests laufen mit genau den festgelegten Laufzeit-Versionen []
+OK   «python -I build.py --engine-status» (wie build.bat) läuft ohne Absturz Gehärtete PDF-Engine vorhanden: pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl (MuPDF 1.28.7, gebaut 2026-12-14T20:16:04+00:00).
+
+OK   cve_check.load_engine_lock() ohne Projektordner im Arbeitsverzeichnis dict
+
+OK   update_check.load_engine_lock() ohne Projektordner im Arbeitsverzeichnis dict
+
+OK   engine-build.lock.json vorhanden, Wheel mit passendem SHA-256 pymupdf-1.28.2-cp313-abi3-linux_x86_64.whl
+OK   Gehärtete Engine: PyMuPDF 1.28.2 / MuPDF 1.28.7 (Lock: 1.28.7) 
+OK   Installierte Engine-Bibliotheken byte-gleich mit dem geprüften Wheel []
+OK   Lock: kein --reuse-wheel, JavaScript aus, PDFED-001, Korrekturen nachgewiesen 
+OK   Lock: Korrektur PDFED-002 (gedrehter Text) vermerkt und beim Bau geprüft [0.004996514059958169, 0.00497714772639244]
+OK   Installierte Engine zeichnet gedrehten Text richtig (PDFED-002) 
+OK   build.py verlangt PDFED-001 und PDFED-002 (ab 2.1.2 unter Windows auch PDFED-003) für ein vorhandenes Engine-Wheel ('PDFED-001', 'PDFED-002')
+OK   --engine-status: Wheel ohne PDFED-002 -> Neubau, mit PDFED-002 -> kein Neubau (1, 0)
+OK   Lock: FreeType 2.15.0 (Override, Commit geprüft)           2.15.0
+
+== C: CVE-Prüfung (cve_check.py) ==
+OK   Versionsbereiche (einfach, mehrere Zweige, gfm-Suffix, libjpeg-Format) 
+OK   Schweregrad aus CVSS                                       
+OK   Ausnahme gültig nur vollständig, begründet, mit Nachweis, ≤ 365 Tage, nicht in der Zukunft {}
+OK   Hohe Lücke ohne Ausnahme: Release blockiert, normaler Build nur Warnung (Exit-Code 1, nicht 0) []
+OK   Mittlere Lücke: aufgeführt, blockiert nicht; behobene Lücke: nicht aufgeführt 
+OK   Hohe Lücke mit gültiger, begründeter Ausnahme: Release erlaubt 
+OK   …mit abgelaufener Ausnahme: blockiert UND als Problem gemeldet ['Ungültige Ausnahme für CVE-2026-0001 (mupdf): Ausnahme abgelaufen am 2026-11-01']
+OK   Ungültige Ausnahme an mittlerer Lücke: trotzdem Problem (Release blockiert) ['Ungültige Ausnahme für CVE-2026-0002 (mupdf): Ausnahme unvollständig (owner)']
+OK   Backport: Korrektur-Commit im Build nachgewiesen -> behoben; sonst kritisch/blockiert ([{'id': 'CVE-2026-0010', 'component': 'mupdf', 'version': '1.28.2', 'severity': 'critical', 'status': 'behoben (Korrektur-Commit enthalten)', 'blocking': False, 'reachable': None, 'note': 'Korrektur aaaaaaaaaaaa im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)', 'source': 'cve_review.json
+OK   Kritische Lücke in nicht eingebauter Bibliothek (MuJS): «nicht enthalten», blockiert nicht [{'id': 'CVE-2026-0011', 'component': 'mujs', 'version': '1.3.8', 'severity': 'critical', 'status': 'nicht enthalten', 'blocking': False, 'reachable': False, 'note': 'Bibliothek ist im Programm nicht eingebaut ()', 'source': 'cve_review.json'}]
+OK   Eingebauter Bestandteil ohne Prüfvermerk / mit unbekannter Version: Problem, Release blockiert ['extract unbekannt: kein Prüfvermerk in cve_review.json (ungeprüft)']
+OK   Prüfvermerk für andere Version: Problem (neue Version ungeprüft) ['mupdf: Version 1.28.2 nicht geprüft (Prüfvermerk für 1.28.1)']
+OK   Prüfvermerk älter als 90 Tage: Problem                     ['mupdf: Prüfvermerk älter als 90 Tage (2026-01-01) – erneut gegen NVD/OSV/Hersteller prüfen']
+OK   Prüfdatum der Liste in der Zukunft: Problem                ['cve_review.json: Prüfdatum «reviewed» liegt in der Zukunft (2027-01-01)']
+OK   Python-Zweig ohne geprüften Sicherheitsstand: Problem      ['python 3.12.9: Zweig 3.12 nicht geprüft bzw. ohne aktuelle Windows-Sicherheitsversionen ()']
+OK   OSV per Commit: neue, unbewertete Lücke blockiert; bereits bewertete nicht doppelt ['CVE-2026-9999']
+OK   OSV-Abfrage fehlgeschlagen: Problem, Release blockiert     
+OK   PyPI/OSV meldet Lücke (unbekannter Schweregrad): blockiert; doppelt/zurückgezogen nur einmal bzw. nicht [{'id': 'CVE-2026-1703', 'aliases': ['GHSA-6vgw-5pg2-w6jp', 'CVE-2026-1703'], 'component': 'pip', 'version': '25.1.1', 'severity': 'unknown', 'status': 'offen', 'blocking': True, 'reachable': None, 'fixed_in': ['26.0'], 'source': 'pypi.org (OSV)', 'note': 'PyPI/OSV meldet eine Lücke (Schweregrad nic
+OK   …mit begründeter Ausnahme für diese CVE: erlaubt           ([{'id': 'CVE-2026-1703', 'aliases': ['GHSA-6vgw-5pg2-w6jp', 'CVE-2026-1703'], 'component': 'pip', 'version': '25.1.1', 'severity': 'unknown', 'status': 'Ausnahme', 'blocking': False, 'reachable': None, 'fixed_in': ['26.0'], 'source': 'pypi.org (OSV)', 'note': 'r (code_not_reachable, Timo bis 2027-0
+OK   Online-Abfrage fehlgeschlagen: Release blockiert (fail-closed) ['pip 25.1.1: nicht online geprüft (OSError)', 'Release ohne vollständige Online-Prüfung – nicht erlaubt (fail-closed)']
+OK   Release mit --offline: blockiert, nie «vollständig»        
+OK   Normaler Build ohne Netz: läuft weiter, aber UNVOLLSTÄNDIG (Exit-Code 1, kein Erfolg) 
+OK   Vollständige, saubere Prüfung: Exit-Code 0                 []
+OK   Beschädigte cve_review.json: Fehler statt stiller Erfolg   
+OK   Formal ungültige Einträge werden gemeldet                  
+OK   Echte Liste formal gültig, alle eingebauten Bestandteile geprüft (ausser Python-Zweig der Testumgebung) ['python 3.13.18: Zweig 3.13 nicht geprüft bzw. ohne aktuelle Windows-Sicherheitsversionen (Release nur mit Python 3.14 >= 3.14.10 (Sicherheitsrelease vom 25.10.2026). 3.11/3.12 erhalten keine Windows-Installationsprogramme mehr (nur Quelltext-Sicherheitsreleases); 3.13 wurde für diese Version nicht
+OK   Release-Sperre: KI-Bewertungen ohne Bestätigung des Inhabers werden gemeldet (O13 offen bis zur Durchsicht) ['CVE-2026-15037 (qt)', 'CVE-2026-116337 (qt)', 'CVE-2026-113679 (harfbuzz)', 'CVE-2026-113680 (harfbuzz)', 'CVE-2026-113679 (qt-harfbuzz)', 'CVE-2026-113680 (qt-harfbuzz)', 'CVE-2026-107080 (openjpeg)', 'CVE-2026-6192 (openjpeg)', 'WS-2026-0126 (openjpeg)', 'CVE-2026-85091 (zlib)', 'CVE-2026-76844 
+OK   CVE-2026-112036 für MuPDF 1.28.7 behoben (kein Befund); für 1.28.6 erkannt 
+OK   CVE-2026-38076 (jbig2dec) über nachgewiesenen Korrektur-Commit behoben {'id': 'CVE-2026-38076', 'component': 'jbig2dec', 'version': '0.20', 'severity': 'high', 'status': 'behoben (Korrektur-Commit enthalten)', 'blocking': False, 'reachable': None, 'note': 'Korrektur cc37d0931aa7 im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)', 'source': 'cve_review.json'}
+OK   FreeType 2.15.0: CVE-2026-95512 nicht mehr zutreffend; mit 2.14.3 erkannt 
+OK   Echte Liste: keine blockierenden Befunde (alle hohen/unbekannten mit gültiger, begründeter Ausnahme) []
+OK   build.py: CVE-Prüfung vor dem Bauen, Ergebnis in SBOM, Engine-Prüfung vorher 
+
+== D: CVE-2026-112036 – behoben und Signier-Funktionen trotzdem gesperrt ==
+OK   Signier-Funktionen der PDF-Engine beim Laden gesperrt      15
+OK   Aufruf (auch Low-Level) wird abgewiesen                    [('pdf_sign_signature', True), ('pdf_sign_signature_with_appearance', True), ('pdf_signature_set_value', True), ('ll_pdf_sign_signature', True), ('ll_pdf_signature_set_value', True)]
+OK   Quelltext ruft keine Signier-Funktion auf                  
+FAIL PDF mit Signaturfeld + Sperre: im Dienst geöffnet, dargestellt, bearbeitet, gespeichert [('critical', 'Der geschützte PDF-Dienst konnte nicht sicher gestartet werden.\n\nDer PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum 
+
+== E: Nicht erreichbare Qt-Lücken ==
+OK   Kein QCborValue/QJsonDocument/QCbor* im Quelltext (CVE-2026-105924, CVE-2026-101201) 
+OK   Kein QtNetwork/QtWebSockets/QtHttpServer/Qt3D/Qt5Compat/QtXml/QtSvg im Quelltext 
+OK   Qt-Module mit Ausnahme in der CVE-Liste sind im Bundle verboten (Build bricht ab) ['Qt3D', 'Qt5Compat', 'QtHttpServer', 'QtMultimedia', 'QtNetwork', 'QtWebSockets', 'QtXml']
+OK   Programm lädt keines dieser Module                         []
+
+== F: Ungewöhnlich grosse PDFs (im Dienst) ==
+FAIL 3000 Seiten: im Dienst geprüft und geöffnet                [('critical', 'Der geschützte PDF-Dienst konnte nicht sicher gestartet werden.\n\nDer PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum 
+FAIL Riesige Seite (14'400 pt): Darstellung auf die Pixel-Grenze verkleinert False
+FAIL 20'000 zusätzliche Objekte: verarbeitet                    [('critical', 'Der geschützte PDF-Dienst konnte nicht sicher gestartet werden.\n\nDer PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum 
+
+60/64 Tests bestanden

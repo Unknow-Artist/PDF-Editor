@@ -1,0 +1,61 @@
+
+== Decoderkette (pdfstreams) ==
+OK   Flate: korrekt, ohne Probleme                              
+OK   Flate abgeschnitten: Teildaten + Problem gemeldet          ['komprimierte Daten abgeschnitten (Ende fehlt)']
+OK   Flate mit Restdaten nach dem Ende: Problem gemeldet (unused_data) ['180 Byte Restdaten nach dem Ende der komprimierten Daten']
+OK   Flate mit Zeilenende danach: kein Problem                  []
+OK   Flate beschädigt: Problem gemeldet                         ['komprimierte Daten fehlerhaft (Error -3 while decompressing data: invalid block type)']
+OK   Flate-Bombe 64 MB bei Grenze 8 MB: abgebrochen (LimitExceeded) 
+OK   ASCII85 (Kurzname) dann Flate                              
+OK   Filterkette ASCII85 + Flate                                []
+OK   Filterkette ASCIIHex + Flate                               []
+OK   LZW (EarlyChange 1)                                        []
+OK   LZW (EarlyChange 0)                                        []
+OK   LZW über Grenze: abgebrochen                               
+OK   RunLength                                                  []
+OK   RunLength ohne Endekennung: Problem gemeldet               ['RunLength-Endekennung fehlt']
+OK   PNG-Prädiktor: alle 5 Zeilentypen                          
+OK   TIFF-Prädiktor 2                                           
+OK   Nicht unterstützter Filter DCTDecode -> Unsupported (nie still als geprüft) 
+OK   Nicht unterstützter Filter JBIG2Decode -> Unsupported (nie still als geprüft) 
+OK   Nicht unterstützter Filter unbekannt -> Unsupported (nie still als geprüft) 
+OK   Zu lange Filterkette -> Unsupported                        
+OK   Prädiktor mit ungewöhnlichen Parametern: kein Absturz      
+OK   Literal-Zeichenkette mit Oktal-Escape wird dekodiert       
+OK   Parser: verschachtelte Objekte                             
+
+== Schwärzungsprüfung: Datenströme ==
+OK   Datenstrom mit PNG-Prädiktor: Begriff gefunden (2.0.0: übersehen) ({'GEHEIMWORT': 40}, [])
+OK   Datenstrom mit Filterkette: Begriff gefunden               ({'GEHEIMWORT': 1}, [])
+OK   Abgeschnittener Datenstrom: Teil durchsucht UND als nicht vollständig geprüft gemeldet ({'GEHEIMWORT': 2986}, ['Datenströme nicht (vollständig) durchsuchbar: komprimierte Daten abgeschnitten (Ende fehlt) – 1 Objekt(e), z. B. 7'])
+OK   Unbekannter/Bild-Filter in Privatdaten: als nicht geprüft gemeldet ['Datenströme nicht (vollständig) durchsuchbar: Filter nicht unterstützt (Filter /DCTDecode) – 1 Objekt(e), z. B. 7']
+OK   Bombe (256 MB) in Privatdaten: abgebrochen und gemeldet, schnell (['Datenströme nicht (vollständig) durchsuchbar: entpackt grösser als 20 MB – 1 Objekt(e), z. B. 7'], '0.0 s')
+OK   Begriff mit Umlaut in Literal-Zeichenkette (Oktal-Escape) gefunden (2.0.0: übersehen) {'Müller': 1}
+OK   Verschlüsselte Datei: eigene Decoderkette auf entschlüsselten Rohdaten ({'GEHEIMWORT': 1}, [])
+
+== Anhänge ==
+OK   Test-PDF mit 1-GB-Anhang-Bombe ist klein                   1044812 Byte
+OK   Anhang-Bombe: «nicht geprüft» mit Dateiname und Grund      {'unchecked': ['Eingebettete Datei «bombe.txt» (entpackt grösser als 50 MB – nicht durchsucht)'], 'items': 0, 'rss0': 141636, 'rss1': 176384}
+OK   Anhang-Bombe (1 GB entpackt): zusätzlicher Spitzenspeicher < 150 MB (2.0.0: vollständig entpackt) +34748 KB (Grenze je Anhang 50 MB)
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/client.py", line 74, in start
+    res, _ = self._call("hello", {"nonce": nonce, "version": ipc.PROTO_VERSION, "canary": canary},
+             ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        b"", 60)
+                        ^^^^^^^^
+  File "/home/user/pdfed-test/project/client.py", line 199, in _call
+    raise ServiceCrashed("Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet "
+                         "(%s). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht."
+                         % (got if isinstance(got, ipc.ProtocolError) else type(got).__name__))
+client.ServiceCrashed: Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/streams_test.py", line 303, in <module>
+    svc.start()
+    ~~~~~~~~~^^
+  File "/home/user/pdfed-test/project/client.py", line 77, in start
+    raise sandbox.SandboxError("Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (%s)."
+                               % ex.message)
+sandbox.SandboxError: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).

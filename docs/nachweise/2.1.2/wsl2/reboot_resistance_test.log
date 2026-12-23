@@ -1,0 +1,17 @@
+
+== Bauliche Vorgabe (plattformunabhängig, gilt für 2.0.1 und 2.0.2) ==
+OK   Dienst-Token erlaubt NUR SeChangeNotifyPrivilege (kein Shutdown-Privileg) {'allowed_privileges': ['SeChangeNotifyPrivilege'], 'shutdown_privilege_allowed': False, 'child_process_blocked': True, 'child_policy_attr': True}
+OK   Shutdown-Privilegien sind als solche erfasst und NICHT in der Positivliste 
+OK   Kindprozess-Sperre aktiv (shutdown.exe wäre ein Kindprozess) {'allowed_privileges': ['SeChangeNotifyPrivilege'], 'shutdown_privilege_allowed': False, 'child_process_blocked': True, 'child_policy_attr': True}
+
+== Quelltext: kein Herunterfahren-AUFRUF im PROGRAMM ==
+OK   Keine Herunterfahren-/Abmelde-Funktion im Programmcode AUFGERUFEN []
+OK   shutdown.exe wird im Programmcode nicht gestartet          []
+
+== Linux-Sandbox (ab 2.1.0) ==
+OK   seccomp: reboot/kexec_load/kexec_file_load NICHT in der Positivliste (Aufruf beendet den Dienst) 
+OK   seccomp: Prozessstart gesperrt (fork/vfork/execve -> Fehler, clone nur Threads) 
+FAIL Dienst-Prüfling in der echten Sandbox: reboot -> von seccomp beendet (kein Neustart) (1, [])
+OK   Linux-Sandbox: Neustart baulich ausgeschlossen (kein Shutdown-Recht, Programmstart gesperrt); Windows-Nachweis am Dienst: Testplan W-REBOOT 
+
+8/9 Tests bestanden

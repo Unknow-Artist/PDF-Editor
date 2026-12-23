@@ -1,0 +1,10 @@
+OK   Test-PDF: alle Geheimnisse vorhanden, 2 Revisionen (Ausgangslage) 2 Revisionen
+OK   Test-PDF: unsichtbarer/weisser/OCR-/Ebenen-Text extrahierbar 
+
+== A) Markieren, Vorschau, Bestätigung ==
+This plugin does not support propagateSizeHints()
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/redaction_test.py", line 227, in <module>
+    assert w.open_file(src)
+           ~~~~~~~~~~~^^^^^
+AssertionError

@@ -1,0 +1,33 @@
+
+== N1: linux-pfade.json enthält nur Ordner der Closure ==
+SKIP N1 mit echtem /nix/store                                   kein /nix/store mit Ordnern und Dateien vorhanden
+
+== N2: memfd / gelöschte Einblendungen ==
+OK   Nur lesbar/schreibbar eingeblendeter memfd ist KEIN Verstoss []
+OK   Ausführbar eingeblendeter memfd bleibt ein Verstoss        ['gelöschte Datei geladen: /memfd:pdfeditor-testdaten (deleted)']
+
+== N3a: Qt-Plugin-Pfade nur innerhalb der Closure ==
+OK   Fremde Plugin-Ordner entfernt, Closure-Ordner (auch über Symlink) behalten ({'QT_PLUGIN_PATH': '/tmp/pdfeditor-nixvm-c1jew6a5/closure/qtwayland/lib/qt-6/plugins:/tmp/pdfeditor-nixvm-c1jew6a5/link-in-closure', 'XDG_CURRENT_DESKTOP': 'KDE'}, ['/tmp/pdfeditor-nixvm-c1jew6a5/sitzung/lib/qt-6/plugins', '/tmp/pdfeditor-nixvm-c1jew6a5/sitzung/lib/qt-6/plugins'])
+OK   Ohne vertrauenswürdige Ordner: keine Plugin-Pfade von aussen {}
+OK   Linux-Paket: Theme-/Stil-Variablen der Sitzung entfernt, Plattformwahl bleibt {'QT_QPA_PLATFORM': 'wayland;xcb'}
+OK   Oberfläche härtet die Qt-Umgebung auch im Linux-Paket (nicht nur «frozen») 
+
+== N3b: Grafiktreiber über Symlinks in den Store ==
+SKIP N3b                                                        kein /nix/store
+
+== N4: Menüeintrag (Suche im Startmenü) und Symbol ==
+OK   Desktop-Datei: Pflichtfelder, Exec mit Datei, PDF-MIME, genau eine Hauptkategorie {'Type': 'Application', 'Version': '1.5', 'Name': 'PDF Editor', 'GenericName': 'PDF-Bearbeitung', 'Comment': 'PDFs lesen, bearbeiten, kommentieren, unterschreiben und schwärzen – offline, mit isoliertem PDF-Dienst', 'Exec': 'pdf-editor %f', 'Icon': 'pdf-editor', 'Terminal': 'false', 'MimeType': 'app
+OK   Symbol: PNG 256x256                                        
+OK   Nix-Paket, install.sh und Linux-Archiv installieren Menüeintrag und Symbol 
+OK   Oberfläche meldet sich unter Wayland als «pdf-editor» (Symbol in der Taskleiste) 
+
+== N5: Unterschrift im Schlüsselbund (Secret Service über secret-tool) ==
+FAIL Ablageort unter Linux: Schlüsselbund                       None
+FAIL Speichern im Schlüsselbund (mit Rücklese-Prüfung)          
+FAIL Laden aus dem Schlüsselbund = gespeicherte Unterschrift    
+FAIL Datenschutz-Dialog sieht die gespeicherte Unterschrift     
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/nixos_vm_test.py", line 227, in <module>
+    envtxt = open(os.path.join(fake_dir, "fake-env")).read()
+             ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pdfeditor-nixvm-c1jew6a5/secret-tool-yip7jpoe/fake-env'

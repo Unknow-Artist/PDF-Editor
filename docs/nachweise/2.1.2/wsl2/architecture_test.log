@@ -1,0 +1,57 @@
+
+== A: Trennung statisch (AST) ==
+OK   Oberflächen-Module importieren keine Engine-Module (ausser Dienst-Einstieg) []
+OK   Dienst-Einstieg (eigene Programmdatei) importiert kein Qt und keine Oberflächen-Module ['dllguard', 'os', 'sandbox', 'service', 'sys']
+OK   Build-Prüfung: Qt im Dienst-Teil und Engine im Oberflächen-Teil werden erkannt (Abbruch) ['PDF-Engine in der Oberfläche: _internal/pymupdf/_mupdf.pyd', 'Qt im PDF-Dienst: PDF-Editor-Dienst/_internal/PySide6/Qt6Gui.dll']
+OK   Oberfläche übernimmt nie die Rolle des Dienstes (--pdf-service -> Ende ohne Engine) 
+OK   Importsperre wird vor allen anderen Programm-Imports gesetzt 
+OK   Keine unsichere Deserialisierung/Ausführung (pickle, marshal, eval, exec, shell=True) []
+OK   Keine Dienst-Antwort enthält Pfade/Befehle, die die Oberfläche ausführen könnte []
+
+== B: Trennung zur Laufzeit (eigener Prozess, ohne Prüfstand) ==
+FAIL Kompletter Ablauf ohne Engine in der Oberfläche (öffnen, darstellen, bearbeiten, speichern) Traceback (most recent call last):
+  File "<string>", line 16, in <module>
+    blocked_edit = w.mutate("add_note", pno=0, point=[72.0, 300.0], text="gesperrt") is None if w.protected else None
+                                                                                                ^^^^^^^^^^^
+FAIL Danach keine Engine-Module im Oberflächenprozess           None
+FAIL Geschützte Ansicht (2.0.2): Datei aus dem Temp-Ordner -> Bearbeiten bis zur Freigabe gesperrt None
+FAIL Import der Engine in der Oberfläche wird abgewiesen (Importsperre) 
+FAIL Gespeicherte Datei (vom Prüfstand gelesen) enthält die Bearbeitung 
+
+== C: Rahmenformat ==
+OK   Kopf: >4sBBIQ = 18 Byte, Kennung PDFS, Version 2           
+OK   Ungültige Rahmen: alle mit ProtocolError abgewiesen        {'falsche Kennung': 'abgewiesen', 'falsche Version': 'abgewiesen', 'falsche Art': 'abgewiesen', 'JSON-Länge 0': 'abgewiesen', 'JSON zu gross': 'abgewiesen', 'Binärteil über Grenze': 'abgewiesen', 'abgeschnitten': 'abgewiesen', 'kein Objekt': 'abgewiesen'}
+OK   Fuzzing 3000 verfälschte Rahmen: nur ProtocolError, keine anderen Ausnahmen []
+
+== D: Strenges JSON und Schemas ==
+OK   JSON: doppelte Schlüssel, NaN/Infinity, ungültiges UTF-8, Tiefe -> abgewiesen {'doppelter Schlüssel': 'abgewiesen', 'NaN': 'abgewiesen', 'Infinity': 'abgewiesen', 'ungültiges UTF-8': 'abgewiesen', 'tiefe Verschachtelung': 'abgewiesen', 'abgeschnitten': 'abgewiesen'}
+OK   Senden von NaN unmöglich                                   
+OK   Anfrage-Hülle: zusätzliche Felder, falsche Nummer, falscher Op-Name abgewiesen 
+OK   Antwort-Hülle: ok/result widersprüchlich, unbekannter Fehlercode, zusätzliche Felder abgewiesen 
+OK   Operations-Schema (open): unbekannte Argumente und falsche Typen abgewiesen 
+OK   Jedes Antwort-Schema (65 Operationen) weist unbekannte Felder ab []
+OK   Jede Operation hat Grenzen für Binärteile und ein Zeitlimit 
+
+== E: Wiederholung (Replay) ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/client.py", line 74, in start
+    res, _ = self._call("hello", {"nonce": nonce, "version": ipc.PROTO_VERSION, "canary": canary},
+             ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        b"", 60)
+                        ^^^^^^^^
+  File "/home/user/pdfed-test/project/client.py", line 199, in _call
+    raise ServiceCrashed("Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet "
+                         "(%s). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht."
+                         % (got if isinstance(got, ipc.ProtocolError) else type(got).__name__))
+client.ServiceCrashed: Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/architecture_test.py", line 297, in <module>
+    c.start()
+    ~~~~~~~^^
+  File "/home/user/pdfed-test/project/client.py", line 77, in start
+    raise sandbox.SandboxError("Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (%s)."
+                               % ex.message)
+sandbox.SandboxError: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).

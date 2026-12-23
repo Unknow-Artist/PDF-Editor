@@ -1,0 +1,39 @@
+
+== Versionen lesen und vergleichen ==
+OK   requirements: Name==Version, Hash-Zeilen übersprungen      {'pip': '26.3', 'PySide6-Essentials': '6.11.3'}
+OK   Tags: nur Release-Tags, numerisch sortiert                 
+OK   Tags: zlib mit und ohne dritte Stelle                      
+OK   Einstufung: gleich = aktuell                               
+OK   Einstufung: 6.11.3 → 6.11.4 = Fehlerbehebung               
+OK   Einstufung: 6.11.3 → 6.12.1 = neuere Version               
+OK   Einstufung: 0.20 → 0.21 (zweistellig) = neuere Version     
+OK   Einstufung: 0.20 vs. 0.9 (nicht kleiner)                   
+OK   Einstufung: unlesbar = nicht prüfbar                       
+OK   Neueste derselben Reihe                                    
+
+== Prüfung mit ersetzten Abfragen ==
+OK   MuPDF 1.28.7 → 1.28.8: Fehlerbehebung, Stelle im Projekt genannt {'group': 'PDF-Engine', 'name': 'MuPDF', 'current': '1.28.7', 'latest': '1.28.8', 'status': 'Fehlerbehebung verfügbar', 'where': 'tools/build_pymupdf.py: MUPDF_VERSION/MUPDF_TAG/MUPDF_COMMIT, Submodule, Härtungen und PDFED-001 prüfen', 'note': ''}
+OK   HarfBuzz 13.1.1 → 15.2.0: neuere Version + Hinweis auf 13.1.2 {'group': 'PDF-Engine', 'name': 'HarfBuzz', 'current': '13.1.1', 'latest': '15.2.0', 'status': 'neuere Version', 'where': 'tools/build_pymupdf.py: SUBMODULE_OVERRIDES[thirdparty/harfbuzz] + Patch HB-ARTIFEX-001', 'note': 'Fehlerbehebung derselben Reihe: 13.1.2'}
+OK   FreeType aktuell                                           
+OK   PySide6 6.11.3 → 6.11.4: Fehlerbehebung                    
+OK   PyMuPDF: neuere Version, als bewusst festgelegt gekennzeichnet 
+OK   Python: massgebend ist 3.14.x (3.14.11), 3.15 nur als Hinweis 
+OK   Inno Setup: massgebend ist 6.x (aktuell), 7.x nur als Hinweis 
+OK   Artifex-Fork lcms2mt: ausdrücklich «nicht prüfbar»         
+OK   Bericht nennt Treffer und sagt, dass nichts geändert wurde ht prüfbar (?)
+Hinweis: Es wurde nichts geändert. Updates bewusst von Hand übernehmen (Version + SHA-256 bzw. geprüfte Commits), danach Tests und CVE-Prüfung. Sicherheitslücken meldet die CVE-Prüfung.
+OK   Es wird nichts verändert (requirements*.txt byte-gleich)   
+
+== Ohne Netzwerk / Abfrage scheitert ==
+OK   Gescheiterte Abfragen: alles «nicht prüfbar», nichts «aktuell» {'nicht prüfbar'}
+OK   Grund der Lücke steht im Bericht                           
+OK   Offline: nichts «aktuell»                                  
+OK   Ohne Engine-Lock: Fremdbibliotheken «nicht prüfbar», MuPDF aus den Konstanten ({'group': 'PDF-Engine', 'name': 'HarfBuzz', 'current': None, 'latest': '15.2.0', 'status': 'nicht prüfbar', 'where': 'tools/build_pymupdf.py: SUBMODULE_OVERRIDES[thirdparty/harfbuzz] + Patch HB-ARTIFEX-001', 'note': 'Version unbekannt (Engine noch nicht gebaut – engine-build.lock.json fehlt)'}, {'g
+OK   Inno Setup nicht gefunden: «nicht prüfbar»                 
+
+== Nicht im Programm ==
+OK   Oberfläche und Dienst importieren update_check nicht       
+OK   build.py: Update-Prüfung bricht nie ab und ist abschaltbar 
+OK   update_check.py installiert nichts (kein pip/winget, schreibt nur output/update-report.json) 
+
+28/28 Tests bestanden

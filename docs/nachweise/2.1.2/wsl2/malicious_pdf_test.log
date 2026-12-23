@@ -1,0 +1,36 @@
+
+== A: Aktions-Ketten (ohne Dienst) ==
+OK   erkannt: JavaScript                                        {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: Programmstart (Launch)                            {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: Formular-Übermittlung                             {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: Daten-Import                                      {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: Sprung in andere Datei                            {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: RichMedia                                         {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: XFA-Formular (Skripte möglich, nicht unterstützt) {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   erkannt: Dokument-JavaScript                               {'Automatische Aktion (/OpenAction)': 1, 'Formular-Übermittlung': 1, 'Daten-Import': 1, 'Automatische Aktion (/AA)': 1, 'JavaScript': 3, 'Programmstart (Launch)': 1, 'Sprung in andere Datei': 1, 'RichMedia': 1, 'Webadresse (Link)': 1, 'Dokument-JavaScript': 1, 'XFA-Formular (Skripte möglich, nicht u
+OK   nach dem Bereinigen keine aktiven Inhalte mehr in der Datei (auch nicht in /Next-Ketten) []
+OK   Bereinigte Datei meldet keine aktiven Inhalte mehr         {}
+
+== B: echter Dienst ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/client.py", line 74, in start
+    res, _ = self._call("hello", {"nonce": nonce, "version": ipc.PROTO_VERSION, "canary": canary},
+             ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        b"", 60)
+                        ^^^^^^^^
+  File "/home/user/pdfed-test/project/client.py", line 199, in _call
+    raise ServiceCrashed("Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet "
+                         "(%s). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht."
+                         % (got if isinstance(got, ipc.ProtocolError) else type(got).__name__))
+client.ServiceCrashed: Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/malicious_pdf_test.py", line 199, in <module>
+    svc.start()
+    ~~~~~~~~~^^
+  File "/home/user/pdfed-test/project/client.py", line 77, in start
+    raise sandbox.SandboxError("Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (%s)."
+                               % ex.message)
+sandbox.SandboxError: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).

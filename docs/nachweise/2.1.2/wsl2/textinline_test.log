@@ -1,0 +1,12 @@
+This plugin does not support propagateSizeHints()
+FAIL Test-PDF geöffnet                                          
+
+== I: «T+ Text» direkt auf der Seite ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/textinline_test.py", line 65, in <module>
+    click = v.mapFromScene(v.pt_to_scene(0, fz.Point(100, 150)))
+                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/pdfed-test/project/pdf_editor.py", line 750, in pt_to_scene
+    p = geom.Point(pt) * self.doc[pno].rotation_matrix
+                         ~~~~~~~~^^^^^
+TypeError: 'NoneType' object is not subscriptable

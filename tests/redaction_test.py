@@ -351,7 +351,7 @@ check("Strg+A/Kopieren: ganzer Seitentext ohne Geheimnisse",
 pt = subprocess.run(["pdftotext", "-layout", OUT, "-"], capture_output=True, text=True, timeout=60).stdout \
     if shutil.which("pdftotext") else None
 if pt is None:
-    print("     (pdftotext/poppler nicht installiert – Prüfung mit anderem Programm übersprungen)")
+    ts.skip("Anderes Programm (pdftotext): keine Geheimnisse", "pdftotext/poppler nicht installiert")
 else:
     check("Anderes Programm (pdftotext): keine Geheimnisse, Text ausserhalb lesbar",
           not any(S[k] in pt for k in S) and OUTSIDE in pt)

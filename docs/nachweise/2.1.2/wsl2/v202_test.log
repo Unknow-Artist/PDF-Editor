@@ -1,0 +1,75 @@
+
+== A: boxes.py – begrenztes Lesen der Inhaltsströme (F05/O5) ==
+OK   Test-PDF mit 256-MB-Inhaltsstrom ist klein (Verhältnis ~80:1) 3309676 Byte
+OK   boxes.page_content: Inhaltsstrom über der Grenze -> SecurityError (kein vollständiges Entpacken) {'err': 'Ein Inhaltsstrom der Seite ist entpackt zu gross (über 64 MB).', 'boxes': 0, 'rss_kb': 27768, 'sec': 0.35}
+OK   boxes.list_boxes auf der Bomben-Seite: keine Felder, kein Absturz (fail-safe) {'err': 'Ein Inhaltsstrom der Seite ist entpackt zu gross (über 64 MB).', 'boxes': 0, 'rss_kb': 27768, 'sec': 0.35}
+OK   Spitzenspeicher begrenzt (< 150 MB zusätzlich, Grenze 64 MB je Seite) +27768 KB in 0.35 s
+OK   Gegenprobe: page.read_contents() (bis 2.0.1 in boxes.py) entpackt die 256 MB vollständig {'len': 268800079, 'rss_kb': 464348, 'sec': 0.6}
+OK   boxes.py: kein page.read_contents()/doc.xref_stream() mehr im Code (nur noch begrenztes Lesen) 
+OK   Normales Textfeld: anlegen, finden, verschieben (begrenztes Lesen bricht nichts) 
+
+== B: Speichern – Austausch der Zwischendatei (F18/O12) ==
+OK   FILE_RENAME_INFO (x64): ReplaceIfExists=1, Länge bei 16, Name ab 20, 0-terminiert, Grösse >= 24 70
+OK   Wörtliche Windows-Pfade (\\?\ bzw. \\?\UNC\) für Anlegen und Umbenennen 
+OK   POSIX: Zwischendatei in eigenem Unterordner 0700 (andere Benutzer können den Eintrag nicht tauschen) {'name': '.~pdfeditor-zgdk44sf.d', 'dir': True, 'mode': 448}
+OK   Fehlgeschlagene Prüfung: Original unverändert, keine Reste 
+OK   Normales Speichern: Ziel = geprüfte Bytes, keine Reste     
+OK   Ziel ist eine Verknüpfung: nur der Eintrag wird ersetzt, die verknüpfte fremde Datei bleibt 
+OK   Aufräumen: alter eigener Zwischenordner entfernt, fremder Inhalt nicht angetastet 1
+SKIP Windows: exklusiver Handle + Umbenennen über den Handle    nur unter Windows 11 prüfbar
+
+== C: Dienst-Job: CPU-Obergrenze (O9), LPAC (O8) ==
+OK   CPU-Grenze zentral in limits.py (50 %%) und widerspruchsfrei 
+OK   JOBOBJECT_CPU_RATE_CONTROL_INFORMATION: 8 Byte; Flags ENABLE|HARD_CAP; Rate in 1/100 % 
+OK   CPU-Grenze wird beim Start gesetzt (Fehler -> kein Start) und von aussen UND innen geprüft 
+OK   LPAC eingebaut, aber standardmässig AUS (erst nach Windows-Test einschalten; kein Laufzeitschalter) 
+OK   build.py liest LPAC_ENABLED aus dem Quelltext; Setup-Recht für S-1-15-2-2 nur mit LPAC 
+SKIP Windows: CPU-Grenze, LPAC im laufenden Dienst              nur unter Windows 11 prüfbar
+
+== D: Oberfläche – DLL-Laderichtlinie ==
+OK   Linux: nichts zu tun (kein Fehler)                         nicht Windows
+SKIP Windows: ProcessImageLoadPolicy der Oberfläche             nur unter Windows 11 prüfbar
+OK   Oberfläche bricht im fertigen Programm ab, wenn die Richtlinie fehlt; Selbsttest meldet sie 
+
+== E: Unbekannte Aktionen, XFA ==
+OK   Unbekannte Aktionsart (Wörterbuch) -> «Unbekannte Aktion»  {'Unbekannte Aktion (nicht vollständig überprüfbar)': 1}
+OK   Unbekannte Aktionsart (eigenes Objekt) -> «Unbekannte Aktion» {'Unbekannte Aktion (nicht vollständig überprüfbar)': 1}
+OK   Bekannte harmlose Aktion (/GoTo): keine Meldung            {}
+OK   Kein Fehlalarm: Strukturelement mit /S /P ist keine Aktion {}
+OK   XFA-Formular erkannt (Skripte möglich; werden nie ausgeführt) {'XFA-Formular (Skripte möglich, nicht unterstützt)': 1}
+OK   Sicherheitszustand: unbekannte Aktion -> «Nicht vollständig überprüft», nie «Geprüft» [('unvollstaendig', 'Nicht vollständig überprüft', 'warn'), ('aktiv', 'Aktive Inhalte erkannt (nicht ausgeführt)', 'warn')]
+OK   Gegenprobe: ohne Funde «Geprüft»                           [('geprueft', 'Geprüft', 'ok')]
+OK   Bereinigen entfernt unbekannte Aktion; Endprüfung findet nichts mehr (1, [])
+OK   Bereinigen entfernt XFA; Endprüfung findet nichts mehr     (1, [])
+
+== E2: Begriff-Schwärzung und Bilder (F09/O4) ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/client.py", line 74, in start
+    res, _ = self._call("hello", {"nonce": nonce, "version": ipc.PROTO_VERSION, "canary": canary},
+             ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        b"", 60)
+                        ^^^^^^^^
+  File "/home/user/pdfed-test/project/client.py", line 199, in _call
+    raise ServiceCrashed("Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet "
+                         "(%s). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht."
+                         % (got if isinstance(got, ipc.ProtocolError) else type(got).__name__))
+client.ServiceCrashed: Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/v202_test.py", line 340, in <module>
+    res, _ = svc.call("verify_saved", payload=dd.tobytes(), password=None, expected_pages=1, redaction=True,
+             ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                      regions=[], full_terms=["GEHEIMWORT"], hidden_terms=[], digests=[])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/pdfed-test/project/client.py", line 227, in call
+    self.ensure()
+    ~~~~~~~~~~~^^
+  File "/home/user/pdfed-test/project/client.py", line 118, in ensure
+    self.start()
+    ~~~~~~~~~~^^
+  File "/home/user/pdfed-test/project/client.py", line 77, in start
+    raise sandbox.SandboxError("Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (%s)."
+                               % ex.message)
+sandbox.SandboxError: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).

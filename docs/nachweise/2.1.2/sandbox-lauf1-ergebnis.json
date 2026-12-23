@@ -1,0 +1,18 @@
+﻿{
+    "windows":  {
+                    "Caption":  "Microsoft Windows 11 Enterprise",
+                    "Version":  "10.0.26100",
+                    "BuildNumber":  "26100"
+                },
+    "hash_2.0.2":  {
+                       "ok":  true,
+                       "sha256":  "f8d7d9cf0578c487a64ab236601f5f041d54866409cda9b62e47853ceb701898",
+                       "signatur":  "NotSigned"
+                   },
+    "hash_2.1.2":  {
+                       "ok":  true,
+                       "sha256":  "54b821ff9933ef23e62a341b70fb07b10f27e689ac728667af903fcfc2f59221",
+                       "signatur":  "NotSigned"
+                   },
+    "skriptfehler":  "This command cannot be run due to the error: Eine Anwendungssteuerungsrichtlinie hat diese Datei blockiert. @ 63"
+}

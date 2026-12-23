@@ -148,6 +148,36 @@ CASES["abgeschnittene Datei"] = raw_pdf(page_objs())[:300]
 CASES["keine PDF (Zufallsbytes mit PDF-Kopf)"] = b"%PDF-1.7\n" + os.urandom(50_000)
 
 # ----------------------------------------------------------------------------------------------------------
+# ab 2.1.2 (Phase 3): Ressourcenerschöpfung durch Seiteninhalt
+# a) übermässig komplexe Vektorgrafik: 500 000 Pfadsegmente in einem Strich
+CASES["komplexe Vektorgrafik (500 000 Pfadsegmente)"] = raw_pdf(page_objs(
+    content=b"0.1 w 10 10 m\n" + b"".join(b"%d %d l\n" % (10 + i % 500, 10 + (i * 7) % 700) for i in range(500_000))
+    + b"S"))
+# b) tief verschachtelte Form-XObjects (3000 Ebenen) und ein Kreis
+o = page_objs(content=b"/X Do", res="<< /XObject << /X 100 0 R >> >>")
+for k in range(100, 3100):
+    o[k] = stream_obj(b"/X Do", "/Type /XObject /Subtype /Form /BBox [0 0 612 792] "
+                      "/Resources << /XObject << /X %d 0 R >> >>" % (k + 1))
+o[3100] = stream_obj(b"/X Do", "/Type /XObject /Subtype /Form /BBox [0 0 612 792] "
+                     "/Resources << /XObject << /X 100 0 R >> >>")                   # schliesst den Kreis
+CASES["3000 verschachtelte Form-XObjects im Kreis"] = raw_pdf(o)
+# c) sehr viele Schriften im Ressourcenwörterbuch
+fonts = " ".join("/F%d << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>" % i for i in range(5000))
+CASES["5000 Schriften"] = raw_pdf(page_objs(
+    content=b"".join(b"BT /F%d 8 Tf 10 %d Td (x) Tj ET\n" % (i, 780 - i % 700) for i in range(0, 5000, 5)),
+    res="<< /Font << %s >> >>" % fonts))
+# d) sehr viele Bildverwendungen (20 000 Namen, ein kleines Bild)
+o = page_objs(content=b"".join(b"q 1 0 0 1 %d %d cm 5 0 0 5 0 0 cm /I%d Do Q\n" % (i % 600, i % 780, i)
+                               for i in range(20_000)),
+              res="<< /XObject << %s >> >>" % " ".join("/I%d 9 0 R" % i for i in range(20_000)))
+o[9] = stream_obj(b"\x00\xff\x00", "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB "
+                  "/BitsPerComponent 8")
+CASES["20 000 Bildverwendungen"] = raw_pdf(o)
+# e) Grafikzustand und Operanden: 1 Mio. «q» ohne «Q» und 200 000 verschachtelte Arrays
+CASES["1 Mio. q-Operatoren und 200 000 verschachtelte Arrays"] = raw_pdf(page_objs(
+    content=b"q\n" * 1_000_000 + b"[" * 200_000 + b"] " * 200_000 + b"BT /F1 12 Tf 72 720 Td (Hallo) Tj ET"))
+
+# ----------------------------------------------------------------------------------------------------------
 print("\n== A: Aktions-Ketten (ohne Dienst) ==")
 d = fz.open("pdf", CASES["aktive Aktionen (OpenAction, AA, JS, Launch, URI, SubmitForm, ImportData, GoToR, RichMedia, "
                          "XFA, /Next)"])

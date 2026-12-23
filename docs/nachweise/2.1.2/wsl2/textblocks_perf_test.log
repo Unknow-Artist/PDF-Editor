@@ -1,0 +1,33 @@
+
+== 1: gleiche Ergebnisse wie 2.1.0 ==
+OK   Echte Seiten (1): Blöcke identisch                         
+OK   300 Zufallsseiten: Blöcke identisch                        0
+
+== 2: Laufzeit ==
+OK   Treppe mit 2 000 Teilen: identisch mit 2.1.0               
+OK   50 000 Einzelteile (je eigene Zeile): unter 15 s – 2.1.0 brauchte dafür ~10 min (quadratisch) 1.8 s, 50000 Blöcke
+
+== 3: Obergrenze ==
+OK   mehr als MAX_SPANS Teile -> keine Blöcke, sofort           
+
+== 4: unsinnige Masse ==
+OK   riesige/ungültige Rechtecke werden übergangen (kein Speicher-/Zeitproblem) ['normal']
+
+== 5: Angriffsformen mit 50 000 – 100 000 Textteilen (ab 2.1.2) ==
+OK   hohe Teile knapp unter 5000 pt (625 Rasterzellen je Teil): 1.4 s, Status limit 0 Blöcke
+OK   hohe Teile, 50 000, versetzt: 0.7 s, Status limit          0 Blöcke
+OK   eine Zeile mit 100 000 Kandidaten: 0.9 s, Status limit     0 Blöcke
+OK   100 000 offene Blöcke (Zeilenvergleich): 1.8 s, Status partial 0 Blöcke
+OK   Symbole mit Höchstgrösse: 1.1 s, Status limit              0 Blöcke
+OK   wachsende Zeile (Treppe): 0.7 s, Status limit              0 Blöcke
+OK   NaN/∞/1e30 in Massen und Schriftgrösse: 0.3 s, Status partial 1 Blöcke
+OK   Speicher: Prozess-Spitze nach allen Angriffsformen 267 MB (Grenze 1024 MB, inkl. Eingabedaten) 
+OK   Legitime Seite mit 50 000 Teilen wird vollständig ausgewertet (keine Fehlauslösung der Grenzen) ('ok', 50000)
+OK   Ausschluss: 20 000 verstreute Textfeld-Rechtecke + 50 000 Teile: 0.9 s, Status partial (2.1.1: Teile × Rechtecke, 12.5 s) 0
+OK   Ausschluss: 20 000 Rechtecke in derselben Zelle + 50 000 Teile: 0.0 s, Status limit (2.1.1: Teile × Rechtecke, 12.5 s) 0
+OK   Ausschluss: 1 000 riesige Rechtecke + 50 000 Teile: 0.0 s, Status limit (2.1.1: Teile × Rechtecke, 12.5 s) 0
+OK   Ausschluss: Rechtecke mit NaN/∞ + 50 000 Teile: 0.0 s, Status limit (2.1.1: Teile × Rechtecke, 12.5 s) 0
+OK   Ausschluss-Raster liefert dasselbe wie Rect.contains (40 000 Punkte, Zellgrenzen, NaN/∞) 0
+OK   Echte PDF-Seite mit 50 000 Textteilen: Auslesen + Gruppieren 0.8 s, Status ok 99915 Teile laut MuPDF, 85 Blöcke
+
+21/21 Tests bestanden

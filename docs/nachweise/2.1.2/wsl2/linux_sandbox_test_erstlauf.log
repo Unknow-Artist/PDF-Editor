@@ -1,0 +1,61 @@
+
+== A: seccomp-Programm ==
+OK   Positivliste enthält keinen gefährlichen Systemaufruf      []
+OK   Gemessene Liste ist Teil der Positivliste (Reserve getrennt dokumentiert) 
+OK   seccomp-Programm x86_64 übersetzbar (Dienst 183, Wächter 44 Befehle) 
+OK   seccomp-Programm aarch64 übersetzbar (Dienst 169, Wächter 42 Befehle) 
+OK   Programm beginnt mit Architekturprüfung und endet mit «Prozess beenden» 
+OK   Wächter: nur warten und beenden (kein Lesen, Schreiben, Öffnen) ('wait4', 'close', 'exit_group', 'exit', 'rt_sigreturn', 'restart_syscall', 'brk', 'munmap', 'futex')
+
+== B: seccomp aktiv (eigener Prozess, nur der Filter) ==
+OK   Erlaubte Aufrufe + Threads funktionieren unter dem Filter  (0, [{'ok': True, 'pid': 1410}])
+OK   socket -> vom OS verweigert (errno 13), Prozess läuft weiter (0, [{'errno': 13}])
+OK   fork -> vom OS verweigert (errno 1), Prozess läuft weiter  (0, [{'errno': 1}])
+OK   wx -> vom OS verweigert (errno 13), Prozess läuft weiter   (0, [{'errno': 13}])
+OK   verbotener Aufruf reboot -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'reboot'}])
+OK   verbotener Aufruf mount -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'mount'}])
+OK   verbotener Aufruf ptrace -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'ptrace'}])
+OK   verbotener Aufruf unshare -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'unshare'}])
+OK   verbotener Aufruf kexec_load -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'kexec_load'}])
+OK   verbotener Aufruf init_module -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'init_module'}])
+OK   verbotener Aufruf bpf -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'bpf'}])
+OK   verbotener Aufruf kill -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'kill'}])
+OK   verbotener Aufruf setns -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'setns'}])
+OK   verbotener Aufruf perf_event_open -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'perf_event_open'}])
+OK   verbotener Aufruf userfaultfd -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'userfaultfd'}])
+OK   verbotener Aufruf io_uring_setup -> Prozess durch seccomp beendet (SIGSYS) (-31, [{'bereit': 'io_uring_setup'}])
+
+== C: Echter Dienst – Namensräume, Dateisystem, Netz (innen und aussen geprüft) ==
+   Dienst nicht gestartet: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).
+FAIL PDF-Dienst startet mit Stufe linux-namespaces-seccomp      False
+
+== D: Nachweis – Schadcode IM Dienst kann nichts (bösartige PDF mit Codeausführung) ==
+FAIL Schadcode im Dienst: Benutzerdatei lesen – verweigert      (1, [])
+FAIL Schadcode im Dienst: Benutzerprofil auflisten – verweigert (1, [])
+FAIL Schadcode im Dienst: /etc/passwd lesen – verweigert        (1, [])
+FAIL Schadcode im Dienst: Datei im Benutzerordner anlegen – verweigert (1, [])
+FAIL Schadcode im Dienst: Programmordner verändern – verweigert (1, [])
+FAIL Schadcode im Dienst: Internet-Verbindung – verweigert      (1, [])
+FAIL Schadcode im Dienst: Verbindung zu 127.0.0.1 – verweigert  (1, [])
+FAIL Schadcode im Dienst: Unix-Socket (D-Bus) – verweigert      (1, [])
+FAIL Schadcode im Dienst: socket() direkt (ohne Python) – verweigert (1, [])
+FAIL Schadcode im Dienst: neuen Prozess erzeugen – verweigert   (1, [])
+FAIL Schadcode im Dienst: sich durch ein anderes Programm ersetzen – verweigert (1, [])
+FAIL Schadcode im Dienst: ausführbaren UND beschreibbaren Speicher anlegen – verweigert (1, [])
+FAIL Schadcode im Dienst: fremde Prozesse sehen – verweigert    (1, [])
+FAIL Schadcode im Dienst: Programm starten (/bin/sh) – verweigert bzw. Dienst von seccomp beendet (1, [])
+OK   Keine Datei im Benutzerordner entstanden                   
+OK   Programmordner unverändert                                 
+FAIL Schadcode im Dienst: Neustart/Herunterfahren (reboot) -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Dateisystem einhängen -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: anderen Prozess steuern (ptrace) -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: neue Namensräume -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: anderen Kernel laden -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Kernelmodul laden -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: BPF-Programme -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Signale an Prozesse -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: chroot -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+FAIL Schadcode im Dienst: Kernel-Schlüsselbund -> Dienst von seccomp beendet (Exitcode 159) (1, [])
+
+== E: cgroup v2 ==
+OK   Prüflogik: korrekte Grenzen -> alle bestanden              [('cgroup v2: eigene cgroup (nicht die Wurzel)', True, '/user.slice/dienst.scope'), ('cgroup v2: memory.max ≤ 4294967296', True, '4294967296'), ('cgroup v2: memory.swap.max = 0', True, '0'), ('cgroup v2: pids.max ≤ 16', True, '16'), ('cgroup v2: cpu.max ≤ 400000 100000', True, '400000 100000'), ('cg

@@ -1,0 +1,16 @@
+
+== Netzwerk ==
+OK   Netzwerksperre wirkt (Python, C-Ebene, DNS)                []
+OK   urllib (HTTP) gesperrt                                     
+OK   Laden der Windows-Netzwerk-DLLs über ctypes gesperrt       
+OK   Fehlende Netzwerksperre wird erkannt                       b'4'
+
+== PDF-Dienst und manipulierte PDFs ==
+OK   Tief verschachtelter Seitenbaum: kein Absturz/Hänger       abgelehnt nach 0.1 s
+OK   Kreisbezug im Seitenbaum: kein Absturz/Hänger              0.1 s
+OK   Falsche Seitenanzahl (999 Mio.) sicher behandelt           
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/hardening_test.py", line 189, in <module>
+    assert w.open_file(path("gut.pdf"))
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError

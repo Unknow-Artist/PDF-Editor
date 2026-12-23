@@ -1,0 +1,16 @@
+
+== Positivliste: Programmdateien ==
+OK   Positivliste erzeugt (ohne Ordner des Dienstes)            {'_internal/liba.so': 'c2e686823489ced2017f6059b8b239318b6364f6dcd835d0a519105a1eadd6e4', '_internal/sub/libb.so': '3738a2fda89926085def7b9d3caa7a065c7bb823306c0988e97d7600a1ed9bed'}
+OK   Programmdatei selbst steht in der Positivliste             {'Test': '34f2ceae68695a978c5f3bf100de9d47d7d6a520cc3790b439bb36180a74cc50', '_internal/liba.so': 'c2e686823489ced2017f6059b8b239318b6364f6dcd835d0a519105a1eadd6e4', '_internal/sub/libb.so': '3738a2fda89926085def7b9d3caa7a065c7bb823306c0988e97d7600a1ed9bed'}
+OK   Geladene Programmdatei: in Ordnung                         []
+OK   Zugelassene Programmbibliotheken: in Ordnung               []
+OK   Unbekannte Bibliothek im Programmordner: Verstoss          ['/tmp/pdfeditor-dll-2smnjrwe/app/_internal/fremd.so: nicht in der Positivliste']
+OK   Veränderte Bibliothek (SHA-256 stimmt nicht): Verstoss     ['/tmp/pdfeditor-dll-2smnjrwe/app/_internal/liba.so: Inhalt verändert (SHA-256 stimmt nicht)']
+OK   Bibliothek ausserhalb von Programm- und Systemordnern (z. B. Downloads/Temp): Verstoss ['/tmp/pdfeditor-dll-2smnjrwe/draussen/libevil.so: ausserhalb von Programm- und Systemordnern']
+OK   Verknüpfung im Programmordner auf fremde Datei: Endpfad zählt -> Verstoss ['/tmp/pdfeditor-dll-2smnjrwe/draussen/libevil.so: ausserhalb von Programm- und Systemordnern']
+OK   Gelöschte, aber geladene Datei: Verstoss                   ['gelöschte Datei geladen: /tmp/pdfeditor-dll-2smnjrwe/draussen/libevil.so (deleted)']
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/dll_test.py", line 86, in <module>
+    os.chown(syslib, 0, 0)
+    ~~~~~~~~^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '/tmp/pdfeditor-dll-2smnjrwe/system/libsys.so'

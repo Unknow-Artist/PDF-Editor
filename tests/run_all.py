@@ -42,7 +42,8 @@ TESTS = ["architecture_test.py", "security_test.py", "function_test.py", "pages_
          "cve_82035_test.py",                # ab 2.1.1: PyMuPDF-Kommandozeile (CVE-2026-82035)
          "textblocks_perf_test.py",          # ab 2.1.1: Textgruppierung ohne quadratische Laufzeit, Grenzen
          "malicious_pdf_test.py",            # ab 2.1.1: manipulierte PDFs gegen den echten Dienst
-         "v212_test.py"]                     # ab 2.1.2: Aktionsketten, ToUnicode, Quellmodus, text_status
+         "v212_test.py",                     # ab 2.1.2: Aktionsketten, ToUnicode, Quellmodus, text_status
+         "functional_audit_test.py"]         # ab 2.1.2 (Phase 5): Speichern, Rückgängig, Kompatibilität, Stabilität
 failed, skipped_only, summary = [], [], []
 # ab 2.1.2: eigene Ausgabe ebenfalls UTF-8 (umgeleitet in eine Datei gilt sonst cp1252 -> Abbruch an «–»/«✓»)
 if hasattr(sys.stdout, "reconfigure"):

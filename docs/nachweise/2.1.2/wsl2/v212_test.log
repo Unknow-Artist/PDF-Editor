@@ -1,0 +1,63 @@
+
+== A: Aktionsketten ==
+OK   PDF mit 6 Lesezeichen: keine aktiven Inhalte, nicht «unbekannt» (2.1.1: /Next der Lesezeichen als Aktionskette gewertet) {}
+OK   /S als Verweis auf den Namen /JavaScript wird als JavaScript erkannt {'JavaScript': 1}
+OK   … und beim Bereinigen entfernt (danach keine aktiven Inhalte) {}
+OK   /A als Text (keine gültige Aktion) -> «nicht vollständig überprüfbar» statt übergangen {'Unbekannte Aktion (nicht vollständig überprüfbar)': 1}
+OK   /Next-Array mit 20 000 Aktionen: Grenze -> «unbekannt», 0.25 s {'Automatische Aktion (/OpenAction)': 1, 'Unbekannte Aktion (nicht vollständig überprüfbar)': 1}
+OK   Kreis in der Aktionskette: endet, nur harmlose Sprünge (0.00 s) ({'Automatische Aktion (/OpenAction)': 1}, ['/GoTo', '/GoTo'])
+OK   400-fach verschachtelte /Next-Kette: «nicht vollständig überprüft», kein Absturz {'Unlesbares Objekt': 2}
+OK   Abgeschnittene Prüfung (max_objects) gilt als «nicht vollständig überprüft» {'Unbekannte Aktion (nicht vollständig überprüfbar)': 1, 'Automatische Aktion (/OpenAction)': 1, 'JavaScript': 1}
+OK   Bereinigung meldet übrig gebliebene Medienwiedergabe als «nicht bestätigt» (2.1.1: Erfolg gemeldet) {'entfernt': ['JavaScript und automatische/riskante Aktionen (0 Einträge)'], 'rest': ['Aktive Inhalte: Medienwiedergabe (1)']}
+OK   Anhangsuche: nicht lesbares Objekt wird als «nicht durchsucht» gemeldet (2.1.1: still übergangen) ([{'xref': 6, 'label': 'Eingebettete Datei (Objekt 6)', 'id': ['stream', 6]}], ['Objekt 5 nicht lesbar (RuntimeError) – nicht auf Anhänge durchsucht'], ['Objekt 5 nicht lesbar (RuntimeError) – nicht auf Anhänge durchsucht'])
+OK   … Gegenprobe ohne Fehler: Anhang in Objekt 6 gefunden, kein Problem gemeldet ([{'xref': 6, 'label': 'Eingebettete Datei «geheim.txt» (Objekt 5)', 'id': ['stream', 6]}], [])
+
+== B: Zeichenzuordnung (ToUnicode) geschriebenen Textes ==
+OK   sans: ausgelesener Text = eingegebener Text (2.1.1: U+00A0 statt Leerzeichen, U+00AD statt «-») "Preis: 34'000-50 a b c \u2013 \xc4 \xf6 \xfc \xdf"
+OK   sans: auch nach Schrift-Teilmenge und erneutem Öffnen      "Preis: 34'000-50 a b c \u2013 \xc4 \xf6 \xfc \xdf"
+OK   serif: ausgelesener Text = eingegebener Text (2.1.1: U+00A0 statt Leerzeichen, U+00AD statt «-») "Preis: 34'000-50 a b c \u2013 \xc4 \xf6 \xfc \xdf"
+OK   serif: auch nach Schrift-Teilmenge und erneutem Öffnen     "Preis: 34'000-50 a b c \u2013 \xc4 \xf6 \xfc \xdf"
+OK   remap_tounicode: Bereich aufgeteilt, nur gewünschte Glyphen geändert /CIDInit /ProcSet findresource begin
+begincmap
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+2 beginbfrange
+<0003> <0003> <00a0>
+<0005> <0005> <00a2>
+endbfrange
+3 beginbfchar
+<0004> <0020>
+<0010> <002d>
+<0020> <0041>
+endbfchar
+endcmap
+
+OK   remap_tounicode: unbekannte Form -> Tabelle unverändert (nie halb umgeschrieben) 
+
+== C: Quellmodus unter Windows ==
+SKIP Quellmodus unter Windows                                   nur unter Windows
+
+== D: Seiteninformation meldet den Grund (echter Dienst) ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/client.py", line 74, in start
+    res, _ = self._call("hello", {"nonce": nonce, "version": ipc.PROTO_VERSION, "canary": canary},
+             ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        b"", 60)
+                        ^^^^^^^^
+  File "/home/user/pdfed-test/project/client.py", line 199, in _call
+    raise ServiceCrashed("Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet "
+                         "(%s). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht."
+                         % (got if isinstance(got, ipc.ProtocolError) else type(got).__name__))
+client.ServiceCrashed: Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/v212_test.py", line 219, in <module>
+    svc.start()
+    ~~~~~~~~~^^
+  File "/home/user/pdfed-test/project/client.py", line 77, in start
+    raise sandbox.SandboxError("Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (%s)."
+                               % ex.message)
+sandbox.SandboxError: Der PDF-Dienst hat die Sandbox-Prüfung nicht bestanden (Der PDF-Dienst wurde unerwartet beendet oder hat ungültig geantwortet (Verbindung unterbrochen (0 von 18 Bytes)). Die Datei hat die PDF-Engine möglicherweise zum Absturz gebracht.).

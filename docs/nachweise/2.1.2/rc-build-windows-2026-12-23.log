@@ -1,0 +1,252 @@
+
+=== PDF-Engine prüfen (gehärtetes Wheel) ===
+Engine OK: PyMuPDF 1.28.2 / MuPDF 1.28.7 (win32-amd64), JavaScript nicht eingebaut, PDFED-001/-002 wirksam, 3 native Dateien byte-gleich mit pymupdf-1.28.2-cp314-abi3-win_amd64.whl.
+
+=== CVE-Prüfung (native Bestandteile + Python-Pakete) ===
+CVE-Prüfung: pypi.org für 12 Pakete, api.osv.dev für native Bestandteile (nur beim Bauen)
+CVE-Prüfung 2026-12-23 (Liste geprüft: 2026-12-22, online: ja, vollständig: ja)
+Bestandteile: brotli 1.2.1, cmark-gfm 0.29.0.gfm.13, extract unbekannt (keine Versionsangabe in den Quellen), freetype 2.15.0, gumbo 0.10.1, harfbuzz 13.1.1, jbig2dec 0.20, lcms2mt 2.19, libjpeg 10  25-Jan-2026, mujs 1.3.8, mupdf 1.28.7, openjpeg 2.5.4, pymupdf 1.28.2, python 3.14.10, python-expat 2.9.0, python-zlib 1.3.1.zlib-ng, qt 6.11.3, qt-double-conversion 3.4.0, qt-emoji-segmenter 0.4.0, qt-freetype 2.15.0, qt-harfbuzz 14.6.0, qt-libjpeg-turbo 3.2.0, qt-libpng 1.6.59, qt-md4c 0.6.0, qt-pcre2 10.49, qt-sqlite 3.54.0, qt-tinycbor 7.0, qt-zlib 1.3.2, zint unbekannt (keine Versionsangabe in den Quellen), zlib 1.3.2, zxing-cpp unbekannt (keine Versionsangabe in den Quellen)
+  [Ausnahme] CVE-2026-107080 openjpeg 2.5.4 – unknown: Nur Encoder betroffen; JPX wird im Programm nie kodiert (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113679 harfbuzz 13.1.1 – high: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113679 qt-harfbuzz 14.6.0 – high: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113680 harfbuzz 13.1.1 – unknown: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-113680 qt-harfbuzz 14.6.0 – unknown: WebAssembly-Shaper nicht übersetzt (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [behoben (Korrektur-Commit enthalten)] CVE-2026-38076 jbig2dec 0.20 – high: Korrektur cc37d0931aa7 im gebauten Stand nachgewiesen (Vorfahr des Build-Commits)
+  [Ausnahme] CVE-2026-76844 zlib 1.3.2 – unknown: gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-76844 qt-zlib 1.3.2 – unknown: gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-82035 pymupdf 1.28.2 – high: Betroffener Code (pymupdf/__main__.py) ist ab 2.1.1 nicht im Programm; vorher nie aufgerufen. Wechsel auf eine korrigierte PyMuPDF-Version beim nächsten Engine-Bau (PyMuPDF 2.x verlangt Anpassungen). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-22)
+  [Ausnahme] CVE-2026-85091 zlib 1.3.2 – high: gz*-Dateischnittstelle nicht verwendet (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] CVE-2026-85091 qt-zlib 1.3.2 – high: gz*-Dateischnittstelle nicht verwendet (code_not_reachable, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [Ausnahme] WS-2026-0126 openjpeg 2.5.4 – unknown: Bounds-Check im gebauten Stand vorhanden (Code-Prüfung) (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)
+  [Ausnahme] CVE-2026-118968 qt 6.11.3 – medium: Qt Multimedia ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-03-01)
+  [nicht erreichbar] OSV-2026-962 harfbuzz 13.1.1 – medium: Code im Programm vorhanden, aber nicht erreichbar (statisch geprüft 2026-12-08): MuPDF 1.28.7 übersetzt hb-subset*.cc mit (Makelists HARFBUZZ_SRC, u. a. hb-subset-instancer-iup.cc), ruft aber in source/ und include/ ausschliesslich Shaping-Funktionen auf (hb_shape, hb_buffer_*, hb_ft_font_create, hb_font_destroy, hb_language_from_string) – keine hb_subset*-Funktion. Die betroffene Funktion wird nur beim Subsetting mit Instanziierung (hb_subset_plan/hb_subset_or_fail) erreicht. Die Python-Bindung (pymupdf/mupdf.py) stellt keine fzhb_*-Funktion bereit; der Dienst lädt keine Bibliothek per ctypes nach (ACG, Positivliste). Schriften-Subsetting der Engine (subset-ttf.c/subset-cff.c) ist eigener MuPDF-Code ohne HarfBuzz. Korrigiert ab HarfBuzz 14.4.0 (Fix-Commit 6c2107ac); ein Wechsel auf 14.x verlangt hb-ot-fetch.cc, das MuPDF 1.28.7 nicht übersetzt (tools/build_pymupdf.py).
+  [Ausnahme] CVE-2026-116337 qt 6.11.3 – low: Qt Network ist nicht im Programm (build.py verify_bundle). (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)
+  [Ausnahme] CVE-2026-15037 qt 6.11.3 – low: Qt XML ist nicht im Programm (build.py: prune + verify_bundle, Test qt_test). Entfernen, sobald PySide6 >= 6.12.1 verwendet wird. (code_not_present, Timo (Inhaber PDF Editor) bis 2027-02-28)
+  [nicht erreichbar] CVE-2026-6192 openjpeg 2.5.4 – low: Nur der JPEG-2000-Encoder ist betroffen. Der PDF Editor kodiert nie JPX: MuPDF ruft opj_encode/opj_start_compress nur in source/fitz/encode-jpx.c (fz_write_pixmap_as_jpx) auf; PyMuPDF bietet keine JPX-Ausgabe an und der Programmcode (engine.py, service.py) verwendet sie nicht. Der Decoder (JPXDecode in PDF-Dateien) ist nicht betroffen.
+  [HINWEIS] Vom Inhaber noch zu bestätigen (blockiert --release): CVE-2026-15037 (qt), CVE-2026-116337 (qt), CVE-2026-113679 (harfbuzz), CVE-2026-113680 (harfbuzz), CVE-2026-113679 (qt-harfbuzz), CVE-2026-113680 (qt-harfbuzz), CVE-2026-107080 (openjpeg), CVE-2026-6192 (openjpeg), WS-2026-0126 (openjpeg), CVE-2026-85091 (zlib), CVE-2026-76844 (zlib), CVE-2026-85091 (qt-zlib), CVE-2026-76844 (qt-zlib), CVE-2026-118968 (qt), OSV-2026-962 (harfbuzz), CVE-2026-82035 (pymupdf)
+Ergebnis: ok
+
+=== Update-Prüfung (neuere Versionen der Bestandteile – nur Hinweis, es wird nichts geändert) ===
+  !! [Python-Paket] pip 26.3 → 26.3.1 (Fehlerbehebung verfügbar)  | ändern in: requirements-pip.txt (Version + SHA-256)
+  !! [Werkzeug] Inno Setup 6.7.3 → 6.7.4 (Fehlerbehebung verfügbar)  | ändern in: Installation (github.com/jrsoftware/issrc)  | Inno Setup 7.1.1 ist erschienen (installer/setup.iss ist für Version 6 geschrieben)
+  !! [Werkzeug] Python 3.14.10 → 3.14.11 (Fehlerbehebung verfügbar)  | ändern in: Python-Installation (python.org); build.bat  | neueste Python-Version insgesamt: 3.15.3 (PySide6 6.11 unterstützt höchstens 3.14)
+  +  [PDF-Engine] HarfBuzz 13.1.1 → 15.2.0 (neuere Version)  | ändern in: tools/build_pymupdf.py: SUBMODULE_OVERRIDES[thirdparty/harfbuzz] + Patch HB-ARTIFEX-001
+  +  [PDF-Engine] PyMuPDF 1.28.2 → 2.3 (neuere Version)  | ändern in: tools/build_pymupdf.py: PYMUPDF_VERSION/PYMUPDF_SDIST_SHA256  | bewusst festgelegt (Schwärzung/Textposition auf 1.28.2 geprüft)
+  +  [PDF-Engine] zlib 1.3.2 → 1.4 (neuere Version)  | ändern in: über ein MuPDF-Update oder SUBMODULE_OVERRIDES
+  +  [Python-Paket] fonttools 4.68.0 → 4.69.1 (neuere Version)  | ändern in: requirements.txt (Version + SHA-256)
+  +  [Python-Paket] pyinstaller-hooks-contrib 2026.10 → 2026.11 (neuere Version)  | ändern in: requirements-build.txt (Version + SHA-256)
+  +  [Python-Paket] PySide6-Essentials 6.11.3 → 6.12.1 (neuere Version)  | ändern in: requirements.txt (Version + SHA-256)
+  +  [Python-Paket] shiboken6 6.11.3 → 6.12.1 (neuere Version)  | ändern in: requirements.txt (Version + SHA-256)
+  +  [Python-Paket] swig 4.4.1 → 4.5.1 (neuere Version)  | ändern in: requirements-engine-build.txt (Version + SHA-256)  | bewusst festgelegt: swig 4.5 erzeugt mit PyMuPDF 1.28.2 nicht übersetzbaren Code (requirements-engine-build.txt)
+  ?  [PDF-Engine] cmark-gfm 0.29.0.gfm.13 – nicht prüfbar  | keine vergleichbaren Release-Tags – wird mit MuPDF aktualisiert
+  ?  [PDF-Engine] Gumbo 0.10.1 – nicht prüfbar  | keine vergleichbaren Release-Tags – wird mit MuPDF aktualisiert
+  ?  [PDF-Engine] lcms2mt (Little CMS, Artifex-Fork) 2.19 – nicht prüfbar  | keine vergleichbaren Release-Tags – wird mit MuPDF aktualisiert
+  ?  [PDF-Engine] libjpeg (IJG) 10  25-Jan-2026 – nicht prüfbar  | keine vergleichbaren Release-Tags – wird mit MuPDF aktualisiert
+  ?  [PDF-Engine] zint unbekannt (keine Versionsangabe in den Quellen) – nicht prüfbar  | keine vergleichbaren Release-Tags – wird mit MuPDF aktualisiert
+  ?  [PDF-Engine] zxing-cpp unbekannt (keine Versionsangabe in den Quellen) – nicht prüfbar  | keine vergleichbaren Release-Tags – wird mit MuPDF aktualisiert
+  ok [PDF-Engine] Brotli 1.2.1
+  ok [PDF-Engine] FreeType 2.15.0
+  ok [PDF-Engine] jbig2dec 0.20
+  ok [PDF-Engine] MuPDF 1.28.7
+  ok [PDF-Engine] OpenJPEG 2.5.4
+  ok [Python-Paket] altgraph 0.17.5
+  ok [Python-Paket] libclang 18.1.1
+  ok [Python-Paket] packaging 26.4
+  ok [Python-Paket] pefile 2024.8.26
+  ok [Python-Paket] pipcl 13
+  ok [Python-Paket] pyinstaller 6.22.3
+  ok [Python-Paket] pywin32-ctypes 0.2.3
+  ok [Python-Paket] setuptools 84.2.1
+Ergebnis: 13 aktuell, 3 mit Fehlerbehebung (!!), 8 mit neuerer Version (+), 6 nicht prüfbar (?)
+Hinweis: Es wurde nichts geändert. Updates bewusst von Hand übernehmen (Version + SHA-256 bzw. geprüfte Commits), danach Tests und CVE-Prüfung. Sicherheitslücken meldet die CVE-Prüfung.
+
+=== Programm bauen (Version 2.1.2): Oberfläche ===
+187 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+188 INFO: Python: 3.14.10
+219 INFO: Platform: Windows-11-10.0.26300-SP0
+219 INFO: Python environment: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\.venv
+220 INFO: wrote C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\PDF-Editor.spec
+224 INFO: Removing temporary files and cleaning cache in C:\Users\<Benutzer>\AppData\Local\pyinstaller
+268 INFO: Module search paths (PYTHONPATH):
+['C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314\\python314.zip',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314\\DLLs',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314\\Lib',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314',
+ 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv',
+ 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages',
+ 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor']
+607 INFO: checking Analysis
+607 INFO: Building Analysis because Analysis-00.toc is non existent
+607 INFO: Looking for Python shared library...
+607 INFO: Using Python shared library: C:\Users\<Benutzer>\AppData\Local\Programs\Python\Python314\python314.dll
+607 INFO: Running Analysis Analysis-00.toc
+607 INFO: Target bytecode optimization level: 0
+607 INFO: Initializing module dependency graph...
+609 INFO: Initializing module graph hook caches...
+630 INFO: Analyzing modules for base_library.zip ...
+2261 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+2862 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+3553 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+3563 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+3782 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+7082 INFO: Caching module dependency graph...
+7104 INFO: Analyzing C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\pdf_editor.py
+7324 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+7342 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+7412 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+7496 INFO: Processing standard module hook 'hook-limits.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+7497 WARNING: collect_data_files - skipping data collection for module 'limits' as it is not a package.
+7532 INFO: Processing standard module hook 'hook-PySide6.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+7693 INFO: Processing standard module hook 'hook-shiboken6.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+8370 INFO: Processing standard module hook 'hook-PySide6.QtCore.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+11645 INFO: Processing standard module hook 'hook-PySide6.QtWidgets.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+15695 INFO: Processing standard module hook 'hook-PySide6.QtGui.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+42944 INFO: Processing standard module hook 'hook-PySide6.QtPrintSupport.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+43712 INFO: Processing module hooks (post-graph stage)...
+43737 INFO: Performing binary vs. data reclassification (117 entries)
+44247 INFO: Looking for ctypes DLLs
+44328 INFO: Analyzing run-time hooks ...
+44329 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+44348 INFO: Including run-time hook 'pyi_rth_pyside6.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+44363 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+44371 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+44397 INFO: Creating base_library.zip...
+44410 INFO: Looking for dynamic libraries
+44640 INFO: Extra DLL search directories (AddDllDirectory): ['C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\shiboken6']
+44640 INFO: Extra DLL search directories (PATH): []
+45396 INFO: Warnings written to C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi\PDF-Editor\warn-PDF-Editor.txt
+45406 INFO: Graph cross-reference written to C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi\PDF-Editor\xref-PDF-Editor.html
+45450 INFO: checking PYZ
+45450 INFO: Building PYZ because PYZ-00.toc is non existent
+45450 INFO: Building PYZ (ZlibArchive) C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi\PDF-Editor\PYZ-00.pyz
+45545 INFO: Building PYZ (ZlibArchive) C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi\PDF-Editor\PYZ-00.pyz completed successfully.
+45556 INFO: checking PKG
+45556 INFO: Building PKG because PKG-00.toc is non existent
+45556 INFO: Building PKG (CArchive) PDF-Editor.pkg
+45640 INFO: Building PKG (CArchive) PDF-Editor.pkg completed successfully.
+45641 INFO: Bootloader C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\.venv\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+45641 INFO: checking EXE
+45641 INFO: Building EXE because EXE-00.toc is non existent
+45641 INFO: Building EXE from EXE-00.toc
+45641 INFO: Copying bootloader EXE to C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi\PDF-Editor\PDF-Editor.exe
+45776 INFO: Copying icon to EXE
+45853 INFO: Copying version information to EXE
+45886 INFO: Copying 0 resources to EXE
+45886 INFO: Embedding manifest in EXE
+45954 INFO: Appending PKG archive to EXE
+46016 INFO: Fixing EXE headers
+46337 INFO: Building EXE from EXE-00.toc completed successfully.
+46339 INFO: checking COLLECT
+46339 INFO: Building COLLECT because COLLECT-00.toc is non existent
+46340 INFO: Building COLLECT COLLECT-00.toc
+46721 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+46723 INFO: Build complete! The results are available in: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\dist
+
+=== Programm bauen (Version 2.1.2): PDF-Dienst ===
+152 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+152 INFO: Python: 3.14.10
+184 INFO: Platform: Windows-11-10.0.26300-SP0
+184 INFO: Python environment: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\.venv
+185 INFO: wrote C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\PDF-Editor-Dienst.spec
+188 INFO: Removing temporary files and cleaning cache in C:\Users\<Benutzer>\AppData\Local\pyinstaller
+232 INFO: Module search paths (PYTHONPATH):
+['C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314\\python314.zip',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314\\DLLs',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314\\Lib',
+ 'C:\\Users\\<Benutzer>\\AppData\\Local\\Programs\\Python\\Python314',
+ 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv',
+ 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages',
+ 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor']
+530 INFO: checking Analysis
+530 INFO: Building Analysis because Analysis-00.toc is non existent
+530 INFO: Looking for Python shared library...
+530 INFO: Using Python shared library: C:\Users\<Benutzer>\AppData\Local\Programs\Python\Python314\python314.dll
+530 INFO: Running Analysis Analysis-00.toc
+530 INFO: Target bytecode optimization level: 0
+530 INFO: Initializing module dependency graph...
+531 INFO: Initializing module graph hook caches...
+540 INFO: Analyzing modules for base_library.zip ...
+1888 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+2407 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+2860 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+2870 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+3013 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4007 INFO: Caching module dependency graph...
+4024 INFO: Analyzing C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\pdf_service.py
+4070 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4075 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4125 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+4222 INFO: Processing standard module hook 'hook-limits.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+4223 WARNING: collect_data_files - skipping data collection for module 'limits' as it is not a package.
+5011 INFO: Processing standard module hook 'hook-pymupdf.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+6757 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+6913 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+8857 INFO: Processing standard module hook 'hook-webbrowser.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+10431 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+14224 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+14228 INFO: SetuptoolsInfo: initializing cached setuptools info...
+15888 INFO: Analyzing hidden import 'geom'
+15899 INFO: Processing module hooks (post-graph stage)...
+16046 INFO: Performing binary vs. data reclassification (1 entries)
+16047 INFO: Looking for ctypes DLLs
+16089 INFO: Analyzing run-time hooks ...
+16091 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+16109 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+16128 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\<Benutzer>\\Documents\\Coding\\PDF-Editor\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+16134 INFO: Creating base_library.zip...
+16147 INFO: Looking for dynamic libraries
+16691 INFO: Extra DLL search directories (AddDllDirectory): []
+16691 INFO: Extra DLL search directories (PATH): []
+17057 INFO: Warnings written to C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi-dienst\PDF-Editor-Dienst\warn-PDF-Editor-Dienst.txt
+17083 INFO: Graph cross-reference written to C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi-dienst\PDF-Editor-Dienst\xref-PDF-Editor-Dienst.html
+17102 INFO: checking PYZ
+17103 INFO: Building PYZ because PYZ-00.toc is non existent
+17103 INFO: Building PYZ (ZlibArchive) C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi-dienst\PDF-Editor-Dienst\PYZ-00.pyz
+17428 INFO: Building PYZ (ZlibArchive) C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi-dienst\PDF-Editor-Dienst\PYZ-00.pyz completed successfully.
+17437 INFO: checking PKG
+17437 INFO: Building PKG because PKG-00.toc is non existent
+17437 INFO: Building PKG (CArchive) PDF-Editor-Dienst.pkg
+17460 INFO: Building PKG (CArchive) PDF-Editor-Dienst.pkg completed successfully.
+17461 INFO: Bootloader C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\.venv\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+17461 INFO: checking EXE
+17461 INFO: Building EXE because EXE-00.toc is non existent
+17461 INFO: Building EXE from EXE-00.toc
+17462 INFO: Copying bootloader EXE to C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\build\pyi-dienst\PDF-Editor-Dienst\PDF-Editor-Dienst.exe
+17495 INFO: Copying icon to EXE
+17526 INFO: Copying version information to EXE
+17601 INFO: Copying 0 resources to EXE
+17602 INFO: Embedding manifest in EXE
+17667 INFO: Appending PKG archive to EXE
+17701 INFO: Fixing EXE headers
+17962 INFO: Building EXE from EXE-00.toc completed successfully.
+17964 INFO: checking COLLECT
+17964 INFO: Building COLLECT because COLLECT-00.toc is non existent
+17964 INFO: Building COLLECT COLLECT-00.toc
+18204 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+18205 INFO: Build complete! The results are available in: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\dist\PDF-Editor
+Entfernt (nicht benötigt): 20 Dateien, z. B. _internal\PySide6\plugins\generic\qtuiotouchplugin.dll, _internal\PySide6\plugins\iconengines\qsvgicon.dll, _internal\PySide6\plugins\imageformats\qgif.dll, _internal\PySide6\plugins\imageformats\qicns.dll, _internal\PySide6\plugins\imageformats\qico.dll, _internal\PySide6\plugins\imageformats\qjpeg.dll, _internal\PySide6\plugins\imageformats\qsvg.dll, _internal\PySide6\plugins\imageformats\qtga.dll
+PDF-Dienst: C++-Laufzeit aus C:\Program Files\Microsoft Visual Studio\18\Community\VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll), Microsoft-Signatur geprüft
+DLL-Positivlisten: Oberfläche 77, PDF-Dienst 67 Bibliotheken
+
+=== Programm prüfen (Bestandteile, Engine, Sandbox-Selbsttest) ===
+PDF-Dienst in der Sandbox gestartet: windows-appcontainer, 30 innere + 36 äussere Prüfungen bestanden; MuPDF 1.28.7, JavaScript nicht eingebaut, Signier-Funktionen gesperrt (15), PDFED-001/-002 wirksam.
+Oberfläche: PDF-Engine nicht geladen; Qt 6.11.3, Bildleser bmp, pbm, pgm, png, ppm, xbm, xpm, Module PySide6.QtCore, PySide6.QtGui, PySide6.QtWidgets.
+
+=== Bibliotheken im Programm prüfen (Versionen, Abhängigkeiten, Zuordnung) ===
+144 native Dateien erfasst (Qt 6.11.3, Python 3.14.10), 0 ohne Zuordnung.
+SBOM: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\output\PDF-Editor-2.1.2-sbom.cdx.json (195 Einträge)
+Dateiliste: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\output\PDF-Editor-2.1.2-dateien.txt
+OK: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\dist\PDF-Editor\PDF-Editor.exe
+OK: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\dist\PDF-Editor\PDF-Editor-Dienst\PDF-Editor-Dienst.exe
+
+=== Setup erstellen ===
+OK: C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\output\PDF-Editor-Setup-2.1.2.exe
+SHA-256: 54b821ff9933ef23e62a341b70fb07b10f27e689ac728667af903fcfc2f59221 (gespeichert in PDF-Editor-Setup-2.1.2.exe.sha256)
+Hinweis: Setup ist nicht signiert (kein Zertifikat konfiguriert). Echtheit über die SHA-256-Prüfsumme prüfen.
+
+============================================================
+ FERTIG:  C:\Users\<Benutzer>\Documents\Coding\PDF-Editor\output\PDF-Editor-Setup-2.1.2.exe
+============================================================
+exit=0

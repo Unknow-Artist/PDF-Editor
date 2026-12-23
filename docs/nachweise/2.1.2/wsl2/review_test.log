@@ -1,0 +1,8 @@
+This plugin does not support propagateSizeHints()
+
+== B1: jede Fläche wird geprüft – unabhängig vom bearbeitenden Dienst ==
+Traceback (most recent call last):
+  File "/home/user/pdfed-test/project/tests/review_test.py", line 106, in <module>
+    assert w.open_file(secret_doc("b1.pdf", S1))
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

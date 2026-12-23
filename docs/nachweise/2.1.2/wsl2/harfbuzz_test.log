@@ -1,0 +1,14 @@
+
+== Gebaute Engine (Lock) ==
+OK   HarfBuzz in der gebauten Engine: 13.1.1                    13.1.1
+OK   HarfBuzz-Korrekturen (AIKIDO-2026-10356/-10381) im Bau verlangt und geprüft ['07a9ad2ed1521972e94bc8b4811cda3d83fbdd61', '2c99665d859dfa18046380622e6bf0f3958cf01e', '708bf4a0c80b9f323c9a1c8ec00ff9c2cb429b1f', '7b7d54e33b8b74a2a146971c3449bd9e6b76cfa6', '91085cd9904aaba9b529f3e3ffaa6da4bcb7f89f']
+OK   Artifex-Umbenennung als geprüfter Patch angewendet         patches/HB-ARTIFEX-001-symbol-rename.patch
+OK   Andere Dokumentarten als PDF in der Engine abgelehnt       {'html': 'abgelehnt', 'epub': 'abgelehnt', 'txt': 'abgelehnt', 'md': 'abgelehnt', 'fb2': 'abgelehnt'}
+
+== Gemessene Erreichbarkeit (gdb) ==
+FAIL Messung mit gdb durchgeführt                               gdb nicht vorhanden – Erreichbarkeit NICHT gemessen
+
+== Quelltext: keine Story/HTML-Ausgabe im Programm ==
+OK   Programm erzeugt keine Rich-Text-Anmerkungen und keinen HTML-Satz 
+
+5/6 Tests bestanden
