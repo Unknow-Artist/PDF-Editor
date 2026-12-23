@@ -2473,6 +2473,14 @@ class MainWindow(QMainWindow):
         for w in self._floats:
             w.raise_()
 
+    def _fit_sidebar_min(self):
+        """Mindestbreite = alle Tabs + Einklappen-Knopf, ohne Lücke."""
+        tb = self.sidebar.tabBar()
+        tabs = sum(tb.tabRect(i).width() for i in range(tb.count()))
+        corner = self.sidebar.cornerWidget(Qt.TopRightCorner)
+        cw = corner.sizeHint().width() if corner else 0
+        self.sidebar.setMinimumWidth(max(180, tabs + cw + 4))
+
     def _toggle_sidebar(self, show):
         """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
         self.sidebar.setVisible(show)
@@ -2894,6 +2902,7 @@ class MainWindow(QMainWindow):
         self.thumbs.sel_border = QColor(self.colors["checked_border"])
         self.thumbs.hover_color = QColor(self.colors["hover"])
         self.thumbs.viewport().update()
+        self._fit_sidebar_min()
         if self.doc:
             self._build_thumbs()
         self._update_color_btn()
