@@ -133,6 +133,30 @@ try:
 except fm.FormulaError:
     bad = True
 check("Formel-Fehler wird sauber gemeldet", bad)
+
+# ab 2.2: Matrizen, Akzente, Fett
+_m = lambda s: fm.layout(s, {"family": "sans"}, 12)  # noqa: E731
+h1 = _m("x").__getitem__(2)
+hm = _m(r"\begin{pmatrix} a \\ b \\ c \end{pmatrix}")[2]
+check("Matrix pmatrix: 3 Zeilen, höher als eine Zeile", hm > 2.2 * h1, "%.1f / %.1f" % (hm, h1))
+check("Matrix bmatrix/vmatrix/cases/Akzente/Fett setzen", all(_m(s)[1] > 0 for s in (
+    r"\begin{bmatrix} a & b \\ c & d \\ \end{bmatrix}", r"\begin{vmatrix} 1 & 2 \\ 3 & 4 \end{vmatrix}",
+    r"\begin{cases} x & x>0 \\ 0 & \text{sonst} \end{cases}", r"\hat y \bar{x} \vec v \tilde a \dot x",
+    r"\mathbf{1.14} \boldsymbol{x} \mathbb{R}", r"\max(0,\ 2.6)")))
+bad_f = 0
+for s_ in (r"\begin{pmatrix} a", r"\begin{foo} a \end{foo}", r"\begin{pmatrix} a \end{bmatrix}", r"\end{pmatrix}", r"\hat"):
+    try:
+        _m(s_)
+    except fm.FormulaError:
+        bad_f += 1
+check("Matrix/Akzent: Fehler werden gemeldet", bad_f == 5, str(bad_f))
+try:
+    _m(r"\begin{matrix} " + r" \\ ".join("a" for _ in range(40)) + " \end{matrix}")
+    big_ok = False
+except fm.FormulaError:
+    big_ok = True
+check("Matrix: Grössenbegrenzung", big_ok)
+
 try:
     fm.layout("x" * (fm.MAX_LEN + 1), {"family": "sans"}, 12)
     long_ok = False
