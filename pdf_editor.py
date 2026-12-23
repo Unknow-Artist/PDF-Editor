@@ -135,7 +135,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import APP_LOGO_PNG_B64, DESIGN_KEYS, DESIGNS, PILL_DESIGNS, apply_theme, svg_icon   # noqa: E402
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "2.1.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "2.2.0"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"

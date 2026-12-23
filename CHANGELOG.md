@@ -3,12 +3,21 @@
 Ältere Versionen: `docs/AENDERUNGEN_*.md`.
 
 
-## Unveröffentlicht (Branch design-auswahl)
+## 2.2.0 – 23.12.2026 (NICHT FREIGEGEBEN)
+
+Neue Funktionen auf dem Stand von 2.1.2; die Sicherheitsnachweise von 2.1.2 gelten für diese Version nicht automatisch (siehe `RELEASE_CHECKLIST.md`).
 
 ### Oberfläche
-- **Design-Auswahl** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Dunkel mit Befehlssuche (Strg+K), Pillen in Limette hell/dunkel und Rosa. Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
+- **Design-Auswahl** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Kompakt mit Befehlssuche (Strg+K), Pillen – Limette, Pillen – Rosa. Jedes Design gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel). Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
+- Strichsymbole der Designs werden mit QPainter gezeichnet (kein SVG-Leser, Qt SVG bleibt ausgeschlossen).
+- Seitenleiste: Mindestbreite 270 px, nicht auf 0 px ziehbar, Tabs mit Überlauf-Pfeilen, Anzeigen/F4 stellt die Breite wieder her. Werkzeugleiste links scrollt bei niedrigen Fenstern. Das Fenster wird beim Start auf den nutzbaren Bildschirm begrenzt.
 - **Neues Programm-Logo** (Fenster, `icon.ico`, Linux-Symbol); als PNG eingebettet, gelesen mit dem eingebauten PNG-Leser von Qt (keine Bildformat-Plugins).
-- Neuer Test `tests/design_test.py`.
+
+### Formeln
+- Matrizen (`\begin{pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix|cases}` mit `&` und `\\`), Akzente (`\hat`, `\bar`, `\vec`, `\tilde`, `\dot`), Fett (`\mathbf`, `\boldsymbol`, `\bm`) und `\mathbb`. Matrizen auf 30 Zeilen und 20 Spalten begrenzt; Matrix-Klammern als dünne gezeichnete Linien.
+
+### Tests
+- Neu: `tests/design_test.py`, `tests/design_function_test.py`; erweitert: `tests/boxes_test.py`.
 
 ## 2.1.2 – 22.12.2026 (NICHT FREIGEGEBEN)
 
