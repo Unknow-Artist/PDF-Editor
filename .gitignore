@@ -49,3 +49,23 @@ build-engine-alt-*/
 logs/
 *.log
 !docs/nachweise/**/*.log
+
+# --- Claude Code / KI-Werkzeuge und lokale Konfiguration: nicht hochladen ---
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
+.cursor/
+.cursorrules
+.aider*
+.copilot/
+.github/copilot-instructions.md
+
+# --- Lokale / private Dateien ---
+*.local
+*.local.*
+.env*
+*.log.local
+.vs/
+*.code-workspace
+*.pyc
