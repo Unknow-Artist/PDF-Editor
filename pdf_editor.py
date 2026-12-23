@@ -108,7 +108,7 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--selftest
                    and _ok and _DLL_SEARCH[0] and _IMG_LOAD[0] and _g_ok and not _out["limits_problems"]) else 4)
 
 import html                                                # noqa: E402
-from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRectF,  # noqa: E402
+from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRect, QRectF,  # noqa: E402
                             QEvent, QSettings, QSize, QTimer, QTranslator, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QIcon, QImage,  # noqa: E402
                            QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy)
+                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -135,7 +135,7 @@ from dialogs import (STAMPS, FormFieldDialog, FormulaDialog, NoteDialog, Sanitiz
 from theme import APP_LOGO_PNG_B64, DESIGN_KEYS, DESIGNS, PILL_DESIGNS, apply_theme, svg_icon   # noqa: E402
 
 APP_NAME = "PDF Editor"
-APP_VERSION = "2.1.2"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
+APP_VERSION = "2.2.0"   # <- bei jeder neuen Version erhöhen (wird vom Setup übernommen)
 # Muss mit AppMutex in installer/setup.iss übereinstimmen: so erkennt das Setup,
 # dass das Programm noch läuft, und bittet beim Update ums Schliessen.
 APP_MUTEX = "PDFEditor_BE1E55CD-40AB-433A-A70E-B37E59649488"
@@ -1229,6 +1229,33 @@ class PdfView(QGraphicsView):
 # --------------------------------------------------------------------------
 # Seitenleiste (Miniaturen) mit Drag & Drop
 # --------------------------------------------------------------------------
+class ThumbDelegate(QStyledItemDelegate):
+    """Zeichnet die Seiten-Miniatur; die Auswahl umrahmt nur die Seite, nicht die ganze Zeile."""
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+
+    def paint(self, p, opt, index):
+        icon = index.data(Qt.DecorationRole)
+        r = opt.rect
+        sz = self.view.iconSize()
+        x = r.x() + (r.width() - sz.width()) // 2
+        box = QRect(x - 6, r.y() + 2, sz.width() + 12, sz.height() + 10)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if opt.state & QStyle.State_Selected:
+            p.setBrush(self.view.sel_color)
+            p.setPen(QPen(self.view.sel_border, 1))
+            p.drawRoundedRect(box.adjusted(0, 0, -1, -1), 6, 6)
+        elif opt.state & QStyle.State_MouseOver:
+            p.setBrush(self.view.hover_color)
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(box, 6, 6)
+        if isinstance(icon, QIcon):
+            icon.paint(p, QRect(x, r.y() + 7, sz.width(), sz.height()))
+        p.restore()
+
+
 class ThumbList(QListWidget):
     orderChanged = Signal()
     filesDropped = Signal(list, int)
@@ -1249,6 +1276,10 @@ class ThumbList(QListWidget):
         self.setDropIndicatorShown(True)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.number_color = QColor("#444")
+        self.sel_color = QColor("#cfe0ff")
+        self.sel_border = QColor("#4a7cdc")
+        self.hover_color = QColor("#e8eefc")
+        self.setItemDelegate(ThumbDelegate(self))
 
     @staticmethod
     def _pdf_paths(e):
@@ -1567,7 +1598,21 @@ class MainWindow(QMainWindow):
         split = QSplitter()
         split.addWidget(self.sidebar)
         right = QWidget()
-        rl = QVBoxLayout(right)
+        outer = QHBoxLayout(right)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.sidebar_strip = QToolButton()           # schmaler Streifen zum Wiederausklappen
+        self.sidebar_strip.setObjectName("sideStrip")
+        self.sidebar_strip.setText("▶")
+        self.sidebar_strip.setToolTip("Seitenleiste ausklappen (F4)")
+        self.sidebar_strip.setFixedWidth(18)
+        self.sidebar_strip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.sidebar_strip.clicked.connect(lambda: self._toggle_sidebar(True))
+        self.sidebar_strip.hide()
+        outer.addWidget(self.sidebar_strip)
+        col = QWidget()
+        outer.addWidget(col, 1)
+        rl = QVBoxLayout(col)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(0)
         rl.addWidget(self._build_protect_banner())
@@ -1746,6 +1791,12 @@ class MainWindow(QMainWindow):
         tb.setExpanding(False)
         tb.setUsesScrollButtons(True)               # zu schmal: Überlauf-Pfeile statt abgeschnittener Namen
         tb.setElideMode(Qt.ElideNone)
+        fold = QToolButton()                        # Seitenleiste einklappen
+        fold.setText("◀")
+        fold.setToolTip("Seitenleiste einklappen (F4)")
+        fold.setAutoRaise(True)
+        fold.clicked.connect(lambda: self._toggle_sidebar(False))
+        self.sidebar.setCornerWidget(fold, Qt.TopRightCorner)
         # Seiten
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -2422,9 +2473,20 @@ class MainWindow(QMainWindow):
         for w in self._floats:
             w.raise_()
 
+    def _fit_sidebar_min(self):
+        """Mindestbreite = alle Tabs + Einklappen-Knopf, ohne Lücke."""
+        tb = self.sidebar.tabBar()
+        tabs = sum(tb.tabRect(i).width() for i in range(tb.count()))
+        corner = self.sidebar.cornerWidget(Qt.TopRightCorner)
+        cw = corner.sizeHint().width() if corner else 0
+        self.sidebar.setMinimumWidth(max(180, tabs + cw + 4))
+
     def _toggle_sidebar(self, show):
         """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
         self.sidebar.setVisible(show)
+        self.sidebar_strip.setVisible(not show)
+        if hasattr(self, "a_sidebar") and self.a_sidebar.isChecked() != show:
+            self.a_sidebar.setChecked(show)
         if show:
             sizes = self.main_split.sizes()
             if sizes and sizes[0] < self.sidebar.minimumWidth():
@@ -2472,7 +2534,7 @@ class MainWindow(QMainWindow):
         top = self._track(QFrame())
         top.setObjectName("pillTop")
         l = QHBoxLayout(top)
-        l.setContentsMargins(24, 24, 24, 0)
+        l.setContentsMargins(24, 12, 24, 4)
         l.setSpacing(12)
         name = QFrame()
         name.setObjectName("lightPill")
@@ -2814,6 +2876,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         sa = self._act("Seitenleiste anzeigen", self._toggle_sidebar, "F4", checkable=True)
         sa.setChecked(True)
+        self.a_sidebar = sa
         m.addAction(sa)
         m.addAction(self._act("Lesezeichen", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(1))))
         m.addAction(self._act("Kommentarliste", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(2))))
@@ -2835,6 +2898,11 @@ class MainWindow(QMainWindow):
         self._build_chrome()
         self.view.setBackgroundBrush(QColor(self.colors["view_bg"]))
         self.thumbs.number_color = QColor(self.colors["muted"])
+        self.thumbs.sel_color = QColor(self.colors["sel_bg"])
+        self.thumbs.sel_border = QColor(self.colors["checked_border"])
+        self.thumbs.hover_color = QColor(self.colors["hover"])
+        self.thumbs.viewport().update()
+        self._fit_sidebar_min()
         if self.doc:
             self._build_thumbs()
         self._update_color_btn()
@@ -5858,7 +5926,7 @@ def main():
         return
     win = MainWindow()
     OPEN_WINDOWS.append(win)
-    win.show()
+    win.showMaximized()          # startet immer im Vollbild (maximiert, Taskleiste bleibt sichtbar)
     x11 = linuxgui.warning_text(QGuiApplication.platformName())
     if x11:                                 # ab 2.1.0: X11 erlaubt Mitlesen/Bildschirmfotos – sichtbar warnen
         win.show_display_warning(x11)

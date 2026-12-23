@@ -9,6 +9,9 @@ Unterstützt:
   \\alpha … \\omega, \\Gamma … \\Omega              griechische Buchstaben
   \\pm \\times \\cdot \\div \\le \\ge \\neq \\approx \\infty \\to \\in \\sum \\int …   Symbole
   \\sin \\cos \\log \\ln \\lim …                     Funktionsnamen (aufrecht)
+  \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}   Matrix (auch bmatrix, vmatrix, Bmatrix, matrix, cases)
+  \\hat{y}  \\bar{x}  \\vec{v}  \\tilde{a}  \\dot{x}  Akzente über dem Zeichen
+  \\mathbf{1.14}  \\boldsymbol{x}                  fett
   \\text{Wort}                                     normaler Text
   \\\\                                              neue Zeile
 Buchstaben werden wie in der Mathematik kursiv gesetzt, Zahlen und Zeichen aufrecht.
@@ -20,6 +23,13 @@ import textengine as te
 
 MAX_LEN = 2000
 MAX_DEPTH = 24
+MAX_ROWS, MAX_COLS, MAX_CELLS = 30, 20, 300
+ENVS = {"matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("{", "}"),
+        "vmatrix": ("|", "|"), "Vmatrix": ("∥", "∥"), "cases": ("{", "")}
+ACCENTS = {"hat": "hat", "widehat": "hat", "bar": "bar", "overline": "bar", "vec": "vec", "tilde": "tilde",
+           "widetilde": "tilde", "dot": "dot"}
+BOLD_CMDS = {"mathbf", "boldsymbol", "bm", "textbf"}
+BLACKBOARD = {"N": "ℕ", "Z": "ℤ", "Q": "ℚ", "R": "ℝ", "C": "ℂ", "P": "ℙ", "H": "ℍ"}
 
 
 class FormulaError(Exception):
@@ -78,6 +88,7 @@ class _Parser:
         self.s = src
         self.i = 0
         self.depth = 0
+        self.env = 0             # >0: innerhalb \\begin … \\end (dort trennen & und \\\\ die Zellen)
 
     def peek(self):
         return self.s[self.i] if self.i < len(self.s) else ""
@@ -90,6 +101,9 @@ class _Parser:
         while self.i < len(self.s):
             c = self.peek()
             if until and c == until:
+                break
+            if self.env and (c == "&" or self.s.startswith("\\\\", self.i)
+                             or (self.s.startswith("\\end", self.i) and not self.s[self.i + 4:self.i + 5].isalpha())):
                 break
             if c == "}":
                 raise FormulaError("Zu viele schliessende Klammern «}» (Position %d)." % (self.i + 1))
@@ -154,7 +168,9 @@ class _Parser:
         if self.peek() != "{":
             raise FormulaError("Hier wird «{» erwartet (Position %d)." % (self.i + 1))
         self.i += 1
+        env, self.env = self.env, 0
         nodes = self.parse(until="}")
+        self.env = env
         if self.peek() != "}":
             raise FormulaError("Eine Klammer «{» wird nicht geschlossen.")
         self.i += 1
@@ -187,7 +203,7 @@ class _Parser:
             return self.command()
         self.i += 1
         if c == "\n":
-            return ("nl",)
+            return ("sp", 0.0) if self.env else ("nl",)
         if c in " \t\r":
             return ("sp", 0.0)                       # Leerzeichen setzt der Formelsatz selbst (wie LaTeX)
         if c == "-":
@@ -211,6 +227,40 @@ class _Parser:
             return SYMBOLS.get(name, "")
         self.i += 1
         return "" if c == "." else c
+
+    def environment(self, env):
+        """\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix} usw. -> Klammer um ein Zellenraster."""
+        if env not in ENVS:
+            raise FormulaError("Unbekannte Umgebung «%s» (erlaubt: %s)." % (env, ", ".join(sorted(ENVS))))
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise FormulaError("Die Formel ist zu tief verschachtelt.")
+        self.env += 1
+        rows, cells = [[]], 0
+        while True:
+            rows[-1].append(self.parse())
+            cells += 1
+            if len(rows) > MAX_ROWS or len(rows[-1]) > MAX_COLS or cells > MAX_CELLS:
+                raise FormulaError("Die Matrix ist zu gross (höchstens %d Zeilen, %d Spalten)." % (MAX_ROWS, MAX_COLS))
+            if self.peek() == "&":
+                self.i += 1
+            elif self.s.startswith("\\\\", self.i):
+                self.i += 2
+                rows.append([])
+            elif self.s.startswith("\\end", self.i):
+                self.i += 4
+                if self.raw_group().strip() != env:
+                    raise FormulaError("\\begin{%s} wird nicht mit \\end{%s} geschlossen." % (env, env))
+                break
+            else:
+                raise FormulaError("Zu \\begin{%s} fehlt das \\end{%s}." % (env, env))
+        self.env -= 1
+        self.depth -= 1
+        if len(rows) > 1 and rows[-1] == [[]]:       # \\ vor \\end: keine leere Schlusszeile
+            rows.pop()
+        left, right = ENVS[env]
+        grid = ("grid", rows, "l" if env == "cases" else "c")
+        return ("delim", left, [grid], right) if (left or right) else grid
 
     def command(self):
         self.i += 1
@@ -239,6 +289,29 @@ class _Parser:
                     raise FormulaError("«[» bei \\sqrt wird nicht geschlossen.")
                 self.i += 1
             return ("sqrt", idx, self.group())
+        if name == "begin":
+            return self.environment(self.raw_group().strip())
+        if name == "end":
+            raise FormulaError("\\end ohne passendes \\begin.")
+        if name in ACCENTS:
+            arg = self.script_arg()
+            if arg is None:
+                raise FormulaError("Nach \\%s fehlt das Zeichen." % name)
+            return ("acc", ACCENTS[name], arg)
+        if name in BOLD_CMDS:
+            arg = self.script_arg()
+            if arg is None:
+                raise FormulaError("Nach \\%s fehlt der Inhalt." % name)
+            return ("bf", arg)
+        if name == "mathbb":
+            arg = self.script_arg()
+            if arg is not None and arg[0] == "grp" and len(arg[1]) == 1:
+                arg = arg[1][0]
+            if arg is not None and arg[0] == "t" and arg[1] in BLACKBOARD:
+                return ("t", BLACKBOARD[arg[1]], False, True)
+            return arg or ("t", "", False, True)
+        if name in ("mathit", "mathcal", "mathsf", "operatorname"):
+            return self.script_arg() or ("t", "", False, True)
         if name in ("text", "mathrm", "textrm"):
             return ("t", self.raw_group(), False, True)
         if name in GREEK:
@@ -423,11 +496,109 @@ class _Layout:
             return self.sqrt(n, size)
         if k == "delim":
             return self.delim(n, size)
+        if k == "grid":
+            return self.grid(n, size)
+        if k == "acc":
+            return self.accent(n, size)
+        if k == "bf":
+            old, self.bold = self.bold, True
+            try:
+                return self.node(n[1], size)
+            finally:
+                self.bold = old
         return _Box()
+
+    def grid(self, n, size):
+        """Matrix: Spalten zentriert (cases: linksbündig), Mitte auf der Mathe-Achse."""
+        _, rows, align = n
+        boxes = [[self.seq(c, size) for c in r] for r in rows]
+        ncol = max(len(r) for r in boxes)
+        colw = [0.0] * ncol
+        for r in boxes:
+            for j, b in enumerate(r):
+                colw[j] = max(colw[j], b.w)
+        asc = [max([b.asc for b in r] + [0.72 * size]) for r in boxes]
+        desc = [max([b.desc for b in r] + [0.22 * size]) for r in boxes]
+        gapx, gapy, axis = 1.0 * size, 0.3 * size, 0.27 * size
+        tops, y = [], 0.0
+        for i in range(len(boxes)):
+            tops.append(y)
+            y += asc[i] + desc[i] + gapy
+        total = y - gapy
+        out = _Box(sum(colw) + gapx * (ncol - 1), axis + total / 2, total / 2 - axis)
+        xs, x = [], 0.0
+        for w in colw:
+            xs.append(x)
+            x += w + gapx
+        for i, r in enumerate(boxes):
+            yb = tops[i] + asc[i] - axis - total / 2
+            for j, b in enumerate(r):
+                dx = xs[j] + (0.0 if align == "l" else (colw[j] - b.w) / 2)
+                out.items += b.shifted(dx, yb)
+        return out
+
+    def accent(self, n, size):
+        """\\hat, \\bar, \\vec, \\tilde, \\dot über dem Zeichen."""
+        import math
+        _, kind, body_n = n
+        body = self.node(body_n, size)
+        lw = max(0.055 * size, 0.5)
+        low = body_n[0] == "t" and len(body_n[1]) == 1 and body_n[1].islower() and body_n[1] not in "bdfhklt"
+        top = max(0.5 * size if low else body.asc, 0.45 * size)
+        y = -(top + 0.1 * size)
+        cx, s = body.w / 2, size
+        out = _Box(body.w, max(body.asc, -y + 0.12 * size), body.desc, list(body.items))
+        if kind == "hat":
+            out.items.append(("p", [(cx - 0.2 * s, y + 0.1 * s), (cx, y - 0.06 * s), (cx + 0.2 * s, y + 0.1 * s)], lw))
+        elif kind == "bar":
+            out.items.append(("l", 0.0, y, body.w, y, lw))
+        elif kind == "vec":
+            out.items.append(("l", cx - 0.25 * s, y, cx + 0.25 * s, y, lw))
+            out.items.append(("p", [(cx + 0.14 * s, y - 0.08 * s), (cx + 0.25 * s, y), (cx + 0.14 * s, y + 0.08 * s)], lw))
+        elif kind == "tilde":
+            pts = [(cx - 0.22 * s + 0.44 * s * t / 10, y + 0.05 * s * math.sin(2 * math.pi * t / 10))
+                   for t in range(11)]
+            out.items.append(("p", pts, lw))
+        else:                                              # dot
+            out.items.append(("l", cx, y, cx + 0.01 * s, y, max(lw * 2.2, 1.0)))
+        return out
+
+    @staticmethod
+    def _quad(p0, c, p1, n=8):
+        return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p1[0],
+                 (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p1[1]) for t in (k / n for k in range(n + 1))]
+
+    def drawn_delim(self, ch, x0, top, h, size, mirror):
+        """Dünne gezeichnete Klammer (Matrizen): ( ) [ ] { } | ‖ als Linienzug. Rückgabe: (items, breite)."""
+        lw = max(0.05 * size, 0.5)
+        ch = {")": "(", "]": "[", "}": "{"}.get(ch, ch)
+        w = {"(": 0.26 * size + 0.035 * h, "[": 0.26 * size, "{": 0.34 * size, "|": 0.08 * size,
+             "∥": 0.2 * size}.get(ch, 0.3 * size)
+        q = self._quad
+        if ch == "(":
+            pts = [(w * abs(2 * t - 1) ** 2.8, top + t * h) for t in (k / 32 for k in range(33))]
+            pts = [(0.9 * px + 0.05 * w, py) for px, py in pts]
+        elif ch == "[":
+            pts = [(w * 0.9, top), (w * 0.1, top), (w * 0.1, top + h), (w * 0.9, top + h)]
+        elif ch == "{":
+            m = top + h / 2
+            pts = (q((w, top), (w * 0.5, top), (w * 0.5, top + 0.12 * h), 6) + [(w * 0.5, m - 0.12 * h)]
+                   + q((w * 0.5, m - 0.12 * h), (w * 0.5, m), (0.0, m), 6) + q((0.0, m), (w * 0.5, m), (w * 0.5, m + 0.12 * h), 6)
+                   + [(w * 0.5, top + 0.88 * h)] + q((w * 0.5, top + 0.88 * h), (w * 0.5, top + h), (w, top + h), 6))
+        elif ch == "∥":
+            items = [("l", x0 + w * 0.2, top, x0 + w * 0.2, top + h, lw), ("l", x0 + w * 0.8, top, x0 + w * 0.8, top + h, lw)]
+            return items, w
+        else:                                               # |
+            return [("l", x0 + w / 2, top, x0 + w / 2, top + h, lw)], w
+        if mirror:
+            pts = [(w - px, py) for px, py in pts]
+        return [("p", [(x0 + px, py) for px, py in pts], lw)], w
 
     def delim(self, n, size):
         _, left, nodes, right = n
         body = self.seq(nodes, size)
+        if any(x[0] == "grid" for x in nodes):
+            return self.grid_delim(left, right, body, size)
         h = max(body.asc + body.desc, 0.94 * size)
         dsize = max(size, h * 1.08)                 # Klammergrösse passend zum Inhalt
         out = _Box(0.0, max(body.asc, 0.72 * size), max(body.desc, 0.22 * size))
@@ -441,10 +612,23 @@ class _Layout:
             baseline = center + 0.32 * dsize
             return _Box(g.w, 0, 0, g.shifted(0, baseline))
         lg, rg = glyph(left), glyph(right)
+        pad = 0.14 * size if any(x[0] == "grid" for x in nodes) else 0.0     # Matrix: Luft zur Klammer
         out.items += lg.items
-        out.items += body.shifted(lg.w, 0)
-        out.items += rg.shifted(lg.w + body.w, 0)
-        out.w = lg.w + body.w + rg.w
+        out.items += body.shifted(lg.w + pad, 0)
+        out.items += rg.shifted(lg.w + 2 * pad + body.w, 0)
+        out.w = lg.w + 2 * pad + body.w + rg.w
+        return out
+
+    def grid_delim(self, left, right, body, size):
+        pad = 0.14 * size
+        top, h = -(body.asc + 0.08 * size), body.asc + body.desc + 0.16 * size
+        li, lw_ = self.drawn_delim(left, 0.0, top, h, size, False) if left else ([], 0.0)
+        out = _Box(0.0, body.asc + 0.08 * size, body.desc + 0.08 * size)
+        out.items += li
+        out.items += body.shifted(lw_ + pad, 0)
+        ri, rw = self.drawn_delim(right, lw_ + 2 * pad + body.w, top, h, size, True) if right else ([], 0.0)
+        out.items += ri
+        out.w = lw_ + 2 * pad + body.w + rw
         return out
 
     def limits(self, n, size):
@@ -557,4 +741,6 @@ PALETTE = [
     ("λ", "\\lambda ", "lambda"), ("μ", "\\mu ", "mu"), ("π", "\\pi ", "pi"), ("σ", "\\sigma ", "sigma"),
     ("φ", "\\varphi ", "phi"), ("ω", "\\omega ", "omega"), ("Δ", "\\Delta ", "Delta"), ("Σ", "\\Sigma ", "Sigma"),
     ("Ω", "\\Omega ", "Omega"), ("Text", "\\text{ }", "normaler Text in der Formel"),
+    ("▦", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}", "Matrix / Vektor (auch bmatrix, vmatrix, cases)"),
+    ("x̂", "\\hat{x}", "Dach (auch \\bar, \\vec, \\tilde, \\dot)"), ("𝐱", "\\mathbf{x}", "fett"),
 ]

@@ -521,6 +521,8 @@ FORMULA_PALETTE = [
     ("λ", "\\lambda ", "lambda"), ("μ", "\\mu ", "mu"), ("π", "\\pi ", "pi"), ("σ", "\\sigma ", "sigma"),
     ("φ", "\\varphi ", "phi"), ("ω", "\\omega ", "omega"), ("Δ", "\\Delta ", "Delta"), ("Σ", "\\Sigma ", "Sigma"),
     ("Ω", "\\Omega ", "Omega"), ("Text", "\\text{ }", "normaler Text in der Formel"),
+    ("▦", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}", "Matrix / Vektor (auch bmatrix, vmatrix, cases)"),
+    ("x̂", "\\hat{x}", "Dach (auch \\bar, \\vec, \\tilde, \\dot)"), ("𝐱", "\\mathbf{x}", "fett"),
 ]
 
 
