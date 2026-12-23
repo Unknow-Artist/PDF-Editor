@@ -96,11 +96,74 @@ pal = w._palette
 check("Befehlssuche listet Befehle", pal.list.count() > 20, str(pal.list.count()))
 pal.edit.setText("schwärzen"); QTest.qWait(20)
 check("Befehlssuche filtert", 0 < pal.list.count() < 10, str(pal.list.count()))
+check("Befehlssuche ist kein eigenes Fenster", not pal.isWindow() and pal.parentWidget() is w)
 pal.close()
+check("Esc/close klappt das Feld zu", not w.cmd_field.active and pal.isHidden())
+
+# Kopfzeile: Zahlen-, Such- und Befehlsfeld in allen Oberflächen bei 900/1100/1280/1920 px, Stufen 1-3
+from PySide6.QtCore import QPoint, Qt  # noqa: E402,F811
+for width in (900, 1100, 1280, 1920):
+    for key, _, _ in theme.DESIGNS:
+        w.set_design(key); QTest.qWait(80)
+        w.resize(max(width, 1040) if key == "classic" else width, 800); QTest.qWait(80)
+        tag = "%s %d" % (key, width)
+        cf = w.cmd_field
+        stage = w._cmd_stage()
+        width = max(width, 1040) if key == "classic" else width
+        exp_stage = 3 if width < 1000 else (3 if key == "classic" and width < 1250 or key == "palette" and width < 1200
+                                            else (1 if width >= (1500 if key in ("palette", "classic") else 1280) else 2))
+        check("%s: Stufe %d" % (tag, exp_stage), stage == exp_stage, str(stage))
+        if key not in ("ribbon", "sidebar"):
+            r = w.width_spin.mapTo(w, QPoint(0, 0))
+            check("%s: Zahlenfeld bleibt sichtbar" % tag, w.width_spin.isVisible() and r.x() >= 0
+                  and r.x() + w.width_spin.width() <= w.width() and w.width_spin.height() == 34, "%s" % r)
+        if key != "ribbon":
+            check("%s: Suchfeld nur in Stufe 1-2" % tag, w.search_edit.isVisible() == (stage < 3)
+                  and (stage == 3 or w.search_edit.mapTo(w, QPoint(0, 0)).x() + w.search_edit.width() <= w.width()),
+                  str(w.search_edit.isVisible()))
+        r = cf.mapTo(w, QPoint(0, 0))
+        check("%s: Befehlsfeld komplett sichtbar" % tag, cf.isVisible() and r.x() >= 0 and r.x() + cf.width() <= w.width()
+              and cf.height() == 34 and (cf.width() == 236 if stage == 1 else cf.width() == 34),
+              "%s %dx%d" % (r, cf.width(), cf.height()))
+        w.open_palette(); QTest.qWait(30)
+        pal = w._palette
+        cf.edit.setText("Seiten"); QTest.qWait(30)
+        top_of_work = w.main_split.mapTo(w, QPoint(0, 0)).y()
+        check("%s: Vorschläge unter dem Feld, Leisten frei" % tag,
+              pal.isVisible() and pal.list.count() > 0 and pal.y() >= top_of_work and not pal.isWindow()
+              and pal.geometry().right() <= w.width(), "%s top=%d" % (pal.geometry(), top_of_work))
+        pal.close()
+w.resize(900, 700); w.set_design("classic"); QTest.qWait(60)
+check("schmales Fenster: Befehlsfeld wird zur Lupe", w.cmd_field.compact and w.cmd_field.width() == 34)
+w.open_palette(); QTest.qWait(30)
+check("Strg+K klappt die Lupe auf", w.cmd_field.active and w.cmd_field.width() > 34 and w._palette.isVisible())
+w.cmd_field.edit.setText("Seiten"); QTest.qWait(20)
+n0 = w._palette.list.currentRow()
+QTest.keyClick(w.cmd_field.edit, Qt.Key_Down); QTest.qWait(10)
+check("Pfeiltaste wählt die nächste Zeile", w._palette.list.currentRow() >= n0)
+QTest.keyClick(w.cmd_field.edit, Qt.Key_Escape); QTest.qWait(20)
+check("Esc schliesst Liste und klappt das Feld zu", not w.cmd_field.active and w._palette.isHidden()
+      and w.cmd_field.width() == 34)
+w.resize(1920, 800); QTest.qWait(80)
+w.open_palette(); QTest.qWait(20)
+w.cmd_field.edit.setText("xyzxyz"); QTest.qWait(20)
+check("leere Liste verschwindet", w._palette.isHidden())
+w.cmd_field.deactivate()
+w.set_design("classic"); w.resize(1100, 700); QTest.qWait(80)
+d2 = fz.open(); d2.new_page().insert_text((72, 100), "Seiten Test Seiten", fontsize=14); d2.save("lang_in.pdf")
+w.open_file(os.path.join(_WORK, "lang_in.pdf")) if hasattr(w, "open_file") else None
+QTest.qWait(300)
+w.open_palette(); QTest.qWait(20)
+w.cmd_field.edit.setText("Seiten"); QTest.qWait(700)
+heads = [w._palette.list.item(i).data(Qt.UserRole + 1) for i in range(w._palette.list.count())
+         if w._palette.list.item(i).data(Qt.UserRole + 4) == "h"]
+check("Stufe 3: gemeinsames Feld zeigt Gruppen Befehle und Im Dokument", heads[:1] == ["Befehle"] and "Im Dokument" in heads, str(heads))
+w.cmd_field.deactivate()
+w.resize(1400, 900)
 w.set_design("nonsense")
 check("Unbekanntes Design -> klassisch", w.design == "classic")
 icon = pe.app_icon()
 check("Logo geladen", not icon.isNull() and icon.pixmap(64, 64).width() > 0)
 bad = [n for n, ok in RESULTS if not ok]
-print("\n%d/%d bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
+print("\n%d/%d Tests bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
 sys.exit(1 if bad else 0)

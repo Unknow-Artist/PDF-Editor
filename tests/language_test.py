@@ -69,5 +69,5 @@ d.show(); app.processEvents()
 check("en: Einstellungs-Dialog ohne deutsche Reste", not german_left(d), "; ".join(sorted(german_left(d)))[:100])
 d.close()
 bad = [n for n, ok in RESULTS if not ok]
-print("\n%d/%d bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
+print("\n%d/%d Tests bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
 sys.exit(1 if bad else 0)

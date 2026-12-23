@@ -169,16 +169,16 @@ QPushButton#primary, QToolButton#primary { background: $accent; color: $accent_t
 QPushButton#primary:hover, QToolButton#primary:hover { border: 1px solid $text; }
 QPushButton#primary:disabled, QToolButton#primary:disabled { background: $hover; color: $disabled; }
 QFrame#paletteTop { background: $panel; border-bottom: 1px solid $border; }
-QPushButton#cmdBtn { text-align: left; padding: 0 14px; color: $muted;
-    border-radius: 16px; background: $input_bg; border: 2px solid $text; }
-QPushButton#cmdBtn:hover { border-color: $accent; }
-QFrame#paletteTop QLineEdit, QFrame#paletteTop QSpinBox { border-radius: 16px; border: 2px solid $text;
-    padding: 0 14px; background: $input_bg; }
-QFrame#cmdPopup { background: transparent; border: none; }
-QFrame#cmdInput { background: $input_bg; border: 2px solid $text; border-radius: 26px; }
-QFrame#cmdInput QLabel { background: transparent; color: $muted; }
-QFrame#cmdInput QLineEdit { border: none; background: transparent; padding: 0; font-size: 17px; }
-QFrame#cmdResults { background: $hover; border: none; border-radius: 18px; }
+QLineEdit#topSearch, QSpinBox#topSpin, QFrame#cmdField { background: $input_bg; border: 2px solid $text;
+    border-radius: 17px; }
+QLineEdit#topSearch { padding: 0 14px; }
+QSpinBox#topSpin { padding: 0; }
+QSpinBox#topSpin::up-button, QSpinBox#topSpin::down-button { width: 0; height: 0; border: none; }
+QLineEdit#topSearch:focus, QSpinBox#topSpin:focus { border-color: $accent; }
+QFrame#cmdField QLineEdit { border: none; background: transparent; padding: 0; }
+QFrame#cmdField QLabel { background: transparent; color: $muted; }
+QFrame#lightPill QFrame#cmdField { border: none; background: transparent; }
+QFrame#cmdResults { background: $hover; border: 1px solid $border; border-radius: 18px; }
 QListWidget#suggest { background: transparent; border: none; }
 QListWidget#suggest QScrollBar:vertical { width: 8px; background: transparent; }
 QFrame#pillTop, QFrame#pillBottom { background: transparent; border: none; }
@@ -838,6 +838,15 @@ def retranslate(root):
 
 
 EN = {
+    'Befehl suchen': 'Find command',
+    'Suchen / Befehl': 'Search / command',
+    'Suchen oder Befehl eingeben …': 'Search or type a command …',
+    'Im Dokument suchen und Befehle': 'Search document and commands',
+    'Befehle': 'Commands',
+    'Im Dokument': 'In document',
+    'Treffer': 'Match',
+    'Keine Treffer': 'No matches',
+    'Suche läuft …': 'Searching …',
     'Design der Oberfläche': 'Interface design',
     'Sprache / Language:': 'Language:',
     'Text auswählen': 'Select text',
@@ -1631,10 +1640,23 @@ class SuggestDelegate(QStyledItemDelegate):
         self.two_line = two_line
 
     def sizeHint(self, opt, index):
+        if index.data(Qt.UserRole + 4) == "h":
+            return QSize(opt.rect.width(), 30)
         return QSize(opt.rect.width(), 58 if self.two_line else 44)
 
     def paint(self, p, opt, index):
         c = COLORS or LIGHT
+        if index.data(Qt.UserRole + 4) == "h":                 # Gruppenkopf («Befehle», «Im Dokument»)
+            p.save()
+            f = QFont(opt.font)
+            f.setBold(True)
+            f.setPointSizeF(f.pointSizeF() * 0.9)
+            p.setFont(f)
+            p.setPen(QColor(c["muted"]))
+            p.drawText(opt.rect.adjusted(18, 6, 0, 0), Qt.AlignVCenter | Qt.AlignLeft,
+                       str(index.data(Qt.UserRole + 1)).upper())
+            p.restore()
+            return
         sel = bool(opt.state & QStyle.State_Selected)
         r = opt.rect.adjusted(2, 2, -2, -2)
         p.save()

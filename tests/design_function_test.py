@@ -118,5 +118,5 @@ for key, _, _ in theme.DESIGNS:
         check("%s: Speichern unter" % tag, os.path.exists(out) and fz.open(out).page_count == n)
 
 bad = [n for n, ok in RESULTS if not ok]
-print("\n%d/%d bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
+print("\n%d/%d Tests bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
 sys.exit(1 if bad else 0)

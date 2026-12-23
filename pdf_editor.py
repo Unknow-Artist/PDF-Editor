@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy)
+                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -1454,53 +1454,148 @@ class ActionButton(QToolButton):
 
 
 tr_text = theme.tr
+CMD_COMPACT_BELOW = 1000
+
+
+class CmdField(QFrame):
+    """Befehlsfeld in der Leiste (Pille): Lupe · «Befehl suchen» · «Strg+K». Klick oder Strg+K klappt es auf;
+    die Vorschläge erscheinen direkt darunter (kein eigenes Fenster). Schmale Fenster: nur die Lupe."""
+    W_NORMAL, W_OPEN, W_COMPACT = 236, 340, 34
+
+    def __init__(self, win):
+        super().__init__()
+        self.setObjectName("cmdField")
+        self.win = win
+        self.compact = False
+        self.combined = False                 # Stufe 3: Dokumentsuche und Befehle im selben Feld
+        self.active = False
+        self.setFixedHeight(34)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(11, 0, 14, 0)
+        lay.setSpacing(8)
+        self.icon = QLabel()
+        self.icon.setFixedWidth(18)
+        self.icon.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.icon)
+        self.edit = QLineEdit()
+        self.edit.setPlaceholderText("Befehl suchen")
+        self.edit.setClearButtonEnabled(False)
+        self.edit.setFocusPolicy(Qt.ClickFocus)           # nimmt beim Start/Tab keinen Fokus (sonst klappt es von selbst auf)
+        lay.addWidget(self.edit, 1)
+        self.hint = QLabel("Strg+K")
+        lay.addWidget(self.hint)
+        self.edit.installEventFilter(self)
+        self.edit.textChanged.connect(self._text_changed)
+        self.restyle()
+        self._apply()
+
+    def restyle(self):
+        col = theme.COLORS.get("muted", "#666666")
+        self.icon.setPixmap(svg_icon("search", col, 18).pixmap(18, 18))
+
+    def set_compact(self, on, combined=False):
+        if on != self.compact or combined != self.combined:
+            self.compact, self.combined = on, combined and on
+            self._apply()
+
+    def _apply(self):
+        self.setFixedWidth((240 if self.compact else self.W_OPEN) if self.active
+                          else (self.W_COMPACT if self.compact else self.W_NORMAL))
+        small = self.compact and not self.active
+        self.edit.setVisible(not small)
+        self.hint.setVisible(not small)
+        self.hint.setText(tr_text("Esc") if self.active else tr_text("Strg+K"))
+        lay = self.layout()
+        lay.setContentsMargins(0 if small else 11, 0, 0 if small else 14, 0)
+        lay.setSpacing(0 if small else 8)
+        self.icon.setFixedWidth(30 if small else 18)       # Lupe genau mittig im runden Knopf (34 − 2 × 2 px Rand)
+        self.edit.setPlaceholderText(tr_text("Suchen oder Befehl eingeben …" if self.combined and self.active
+                                             else ("Suchen / Befehl" if self.combined else "Befehl suchen")))
+        self.setToolTip(tr_text("Im Dokument suchen und Befehle" if self.combined else "Befehl suchen…")
+                        + " (" + tr_text("Strg+K") + ")")
+
+    def _text_changed(self, text):
+        if self.active:
+            self.win.palette_popup().fill(text)
+
+    def activate(self):
+        if self.active:
+            self.edit.setFocus()
+            return
+        self.active = True
+        self._apply()
+        pal = self.win.palette_popup()
+        pal.refresh()
+        self.edit.setFocus()
+        pal.fill(self.edit.text())
+
+    def deactivate(self):
+        if not self.active:
+            return
+        self.active = False
+        pal = self.win.palette_popup()
+        pal.hide()
+        self.edit.clear()
+        self.edit.clearFocus()
+        self._apply()
+
+    def mousePressEvent(self, e):
+        self.activate()
+
+    def eventFilter(self, obj, ev):
+        if obj is self.edit:
+            t = ev.type()
+            if t == QEvent.FocusIn and not self.active:
+                self.activate()
+            elif t == QEvent.FocusOut and self.active:
+                self.deactivate()
+            elif t == QEvent.KeyPress and self.active:
+                k = ev.key()
+                pal = self.win.palette_popup()
+                if k == Qt.Key_Escape:
+                    self.deactivate()
+                    self.win.view.setFocus()
+                    return True
+                if k in (Qt.Key_Down, Qt.Key_Up):
+                    pal.step(1 if k == Qt.Key_Down else -1)
+                    return True
+                if k in (Qt.Key_Return, Qt.Key_Enter):
+                    pal.run()
+                    return True
+        return super().eventFilter(obj, ev)
 
 
 class CommandPalette(QFrame):
-    """Befehlssuche (Strg+K): durchsucht alle Menübefehle und Werkzeuge, Enter führt den Befehl aus."""
+    """Vorschlagsliste der Befehlssuche (Strg+K): ein Kindwidget des Hauptfensters direkt unter dem Befehlsfeld,
+    kein eigenes Fenster. Durchsucht alle Menübefehle und Werkzeuge."""
 
     def __init__(self, win):
-        super().__init__(win, Qt.Popup | Qt.FramelessWindowHint)
-        self.setObjectName("cmdPopup")
+        super().__init__(win)
+        self.setObjectName("cmdResults")
         self.win = win
-        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.field = win.cmd_field
+        self.edit = self.field.edit
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        box = QFrame()                                  # Eingabe als runde Pille mit Lupe und «Esc»
-        box.setObjectName("cmdInput")
-        box.setFixedHeight(52)
-        bl = QHBoxLayout(box)
-        bl.setContentsMargins(20, 0, 20, 0)
-        bl.setSpacing(12)
-        ico = QLabel()
-        ico.setPixmap(svg_icon("search", theme.COLORS.get("muted", "#666666"), 18).pixmap(18, 18))
-        bl.addWidget(ico)
-        self.edit = QLineEdit()
-        self.edit.setPlaceholderText("Befehl eingeben …")
-        self.edit.textChanged.connect(self._fill)
-        self.edit.returnPressed.connect(self._run)
-        bl.addWidget(self.edit, 1)
-        bl.addWidget(QLabel("Esc"))
-        lay.addWidget(box)
-        self.res = QFrame()                             # Vorschläge als abgerundete Fläche darunter
-        self.res.setObjectName("cmdResults")
-        rl = QVBoxLayout(self.res)
-        rl.setContentsMargins(6, 6, 6, 6)
+        lay.setContentsMargins(6, 6, 6, 6)
         self.list = QListWidget()
         self.list.setObjectName("suggest")
+        self.list.setFocusPolicy(Qt.NoFocus)             # Eingabe bleibt im Befehlsfeld
         self.list.setItemDelegate(theme.SuggestDelegate(self.list))
         self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
-        self.list.itemActivated.connect(lambda *_: self._run())
-        self.list.itemClicked.connect(lambda *_: self._run())
-        rl.addWidget(self.list)
-        lay.addWidget(self.res)
+        self.list.itemClicked.connect(lambda *_: self.run())
+        lay.addWidget(self.list)
+        self.cmds = []
+        self._hits, self._hits_term = [], None
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._load_hits)
+        self.hide()
+
+    def refresh(self):
+        self._hits, self._hits_term = [], None
         self.cmds = self._collect()
-        self.resize(540, 60)
-        self.edit.installEventFilter(self)
-        self._fill("")
 
     def _collect(self):
         out, seen = [], set()
@@ -1522,11 +1617,20 @@ class CommandPalette(QFrame):
                 out.append((a.text().replace("&", ""), a))
         return out
 
-    def _fill(self, text):
+    def fill(self, text):
+        if not self.cmds:
+            self.refresh()
         terms = text.lower().split()
+        combined = self.field.combined and bool(text.strip())
         self.list.clear()
+        if combined:
+            self._header(tr_text("Befehle"))
+        shown = 0
         for name, a in sorted(self.cmds, key=lambda c: not c[1].isEnabled()):   # aktivierbare zuerst
             if all(t in name.lower() for t in terms):
+                if combined and shown >= 5:
+                    break
+                shown += 1
                 sc = a.shortcut().toString(QKeySequence.NativeText)
                 cat, sep, title = name.partition(" › ")
                 if not sep:
@@ -1538,11 +1642,72 @@ class CommandPalette(QFrame):
                 it.setData(Qt.UserRole + 3, sc)
                 it.setFlags(it.flags() if a.isEnabled() else it.flags() & ~Qt.ItemIsEnabled)
                 self.list.addItem(it)
+        if combined:
+            if not shown:
+                self.list.takeItem(0)                       # Gruppenkopf ohne Einträge weglassen
+            self._header(tr_text("Im Dokument"))
+            term = text.strip()
+            if not self.win.doc:
+                self._note(tr_text("Kein Dokument"))
+            elif self._hits_term == term:
+                if self._hits:
+                    for k, (pno, rect) in enumerate(self._hits):
+                        it = QListWidgetItem("%s %d" % (tr_text("Seite"), pno + 1))
+                        it.setData(Qt.UserRole + 1, "%s %d" % (tr_text("Seite"), pno + 1))
+                        it.setData(Qt.UserRole + 2, "%s %d" % (tr_text("Treffer"), k + 1))
+                        it.setData(Qt.UserRole + 5, (pno, rect))
+                        self.list.addItem(it)
+                else:
+                    self._note(tr_text("Keine Treffer"))
+            else:
+                self._note(tr_text("Suche läuft …"))
+                self._timer.start(250)
         self._select(0, 1)
-        rows = min(self.list.count(), 7)
-        self.res.setVisible(rows > 0)
-        self.list.setFixedHeight(rows * 44 + 4)
-        self.resize(self.width(), 52 + (8 + rows * 44 + 16 if rows else 0))
+        self.place()
+
+    def _header(self, label):
+        it = QListWidgetItem(label)
+        it.setData(Qt.UserRole + 4, "h")
+        it.setData(Qt.UserRole + 1, label)
+        it.setFlags(Qt.NoItemFlags)
+        self.list.addItem(it)
+
+    def _note(self, label):
+        it = QListWidgetItem(label)
+        it.setData(Qt.UserRole + 1, label)
+        it.setData(Qt.UserRole + 2, "")
+        it.setFlags(Qt.NoItemFlags)
+        self.list.addItem(it)
+
+    def _load_hits(self):
+        """Textfunde im Dokument (nur im gemeinsamen Feld, leicht verzögert; nutzt die normale Dokumentsuche)."""
+        term = self.edit.text().strip()
+        if not self.field.active or not term or not self.win.doc:
+            return
+        self.win.search_edit.setText(term)
+        self.win.run_search()
+        self._hits = list(self.win.search_hits[:8])
+        self._hits_term = term
+        self.fill(self.edit.text())
+
+    def place(self):
+        """Direkt unter dem Befehlsfeld, rechtsbündig; verdeckt nur die Arbeitsfläche, nie die Werkzeugleisten."""
+        n = self.list.count()
+        if not n or not self.field.active:
+            self.hide()
+            return
+        hh = sum(self.list.sizeHintForRow(i) for i in range(min(n, 8)))
+        hh = min(hh, 7 * 44) + 4
+        w = self.win
+        f = self.field
+        pos = f.mapTo(w, QPoint(0, 0))
+        top = max(pos.y() + f.height() + 6, w.main_split.mapTo(w, QPoint(0, 0)).y() + 4)
+        width = min(max(f.width(), 560), max(200, w.width() - 16))
+        x = max(8, min(pos.x() + f.width() - width, w.width() - width - 8))
+        self.list.setFixedHeight(hh)
+        self.setGeometry(x, top, width, hh + 12)
+        self.show()
+        self.raise_()
 
     def _select(self, row, step):
         """Wählt die nächste aktivierbare Zeile ab row (in Richtung step); deaktivierte Befehle werden übersprungen."""
@@ -1556,34 +1721,29 @@ class CommandPalette(QFrame):
                 return
             row += step
 
-    def _run(self):
+    def step(self, d):
+        self._select(self.list.currentRow() + d, d)
+
+    def run(self):
         it = self.list.currentItem()
         if it is None:
             return
+        hit = it.data(Qt.UserRole + 5)
         aid = it.data(Qt.UserRole)
         a = next((x for _, x in self.cmds if id(x) == aid), None)
         self.close()
-        if a is not None and a.isEnabled():
+        if hit is not None:
+            self.win.search_idx = next((k for k, h in enumerate(self.win.search_hits)
+                                        if h[0] == hit[0] and h[1] == hit[1]), 0)
+            self.win.view.goto_page(hit[0], hit[1])
+            self.win.redraw_search_hits()
+        elif a is not None and a.isEnabled():
             QTimer.singleShot(0, a.trigger)
 
-    def eventFilter(self, obj, ev):
-        if obj is self.edit and ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Down, Qt.Key_Up):
-            self._select(self.list.currentRow() + (1 if ev.key() == Qt.Key_Down else -1),
-                         1 if ev.key() == Qt.Key_Down else -1)
-            return True
-        return super().eventFilter(obj, ev)
-
-    def popup(self, anchor=None):
-        g = self.win.geometry()
-        if anchor is not None and anchor.isVisible():    # klappt direkt unter dem Feld auf, rechtsbündig
-            self.resize(max(anchor.width(), 540), self.height())
-            br = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height()))
-            x = max(g.x(), min(br.x() - self.width(), g.x() + g.width() - self.width()))
-            self.move(x, br.y() + 4)
-        else:
-            self.move(g.x() + (g.width() - self.width()) // 2, g.y() + 90)
-        self.show()
-        self.edit.setFocus()
+    def close(self):
+        self.field.deactivate()
+        self.hide()
+        return True
 
 
 # --------------------------------------------------------------------------
@@ -1919,7 +2079,7 @@ class MainWindow(QMainWindow):
         self.a_zout = A("Verkleinern", lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-", short="－")
         self.a_fit = A("An Breite anpassen", self.view.fit_width, "Ctrl+0", short="↔")
         self.a_fitpage = A("Ganze Seite", self.view.fit_page, "Ctrl+9", short="⤢")
-        self.a_find = A("Suchen", lambda: (self.search_edit.setFocus(), self.search_edit.selectAll()), "Ctrl+F")
+        self.a_find = A("Suchen", self._focus_search, "Ctrl+F")
         self.a_mark_hits = A("Alle Suchtreffer markieren", self.mark_all_hits)
         self.a_redact_hits = A("Alle Suchtreffer schwärzen…", self.redact_all_hits)
         self.a_apply_marks = A("Markierte Bereiche endgültig schwärzen…", self.apply_redaction_marks,
@@ -2010,7 +2170,8 @@ class MainWindow(QMainWindow):
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…")
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setFixedWidth(230)
+        self.search_edit.setObjectName("topSearch")
+        self.search_edit.setFixedSize(210, 34)
         self.search_edit.returnPressed.connect(self.search_next)
         self.search_edit.textChanged.connect(self._search_text_changed)
         self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), "Shift+F3", short="▲")
@@ -2047,7 +2208,9 @@ class MainWindow(QMainWindow):
         self.width_spin.setRange(1, 40)
         self.width_spin.setValue(int(self.pen_width))
         self.width_spin.setSuffix(" pt")
-        self.width_spin.setFixedWidth(62)
+        self.width_spin.setObjectName("topSpin")
+        self.width_spin.setAlignment(Qt.AlignCenter)
+        self.width_spin.setFixedSize(76, 34)
         self.width_spin.setToolTip("Linienstärke für Freihand und Formen bzw. Breite des Leuchtstifts")
         self.width_spin.valueChanged.connect(self._width_changed)
         # Einfügen (Dropdown)
@@ -2065,7 +2228,8 @@ class MainWindow(QMainWindow):
             m.addAction(ta[t])
         self.redact_btn.setMenu(m)
         self.redact_btn.setDefaultAction(ta[T_REDACT_TEXT])
-        self._persist = [self.zoom_label, self.page_spin, self.page_count, self.search_edit, self.search_label,
+        self.cmd_field = CmdField(self)
+        self._persist = [self.cmd_field, self.zoom_label, self.page_spin, self.page_count, self.search_edit, self.search_label,
                          self.mark_btn, self.shape_btn, self.color_btn, self.width_spin, self.insert_btn,
                          self.redact_btn]
         for a in (self.a_blank_after, self.a_append_pdf, self.a_page_up, self.a_page_down,
@@ -2126,19 +2290,20 @@ class MainWindow(QMainWindow):
         self.rail_lay.setContentsMargins(0, 0, 0, 0)
 
     def _build_chrome(self):
+        self._reset_min_width()
         self._clear_chrome()
         builder = {"ribbon": self._chrome_ribbon, "sidebar": self._chrome_sidebar,
                    "palette": self._chrome_palette}.get(self.design)
         if builder is None:
             builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
-        self.search_edit.setFixedWidth(230 if self.design == "classic" else 160)
-        for w in (self.search_edit, self.width_spin):    # Grössen der Palette-Leiste zurücksetzen
-            w.setMinimumHeight(0)
-            w.setMaximumHeight(16777215)
-        self.width_spin.setFixedWidth(62)
-        self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…" if self.design == "classic" else
-                                            ("Suchen" if self.design in PILL_DESIGNS else "Suchen (Strg+F)"))
+        self.search_edit.setFixedSize(210, 34)           # in allen Oberflächen gleich gross
+        self.width_spin.setFixedSize(76, 34)
+        self.search_edit.setPlaceholderText("Suchen (Strg+F)")
         builder()
+        self._search_wrap = None if self.design not in PILL_DESIGNS else getattr(self, "_search_wrap", None)
+        self.cmd_field.restyle()
+        self._stage = None
+        self._update_cmd_mode()
         self._chrome_refresh()
         self._update_enabled()
         self._update_color_btn()
@@ -2171,6 +2336,10 @@ class MainWindow(QMainWindow):
         tb.addWidget(h(self.page_count))
         tb.addSeparator()
         tb.addWidget(h(self.search_edit))
+        tb.addWidget(h(self.cmd_field))
+        tb.addSeparator()
+        tb.addWidget(h(self.color_btn))
+        tb.addWidget(h(self.width_spin))
         tb.addAction(self.a_sprev)
         tb.addAction(self.a_snext)
         tb.addWidget(h(self.search_label))
@@ -2186,8 +2355,6 @@ class MainWindow(QMainWindow):
         tt.addAction(ta[T_NOTE])
         tt.addAction(ta[T_INK])
         tt.addWidget(h(self.shape_btn))
-        tt.addWidget(h(self.color_btn))
-        tt.addWidget(h(self.width_spin))
         tt.addSeparator()
         tt.addWidget(h(self.insert_btn))
         tt.addWidget(h(self.redact_btn))
@@ -2262,6 +2429,7 @@ class MainWindow(QMainWindow):
             group.addButton(b, i)
             l.addWidget(b)
         l.addStretch(1)
+        l.addWidget(h(self.cmd_field))
         l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
         tabs = [
             [mk(T_VIEW), mk(T_SELECT), h(self.search_edit), self._abtn(self.a_sprev, "icon", size=18),
@@ -2338,6 +2506,7 @@ class MainWindow(QMainWindow):
         l.addStretch(1)
         l.addWidget(h(self.insert_btn))
         l.addWidget(h(self.search_edit))
+        l.addWidget(h(self.cmd_field))
         l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
         self.top_lay.addWidget(top)
         rail = self._track(QFrame())
@@ -2470,22 +2639,12 @@ class MainWindow(QMainWindow):
             key = next(x[3] for x in TOOLS if x[0] == t)
             l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
         l.addSpacing(8)
-        BW, BH = 196, 32                                  # alle drei Felder gleich gross
         l.addWidget(h(self.color_btn))
-        self.width_spin.setFixedSize(BW, BH)
-        self.search_edit.setFixedSize(BW, BH)
         l.addWidget(h(self.width_spin))
         l.addStretch(1)
         l.addWidget(h(self.search_edit))
-        l.addSpacing(6)
-        cmd = QPushButton(" Befehl suchen   Strg+K")
-        cmd.setFixedSize(BW, BH)
-        self._cmd_btn = cmd
-        cmd.setIcon(svg_icon("search", self.colors["muted"], 16))
-        cmd.setObjectName("cmdBtn")
-        cmd.setFocusPolicy(Qt.NoFocus)
-        cmd.clicked.connect(lambda _=False: self.open_palette())
-        l.addWidget(cmd)
+        l.addSpacing(8)
+        l.addWidget(h(self.cmd_field))
         self.top_lay.addWidget(top)
         self._sb_label("sb_tool", 90)
         self._sb_label("sb_name", 140)
@@ -2645,6 +2804,15 @@ class MainWindow(QMainWindow):
         sl.addWidget(sico)
         sl.addWidget(h(self.search_edit))
         l.addWidget(sp)
+        self._search_wrap = sp
+        cp = QFrame()
+        cp.setObjectName("lightPill")
+        cp.setFixedHeight(52)
+        self._shadow(cp)
+        cpl = QHBoxLayout(cp)
+        cpl.setContentsMargins(8, 0, 8, 0)
+        cpl.addWidget(h(self.cmd_field))
+        l.addWidget(cp)
         l.addWidget(self._abtn(self.a_save, "text", "pillSave", label="Speichern"))
         self.top_lay.addWidget(top)
 
@@ -2806,9 +2974,74 @@ class MainWindow(QMainWindow):
                 if cw["modes"].checkedId() < 0:
                     cw["modes"].button(0).setChecked(True)
 
+    def _focus_search(self):
+        if self.search_edit.isVisible():
+            self.search_edit.setFocus()
+            self.search_edit.selectAll()
+        else:                                    # Stufe 3: gemeinsames Feld
+            self.open_palette()
+
+    def palette_popup(self):
+        if getattr(self, "_palette", None) is None:
+            self._palette = CommandPalette(self)
+        return self._palette
+
     def open_palette(self):
-        self._palette = CommandPalette(self)
-        self._palette.popup(getattr(self, "_cmd_btn", None) if self.design == "palette" else None)
+        """Strg+K / Klick: Befehlsfeld in der Leiste aufklappen, Vorschläge erscheinen darunter."""
+        self.cmd_field.activate()
+        self.palette_popup()
+
+    def _cmd_stage(self):
+        """1: Suchfeld + Befehlsfeld, 2: Befehlsfeld nur als Lupe, 3: auch das Suchfeld wird zur Lupe (ein gemeinsames Feld)."""
+        w = self.width()
+        if w < CMD_COMPACT_BELOW:
+            return 3
+        if self.design == "classic" and w < 1250 or self.design == "palette" and w < 1200:
+            return 3
+        return 1 if w >= (1500 if self.design in ("palette", "classic") else 1280) else 2
+
+    def _update_cmd_mode(self):
+        """Die Stufen wechseln beim Ändern der Fensterbreite automatisch. «Zoom» (Linienstärke) bleibt immer sichtbar."""
+        stage = self._cmd_stage()
+        if stage == getattr(self, "_stage", None) and self.cmd_field.compact == (stage >= 2):
+            return
+        self._stage = stage
+        self.cmd_field.set_compact(stage >= 2, combined=stage == 3)
+        for wdg in (self.search_edit, getattr(self, "_search_wrap", None)):
+            if wdg is not None:
+                wdg.setVisible(stage < 3)
+        self.search_label.setVisible(stage < 3 and bool(self.search_label.text()))
+        if self.cmd_field.active:
+            self.palette_popup().fill(self.cmd_field.edit.text())
+        QTimer.singleShot(0, self._apply_min_width)
+
+    def _apply_min_width(self):
+        """Fenster nie schmaler als die Kopfzeile. Die Designs mit festen Leisten (Kompakt, Pillen, Büro, Seitenleiste)
+        erzwingen das über ihr Layout; im Design «Klassisch» braucht die erste Werkzeugleiste ≈ 1015 px (gemessen bis
+        zur Linienstärke), sonst verschwänden Suche, Befehl und Linienstärke im Überlauf-Menü."""
+        if self.design != "classic":
+            self._reset_min_width()
+            return
+        need = 1040
+        scr = self.screen() or QGuiApplication.primaryScreen()
+        if scr is not None:                       # nie breiter als der nutzbare Bildschirm
+            need = min(need, scr.availableGeometry().width())
+        if not getattr(self, "_explicit_min", False) or self.minimumWidth() != need:
+            self._explicit_min = True
+            self.setMinimumWidth(need)
+
+    def _reset_min_width(self):
+        """Eigene Mindestbreite (Design «Klassisch») wieder freigeben; danach gilt die des Layouts."""
+        if getattr(self, "_explicit_min", False):
+            self._explicit_min = False
+            self.setMinimumSize(0, self.minimumHeight())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if hasattr(self, "cmd_field"):
+            self._update_cmd_mode()
+            if self.cmd_field.active:
+                self.palette_popup().place()
 
     def set_design(self, key):
         key = key if key in DESIGN_KEYS else "classic"
