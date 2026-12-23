@@ -42,7 +42,9 @@ Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = 
   - [ ] Code-Signing-Zertifikat beschaffen und bereitstellen – Du
   - [ ] Hauptprogramm, PDF-Dienst, Installer, Deinstaller signieren; `signtool verify`, Zeitstempel, Kette – Du/Claude
   - [ ] Isolierte Windows-11-VM: Neuinstallation, Start, Sandbox-Selbsttest, PDF bearbeiten/speichern, Schwärzung + Restprüfung, Upgrade von 2.0.2, Deinstallation (Reste: Dateien, Prozesse, Dienste, Registry), Windows-Anwendungssteuerung – Du
-  - [ ] Inno Setup (`iscc`) auf dem Build-Rechner installieren – Du
+  - [x] Inno Setup 6 ist installiert (`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`, nicht im PATH) – `build.py` muss ihn dort finden
+  - [ ] Veröffentlichte Setups 2.0.1/2.0.2 auf eingebettete private Pfade prüfen: Rohscan der EXE-Dateien 0 Treffer, **Inhalt aber komprimiert und nicht geprüft** (innoextract 1.9 kennt die neue Inno-Version nicht). Möglich: in einer Wegwerf-VM installieren und die installierten Dateien durchsuchen – Du/Claude
+  - [ ] Hash-Abweichung klären: veröffentlichtes `PDF-Editor-Setup-2.0.1.exe` hat SHA-256 `aae8c954…fde880`, in `docs/AENDERUNGEN_2.0.1_WINDOWS.md` steht `d2ff0ff9…810ee7` (anderer Build). Veröffentlichtes `…2.0.2.exe`: `bad63da4…159cce`, keine Gegenstelle in der Doku – Du
   - [ ] LPAC bleibt aus, bis Funktion und Rechte nachgewiesen sind (Testplan W-LPAC)
 
 ## Danach (Claude, sobald obige Nachweise vorliegen)
