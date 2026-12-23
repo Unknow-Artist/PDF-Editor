@@ -60,6 +60,7 @@ Wer: **Du** = braucht dich (Zertifikat, Hardware, Entscheidung) · **Claude** = 
 - ☐ Einmaligen Fehler aus `functional_audit_test.py` untersuchen (trat im Lauf vom 23.12. nicht wieder auf, Ursache unbekannt) – Claude
 - ☐ Entscheidung: Git-Historie bereinigen (alte Commits enthalten private Mail-Adresse und alte Pfade; erfordert `git filter-repo` + Force-Push) – Du
 - ☐ Commit `1b01c98` pushen? (lokal, nicht veröffentlicht) – Du
+- ☐ GitHub-Workflow `Linux (Nix)` läuft nur noch manuell (`workflow_dispatch`): Linux-Wheel ins Repo legen oder in CI bauen, dann `push`/`pull_request` wieder aktivieren – Du entscheiden
 - ☐ Entscheidung: Wheel `engine-dist/…whl` und `engine-build.lock.json` sind nicht mehr im Git (waren trotz `.gitignore` getrackt). Falls ein Build sie aus dem Repo erwartet, rückgängig machen – Du
 
 ## Regeln, die bis zum Schluss gelten

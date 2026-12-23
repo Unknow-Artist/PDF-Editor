@@ -14,9 +14,10 @@
 # Actions sind auf Commit-SHAs festgelegt (Tag in Klammern).
 name: Linux (Nix)
 
+# Nur manuell starten: Das gehärtete Linux-Wheel (engine-dist/pymupdf-…-linux_x86_64.whl) liegt nicht im Repository,
+# der Lauf kann daher nicht gelingen. Wieder auf push/pull_request umstellen, sobald das Wheel bereitsteht
+# oder in diesem Workflow gebaut wird (siehe TODO.md).
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
