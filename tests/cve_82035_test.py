@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -152,6 +153,24 @@ print("\n== 5: Pflichtprüfung im fertigen Dienst ==")
 import service  # noqa: E402
 check("engine_cli_modules prüft pymupdf UND fitz (2.1.1: nur pymupdf)",
       'for pkg in ("pymupdf", "fitz")' in (ROOT / "service.py").read_text(encoding="utf-8"))
+# Nachgebautes fitz-Paket, das beim Laden auf die Standardausgabe schreibt (= Antwortkanal des Dienstes)
+_probe = r"""
+import os, sys, tempfile
+sys.path.insert(0, %r)
+import service
+d = tempfile.mkdtemp()
+os.makedirs(os.path.join(d, "fitz"))
+open(os.path.join(d, "fitz", "__init__.py"), "w").write("print('STOERUNG')")
+sys.path.insert(0, d)
+ohne = "fitz.__main__" in service.engine_cli_modules()
+open(os.path.join(d, "fitz", "__main__.py"), "w").write("print('STOERUNG')")
+import importlib; importlib.invalidate_caches()
+mit = "fitz.__main__" in service.engine_cli_modules()
+print("ohne=%%s mit=%%s geladen=%%s" %% (ohne, mit, "fitz" in sys.modules))
+""" % str(ROOT)
+_r = subprocess.run([sys.executable, "-c", _probe], capture_output=True, text=True, encoding="utf-8")
+check("engine_cli_modules findet fitz.__main__, ohne das Paket zu laden (keine Ausgabe auf dem Antwortkanal)",
+      _r.stdout.strip() == "ohne=False mit=True geladen=False", (_r.stdout + _r.stderr)[-300:])
 here = service.engine_cli_modules()
 check("Entwicklungsumgebung: Kommandozeile wird gefunden (Wheel enthält sie – Prüfung schlägt also wirklich an)",
       "pymupdf.__main__" in here, here)

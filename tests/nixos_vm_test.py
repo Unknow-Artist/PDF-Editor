@@ -197,6 +197,37 @@ check("Oberfläche meldet sich unter Wayland als «pdf-editor» (Symbol in der T
       'app.setDesktopFileName("pdf-editor")' in src)
 
 # =========================================================================
+print("\n== N8: Dienst startet ohne vorübersetzte Dateien (seccomp: kein mkdir für __pycache__) ==")
+import sandbox  # noqa: E402
+with open(os.path.join(ROOT, "pdf_service.py"), encoding="utf-8") as f:
+    svc_src = f.read()
+check("pdf_service.py schaltet das Schreiben von .pyc vor allen eigenen Modulen ab",
+      "sys.dont_write_bytecode = True" in svc_src
+      and svc_src.index("sys.dont_write_bytecode = True") < svc_src.index("import dllguard"))
+check("Variable der Prüfsummendatei in sandbox und dllguard gleich", sandbox.ENGINE_PINS_ENV == dg.ENGINE_PINS_ENV)
+_old_pins, _old_packaged = os.environ.get(dg.ENGINE_PINS_ENV), sandbox.packaged
+try:
+    os.environ[dg.ENGINE_PINS_ENV] = "/nix/store/x-pins.json"
+    sandbox.packaged = lambda: False
+    dev_env = sandbox._service_env()
+    sandbox.packaged = lambda: True
+    paket_env = sandbox._service_env()
+    check("Prüfsummendatei nur im Quellmodus an den Dienst weitergereicht, nie im fertigen Paket",
+          dg.ENGINE_PINS_ENV in dev_env and dg.ENGINE_PINS_ENV not in paket_env)
+    fremd = os.path.join(_WORK, "fremde-pins.json")
+    with open(fremd, "w") as f:
+        json.dump({"engine_native_files": {sys.executable: "0" * 64}}, f)
+    os.environ[dg.ENGINE_PINS_ENV] = fremd
+    dg.preload_dev_engine_pins()
+    check("Vorab gelesene Prüfsummendatei ausserhalb des Nix-Store wird verworfen", dg._DEV_PINS == {}, dg._DEV_PINS)
+finally:
+    sandbox.packaged = _old_packaged
+    dg._DEV_PINS = None
+    os.environ.pop(dg.ENGINE_PINS_ENV, None)
+    if _old_pins is not None:
+        os.environ[dg.ENGINE_PINS_ENV] = _old_pins
+
+# =========================================================================
 print("\n== N5: Unterschrift im Schlüsselbund (Secret Service über secret-tool) ==")
 fake_dir = tempfile.mkdtemp(prefix="secret-tool-", dir=_WORK)
 os.chmod(fake_dir, 0o755)

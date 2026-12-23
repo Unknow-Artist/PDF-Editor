@@ -13,6 +13,11 @@ Entwicklung: python -I pdf_service.py --pdf-service (startet die Oberfläche sel
 import os
 import sys
 
+# ab 2.1.2: nie .pyc schreiben. Fehlt __pycache__ (Nix-Paket, frischer Quellordner), legte Python den Ordner beim
+# Laden eines Moduls NACH dem Einrichten der Sandbox an – seccomp beendet den Dienst bei mkdir (SIGSYS). Per
+# Umgebungsvariable geht das nicht: Der Dienst startet mit -I.
+sys.dont_write_bytecode = True
+
 if not getattr(sys, "frozen", False):
     _HERE = os.path.dirname(os.path.abspath(__file__))
     if _HERE not in sys.path:

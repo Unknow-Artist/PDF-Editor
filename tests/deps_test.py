@@ -160,8 +160,7 @@ check("Lock: Korrektur PDFED-002 (gedrehter Text) vermerkt und beim Bau geprüft
 check("Installierte Engine zeichnet gedrehten Text richtig (PDFED-002)", _engine.rotated_text_selftest())
 check("build.py verlangt PDFED-001 und PDFED-002 (ab 2.1.2 unter Windows auch PDFED-003) für ein vorhandenes "
       "Engine-Wheel",
-      set(build.ENGINE_REQUIRED_PATCHES) == {"PDFED-001", "PDFED-002"} | ({"PDFED-003"} if sys.platform == "win32"
-                                                                         else set()), build.ENGINE_REQUIRED_PATCHES)
+      set(build.ENGINE_REQUIRED_PATCHES) == {"PDFED-001", "PDFED-002", "PDFED-003"}, build.ENGINE_REQUIRED_PATCHES)
 if sys.platform == "win32":
     check("Lock: Korrektur PDFED-003 (lange Textabschnitte linear) vermerkt und beim Bau gemessen (< 1.5 s)",
           lock and "PDFED-003" in lock["mupdf"]["patches"]

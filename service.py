@@ -1152,14 +1152,26 @@ def engine_cli_modules():
     Ab 2.1.2: vorhandene Module der Engine-Kommandozeile (CVE-2026-82035) – pymupdf.__main__ und fitz.__main__.
     2.1.1 prüfte nur pymupdf. fitz wird nur geprüft, wenn das Paket überhaupt im Programm ist (find_spec("fitz")
     lädt nichts; erst dann wird nach dem Untermodul gesucht). Eine Suche, die selbst scheitert, gilt als Fund.
+    Das Untermodul wird über dieselben Sucher (sys.meta_path) gesucht, OHNE das Paket zu laden:
+    importlib.util.find_spec("fitz.__main__") führte fitz/__init__.py aus, dessen Warnung auf der Standardausgabe
+    landete – dem Antwortkanal zur Oberfläche («Falsche Kennung», Dienst startete im Nix-Paket nicht).
     """
     import importlib.util
+
+    def submodule(pkg_spec, name):
+        for finder in sys.meta_path:
+            find = getattr(finder, "find_spec", None)
+            spec = find(name, pkg_spec.submodule_search_locations) if find else None
+            if spec is not None:
+                return spec
+        return None
     found = []
     for pkg in ("pymupdf", "fitz"):
         try:
-            if importlib.util.find_spec(pkg) is None:
+            spec = importlib.util.find_spec(pkg)
+            if spec is None:
                 continue
-            if importlib.util.find_spec(pkg + ".__main__") is not None:
+            if submodule(spec, pkg + ".__main__") is not None:
                 found.append(pkg + ".__main__")
         except ModuleNotFoundError:
             continue

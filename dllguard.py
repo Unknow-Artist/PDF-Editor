@@ -459,6 +459,16 @@ def default_guard():
 ENGINE_PINS_ENV = "PDFEDITOR_ENGINE_PINS"
 
 
+_DEV_PINS = None                                 # im Dienst vor der Sandbox gelesen (preload_dev_engine_pins)
+
+
+def preload_dev_engine_pins():
+    """ab 2.1.2, nur Quellmodus: Prüfsummendatei im Dienst lesen und prüfen, solange der echte Besitzer sichtbar ist
+    (im User-Namensraum erscheint root als «nobody», und die Datei ist nicht eingebunden)."""
+    global _DEV_PINS
+    _DEV_PINS = _dev_engine_pins({})
+
+
 def _dev_engine_pins(cfg):
     """
     ab 2.1.0, nur Quellmodus unter Nix (devShell im flake.nix): Die Engine stammt aus dem gegen engine-build.lock.json
@@ -469,6 +479,8 @@ def _dev_engine_pins(cfg):
     path = os.environ.get(ENGINE_PINS_ENV)
     if not path or cfg.get("paket"):
         return {}
+    if _DEV_PINS is not None:
+        return dict(_DEV_PINS)
     try:
         import linuxpaths
         if not os.path.realpath(path).startswith(linuxpaths.NIX_STORE + "/") \
