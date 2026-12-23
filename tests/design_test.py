@@ -61,6 +61,20 @@ for key in theme.PILL_DESIGNS:
         scr = w.screen().availableGeometry()
         check("%s %dx%d: Dock über Taskleiste" % (key, *size), m.mapToGlobal(QPoint(0, m.height())).y() <= scr.bottom() + 1)
 w.resize(1400, 900)
+for key in ("classic", "sidebar"):
+    w.set_design(key); w.resize(1280, 700); QTest.qWait(150)
+    tb = w.sidebar.tabBar()
+    check("%s: alle Seitenleisten-Tabs sichtbar" % key, tb.tabRect(tb.count() - 1).right() <= tb.width(),
+          "%d/%d" % (tb.tabRect(tb.count() - 1).right(), tb.width()))
+    w.main_split.setSizes([0, 1000, 0]); QTest.qWait(80)
+    check("%s: Seitenleiste nicht unter Mindestbreite" % key, w.sidebar.width() >= w.sidebar.minimumWidth(), str(w.sidebar.width()))
+    w._toggle_sidebar(False); w._toggle_sidebar(True); QTest.qWait(80)
+    check("%s: Anzeigen stellt Breite her" % key, w.sidebar.isVisible() and w.sidebar.width() >= w.sidebar.minimumWidth())
+w.set_design("sidebar"); w.resize(1280, 560); QTest.qWait(150)
+from PySide6.QtWidgets import QScrollArea  # noqa: E402
+rs = w.findChild(QScrollArea)
+check("sidebar: Werkzeugleiste scrollt bei niedrigem Fenster", rs is not None and rs.verticalScrollBar().maximum() > 0)
+w.resize(1400, 900)
 for key, _, _ in theme.DESIGNS:
     for mode in ("light", "dark"):
         w.set_design(key); w.apply_theme(mode); QTest.qWait(80)

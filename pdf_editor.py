@@ -1004,6 +1004,10 @@ class PdfView(QGraphicsView):
             return super().mousePressEvent(e)
         pt = self.to_pdf(pno, sp)
         t = self.tool
+        if t not in OBJ_TOOLS:                 # Schwärzen/Markieren/Zeichnen: nie ein Objekt verschieben
+            self.obj_drag = None
+            if self.obj_sel is not None:
+                self.select_obj(None)
         if t in OBJ_TOOLS:
             obj, handle = self.obj_handle(pno, sp)
             if obj is not None:          # Objekt: Klick = auswählen, ziehen = verschieben/Grösse
@@ -1122,6 +1126,8 @@ class PdfView(QGraphicsView):
 
     def mouseReleaseEvent(self, e):
         super().mouseReleaseEvent(e)
+        if self.obj_drag is not None and self.tool not in OBJ_TOOLS:
+            self.obj_drag = None
         if self.obj_drag is not None and e.button() == Qt.LeftButton:
             pno, obj, ssp, handle = self.obj_drag
             self.obj_drag = None
@@ -1578,7 +1584,10 @@ class MainWindow(QMainWindow):
         split.addWidget(self.props_host)
         self.props_host.hide()
         split.setStretchFactor(1, 1)
-        split.setSizes([255, 1100, 260])
+        split.setSizes([280, 1100, 260])
+        split.setCollapsible(0, False)              # Seitenleiste lässt sich nicht auf 0 px zuziehen
+        split.setHandleWidth(6)
+        self.main_split = split
         central = QWidget()
         cv = QVBoxLayout(central)
         cv.setContentsMargins(0, 0, 0, 0)
@@ -1714,9 +1723,12 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(10, 4, 10, 4)
         self.mark_banner_label = QLabel()
         self.mark_banner_label.setWordWrap(True)
+        self.mark_banner_label.setMinimumWidth(120)
+        self.mark_banner_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # Text bricht um, Knöpfe bleiben ganz
         lay.addWidget(self.mark_banner_label, 1)
-        b_apply = QPushButton("Jetzt endgültig schwärzen…  (Strg+Shift+Q)")
-        b_apply.setToolTip("Den markierten Inhalt nach Bestätigung dauerhaft aus dem Dokument entfernen")
+        b_apply = QPushButton("Endgültig schwärzen…")
+        b_apply.setToolTip("Den markierten Inhalt nach Bestätigung dauerhaft aus dem Dokument entfernen "
+                           "(Strg+Shift+Q)")
         b_apply.clicked.connect(lambda: self.apply_redaction_marks())
         b_clear = QPushButton("Markierungen entfernen")
         b_clear.clicked.connect(self.clear_redaction_marks)
@@ -1728,9 +1740,12 @@ class MainWindow(QMainWindow):
 
     def _build_sidebar(self):
         self.sidebar = QTabWidget()
-        self.sidebar.setMinimumWidth(200)
-        self.sidebar.setMaximumWidth(340)
-        self.sidebar.tabBar().setExpanding(True)
+        self.sidebar.setMinimumWidth(270)           # so breit, dass «Seiten · Lesezeichen · Kommentare» passen
+        self.sidebar.setMaximumWidth(460)
+        tb = self.sidebar.tabBar()
+        tb.setExpanding(False)
+        tb.setUsesScrollButtons(True)               # zu schmal: Überlauf-Pfeile statt abgeschnittener Namen
+        tb.setElideMode(Qt.ElideNone)
         # Seiten
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -2218,9 +2233,21 @@ class MainWindow(QMainWindow):
         self.top_lay.addWidget(top)
         rail = self._track(QFrame())
         rail.setObjectName("rail")
-        rl = QVBoxLayout(rail)
+        from PySide6.QtWidgets import QScrollArea
+        rail_in = QWidget()                         # scrollbar, wenn das Fenster niedriger ist als alle Werkzeuge
+        rl = QVBoxLayout(rail_in)
         rl.setContentsMargins(8, 8, 8, 8)
         rl.setSpacing(3)
+        rs = QScrollArea()
+        rs.setWidgetResizable(True)
+        rs.setFrameShape(QFrame.NoFrame)
+        rs.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        rs.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        rs.setWidget(rail_in)
+        ro = QVBoxLayout(rail)
+        ro.setContentsMargins(0, 0, 0, 0)
+        ro.addWidget(rs)
+        rail.setFixedWidth(104)
         lab = {T_ADD: "Text", T_SELECT: "Auswahl"}
         for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA):
             rl.addWidget(self._abtn(ta[t], "under", "railBtn", label=lab.get(t), size=20))
@@ -2319,7 +2346,7 @@ class MainWindow(QMainWindow):
         top = self._track(QFrame())
         top.setObjectName("paletteTop")
         l = QHBoxLayout(top)
-        l.setContentsMargins(10, 4, 10, 4)
+        l.setContentsMargins(10, 4, 18, 4)
         l.setSpacing(2)
         for a in (self.a_open, self.a_save, self.a_undo, self.a_redo):
             l.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
@@ -2394,6 +2421,18 @@ class MainWindow(QMainWindow):
         pages.move(24, 16)
         for w in self._floats:
             w.raise_()
+
+    def _toggle_sidebar(self, show):
+        """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
+        self.sidebar.setVisible(show)
+        if show:
+            sizes = self.main_split.sizes()
+            if sizes and sizes[0] < self.sidebar.minimumWidth():
+                total = sum(sizes)
+                want = max(280, self.sidebar.minimumWidth())
+                sizes[0] = want
+                sizes[1] = max(100, total - want - sizes[2])
+                self.main_split.setSizes(sizes)
 
     def _fit_to_screen(self):
         """Fenster nie grösser als der nutzbare Bildschirm (sonst liegt die untere Leiste unter der Taskleiste)."""
@@ -2773,7 +2812,7 @@ class MainWindow(QMainWindow):
         pa.setChecked(self.settings.value("protected_always", "false") == "true")
         m.addAction(pa)
         m.addSeparator()
-        sa = self._act("Seitenleiste anzeigen", lambda v: self.sidebar.setVisible(v), "F4", checkable=True)
+        sa = self._act("Seitenleiste anzeigen", self._toggle_sidebar, "F4", checkable=True)
         sa.setChecked(True)
         m.addAction(sa)
         m.addAction(self._act("Lesezeichen", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(1))))
