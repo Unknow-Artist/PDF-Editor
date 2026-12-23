@@ -127,6 +127,8 @@ QListWidget::item:hover, QTreeWidget::item:hover { background: $hover; }
 QListWidget::item:selected, QListWidget::item:selected:!active,
 QTreeWidget::item:selected, QTreeWidget::item:selected:!active {
     background: $sel_bg; color: $text; border: 1px solid $checked_border; }
+QToolButton#sideStrip { background: $bg; color: $muted; border: none; border-right: 1px solid $border; border-radius: 0; }
+QToolButton#sideStrip:hover { background: $hover; color: $text; }
 QHeaderView::section { background: $bg; color: $text; border: none; padding: 4px; }
 QToolTip { background: $tooltip_bg; color: $tooltip_text; border: 1px solid $border; padding: 4px; }
 QScrollBar:vertical { background: $bg; width: 12px; margin: 0; }

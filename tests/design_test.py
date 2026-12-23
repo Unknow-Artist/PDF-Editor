@@ -47,7 +47,7 @@ for key, _, _ in theme.DESIGNS:
     w.choose_tool(pe.T_EDIT); QTest.qWait(30)
     if shots:
         w.grab().save(os.path.join(shots, "design_%s.png" % key))
-from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtWidgets import QToolButton  # noqa: E402
 for key in theme.PILL_DESIGNS:
     for size in ((1280, 720), (1100, 640)):
@@ -70,6 +70,12 @@ for key in ("classic", "sidebar"):
     check("%s: Seitenleiste nicht unter Mindestbreite" % key, w.sidebar.width() >= w.sidebar.minimumWidth(), str(w.sidebar.width()))
     w._toggle_sidebar(False); w._toggle_sidebar(True); QTest.qWait(80)
     check("%s: Anzeigen stellt Breite her" % key, w.sidebar.isVisible() and w.sidebar.width() >= w.sidebar.minimumWidth())
+    w.sidebar.cornerWidget(Qt.TopRightCorner).click(); QTest.qWait(60)
+    check("%s: Einklappen-Knopf blendet Leiste aus, Streifen erscheint" % key,
+          not w.sidebar.isVisible() and not w.sidebar_strip.isHidden() and not w.a_sidebar.isChecked())
+    w.sidebar_strip.click(); QTest.qWait(60)
+    check("%s: Streifen klappt wieder aus" % key,
+          w.sidebar.isVisible() and w.sidebar_strip.isHidden() and w.a_sidebar.isChecked())
 w.set_design("sidebar"); w.resize(1280, 560); QTest.qWait(150)
 from PySide6.QtWidgets import QScrollArea  # noqa: E402
 rs = w.findChild(QScrollArea)
