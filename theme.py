@@ -838,6 +838,8 @@ def retranslate(root):
 
 
 EN = {
+    'Im Dokument suchen …': 'Search in document …',
+    'Befehl eingeben …': 'Type a command …',
     'Befehl suchen': 'Find command',
     'Suchen / Befehl': 'Search / command',
     'Suchen oder Befehl eingeben …': 'Search or type a command …',

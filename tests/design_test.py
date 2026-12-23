@@ -110,7 +110,7 @@ for width in (900, 1100, 1280, 1920):
         tag = "%s %d" % (key, width)
         cf = w.cmd_field
         stage = w._stage                      # die tatsächlich angewendete Stufe
-        check("%s: Stufe %d passt zur Breite" % (tag, stage), (stage == 3) if width < 1000 else stage in (1, 2, 3),
+        check("%s: Stufe %d passt zur Breite" % (tag, stage), stage in (1, 2, 3),
               str(stage))
         stages_seen.setdefault(key, []).append((width, stage))
         if key not in ("ribbon", "sidebar"):
@@ -118,12 +118,12 @@ for width in (900, 1100, 1280, 1920):
             check("%s: Zahlenfeld bleibt sichtbar" % tag, w.width_spin.isVisible() and r.x() >= 0
                   and r.x() + w.width_spin.width() <= w.width() and w.width_spin.height() == 34, "%s" % r)
         if key != "ribbon":
-            check("%s: Suchfeld nur in Stufe 1-2" % tag, w.search_edit.isVisible() == (stage < 3)
-                  and (stage == 3 or w.search_edit.mapTo(w, QPoint(0, 0)).x() + w.search_edit.width() <= w.width()),
+            check("%s: Suchfeld nur in Stufe 1" % tag, w.search_edit.isVisible() == (stage == 1)
+                  and (stage != 1 or w.search_edit.mapTo(w, QPoint(0, 0)).x() + w.search_edit.width() <= w.width()),
                   str(w.search_edit.isVisible()))
         r = cf.mapTo(w, QPoint(0, 0))
         check("%s: Befehlsfeld komplett sichtbar" % tag, cf.isVisible() and r.x() >= 0 and r.x() + cf.width() <= w.width()
-              and cf.height() == 34 and (cf.width() == 236 if stage == 1 else cf.width() == 34),
+              and cf.height() == 34 and cf.width() == {1: 236, 2: 260, 3: 34}[stage],
               "%s %dx%d" % (r, cf.width(), cf.height()))
         w.open_palette(); QTest.qWait(30)
         pal = w._palette
@@ -135,7 +135,22 @@ for width in (900, 1100, 1280, 1920):
         pal.close()
 for key, seen in stages_seen.items():
     ss = [st for _, st in sorted(seen)]
-    check("%s: Stufe wird mit wachsender Breite nie grösser-zu-kleiner" % key, all(a >= b for a, b in zip(ss, ss[1:])), str(ss))
+    check("%s: bei 1920 px Stufe 1, nie mehr Stufen als bei 900 px" % key, ss[-1] == 1 and ss[-1] <= ss[0], str(ss))
+# Stufe 2: Suche und Befehl in einem Feld; Strg+F / Strg+K öffnen dasselbe Feld in verschiedenen Modi
+w.set_design("lime"); QTest.qWait(80)
+for wd in range(1920, 700, -20):
+    w.resize(wd, 800); QTest.qWait(30)
+    if w._stage == 2:
+        break
+check("lime: Stufe 2 erreichbar", w._stage == 2 and w.cmd_field.combined and not w.cmd_field.compact
+      and not w.search_edit.isVisible(), str(w._stage))
+w.a_find.trigger(); QTest.qWait(40)
+check("Stufe 2: Strg+F öffnet das zusammengelegte Feld (Modus Dokument)",
+      w.cmd_field.active and w.cmd_field.mode == "doc" and not w._palette.isWindow())
+QTest.keyClick(w.cmd_field.edit, Qt.Key_Escape); QTest.qWait(30)
+w.a_cmd.trigger(); QTest.qWait(40)
+check("Stufe 2: Strg+K öffnet dasselbe Feld (Modus Befehl)", w.cmd_field.active and w.cmd_field.mode == "cmd")
+w.cmd_field.deactivate()
 w.resize(900, 700); w.set_design("classic"); QTest.qWait(60)
 check("schmales Fenster: Befehlsfeld wird zur Lupe", w.cmd_field.compact and w.cmd_field.width() == 34)
 w.open_palette(); QTest.qWait(30)

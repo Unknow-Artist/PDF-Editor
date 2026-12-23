@@ -1460,14 +1460,15 @@ CMD_COMPACT_BELOW = 1000
 class CmdField(QFrame):
     """Befehlsfeld in der Leiste (Pille): Lupe · «Befehl suchen» · «Strg+K». Klick oder Strg+K klappt es auf;
     die Vorschläge erscheinen direkt darunter (kein eigenes Fenster). Schmale Fenster: nur die Lupe."""
-    W_NORMAL, W_OPEN, W_COMPACT = 236, 340, 34
+    W_NORMAL, W_MERGED, W_OPEN, W_COMPACT = 236, 260, 340, 34
 
     def __init__(self, win):
         super().__init__()
         self.setObjectName("cmdField")
         self.win = win
         self.compact = False
-        self.combined = False                 # Stufe 3: Dokumentsuche und Befehle im selben Feld
+        self.combined = False                 # Stufe 2/3: Dokumentsuche und Befehle im selben Feld
+        self.mode = "cmd"                     # «cmd» (Strg+K) oder «doc» (Strg+F, nur im zusammengelegten Feld)
         self.active = False
         self.setFixedHeight(34)
         lay = QHBoxLayout(self)
@@ -1493,14 +1494,19 @@ class CmdField(QFrame):
         col = theme.COLORS.get("muted", "#666666")
         self.icon.setPixmap(svg_icon("search", col, 18).pixmap(18, 18))
 
-    def set_compact(self, on, combined=False):
-        if on != self.compact or combined != self.combined:
-            self.compact, self.combined = on, combined and on
+    def set_stage(self, stage):
+        """Stufe 1: nur Befehle · 2: Suche und Befehle zusammengelegt · 3: zusammengelegt als runde Lupe."""
+        compact, combined = stage == 3, stage >= 2
+        if (compact, combined) != (self.compact, self.combined):
+            self.compact, self.combined = compact, combined
             self._apply()
 
     def _apply(self):
-        self.setFixedWidth((240 if self.compact else self.W_OPEN) if self.active
-                          else (self.W_COMPACT if self.compact else self.W_NORMAL))
+        if self.active:
+            width = 240 if self.compact else self.W_OPEN
+        else:
+            width = self.W_COMPACT if self.compact else (self.W_MERGED if self.combined else self.W_NORMAL)
+        self.setFixedWidth(width)
         small = self.compact and not self.active
         self.edit.setVisible(not small)
         self.hint.setVisible(not small)
@@ -1509,18 +1515,27 @@ class CmdField(QFrame):
         lay.setContentsMargins(0 if small else 11, 0, 0 if small else 14, 0)
         lay.setSpacing(0 if small else 8)
         self.icon.setFixedWidth(30 if small else 18)       # Lupe genau mittig im runden Knopf (34 − 2 × 2 px Rand)
-        self.edit.setPlaceholderText(tr_text("Suchen oder Befehl eingeben …" if self.combined and self.active
-                                             else ("Suchen / Befehl" if self.combined else "Befehl suchen")))
+        if not self.combined:
+            ph = "Befehl suchen"
+        elif self.active:
+            ph = "Im Dokument suchen …" if self.mode == "doc" else "Befehl eingeben …"
+        else:
+            ph = "Suchen / Befehl"
+        self.edit.setPlaceholderText(tr_text(ph))
         self.setToolTip(tr_text("Im Dokument suchen und Befehle" if self.combined else "Befehl suchen…")
-                        + " (" + tr_text("Strg+K") + ")")
+                        + " (" + tr_text("Strg+F" if self.combined else "Strg+K") + (" / " + tr_text("Strg+K")
+                                                                                   if self.combined else "") + ")")
 
     def _text_changed(self, text):
         if self.active:
             self.win.palette_popup().fill(text)
 
-    def activate(self):
+    def activate(self, mode="cmd"):
+        self.mode = mode if self.combined else "cmd"
         if self.active:
+            self._apply()
             self.edit.setFocus()
+            self.win.palette_popup().fill(self.edit.text())
             return
         self.active = True
         self._apply()
@@ -1623,14 +1638,11 @@ class CommandPalette(QFrame):
         terms = text.lower().split()
         combined = self.field.combined and bool(text.strip())
         self.list.clear()
-        if combined:
-            self._header(tr_text("Befehle"))
-        shown = 0
+        cmd_rows = []
         for name, a in sorted(self.cmds, key=lambda c: not c[1].isEnabled()):   # aktivierbare zuerst
             if all(t in name.lower() for t in terms):
-                if combined and shown >= 5:
+                if combined and len(cmd_rows) >= 5:
                     break
-                shown += 1
                 sc = a.shortcut().toString(QKeySequence.NativeText)
                 cat, sep, title = name.partition(" › ")
                 if not sep:
@@ -1641,14 +1653,12 @@ class CommandPalette(QFrame):
                 it.setData(Qt.UserRole + 2, cat)
                 it.setData(Qt.UserRole + 3, sc)
                 it.setFlags(it.flags() if a.isEnabled() else it.flags() & ~Qt.ItemIsEnabled)
-                self.list.addItem(it)
+                cmd_rows.append(it)
+        doc_rows = []
         if combined:
-            if not shown:
-                self.list.takeItem(0)                       # Gruppenkopf ohne Einträge weglassen
-            self._header(tr_text("Im Dokument"))
             term = text.strip()
             if not self.win.doc:
-                self._note(tr_text("Kein Dokument"))
+                doc_rows.append(self._note_item(tr_text("Kein Dokument")))
             elif self._hits_term == term:
                 if self._hits:
                     for k, (pno, rect) in enumerate(self._hits):
@@ -1656,14 +1666,29 @@ class CommandPalette(QFrame):
                         it.setData(Qt.UserRole + 1, "%s %d" % (tr_text("Seite"), pno + 1))
                         it.setData(Qt.UserRole + 2, "%s %d" % (tr_text("Treffer"), k + 1))
                         it.setData(Qt.UserRole + 5, (pno, rect))
-                        self.list.addItem(it)
+                        doc_rows.append(it)
                 else:
-                    self._note(tr_text("Keine Treffer"))
+                    doc_rows.append(self._note_item(tr_text("Keine Treffer")))
             else:
-                self._note(tr_text("Suche läuft …"))
+                doc_rows.append(self._note_item(tr_text("Suche läuft …")))
                 self._timer.start(250)
+        groups = [(tr_text("Befehle"), cmd_rows), (tr_text("Im Dokument"), doc_rows)]
+        if self.field.mode == "doc":                    # Strg+F: Textfunde zuerst
+            groups.reverse()
+        for label, rows in groups:
+            if combined and rows:
+                self._header(label)
+            for it in rows:
+                self.list.addItem(it)
         self._select(0, 1)
         self.place()
+
+    def _note_item(self, label):
+        it = QListWidgetItem(label)
+        it.setData(Qt.UserRole + 1, label)
+        it.setData(Qt.UserRole + 2, "")
+        it.setFlags(Qt.NoItemFlags)
+        return it
 
     def _header(self, label):
         it = QListWidgetItem(label)
@@ -2291,7 +2316,6 @@ class MainWindow(QMainWindow):
         self.rail_lay.setContentsMargins(0, 0, 0, 0)
 
     def _build_chrome(self):
-        self._reset_min_width()
         self._clear_chrome()
         builder = {"ribbon": self._chrome_ribbon, "sidebar": self._chrome_sidebar,
                    "palette": self._chrome_palette}.get(self.design)
@@ -2985,8 +3009,8 @@ class MainWindow(QMainWindow):
         if self.search_edit.isVisible():
             self.search_edit.setFocus()
             self.search_edit.selectAll()
-        else:                                    # Stufe 3: gemeinsames Feld
-            self.open_palette()
+        else:                                    # Stufe 2/3: zusammengelegtes Feld, Modus «Im Dokument»
+            self.cmd_field.activate("doc")
 
     def palette_popup(self):
         if getattr(self, "_palette", None) is None:
@@ -2999,65 +3023,55 @@ class MainWindow(QMainWindow):
         self.palette_popup()
 
     def _cmd_stage(self):
-        """1: Suchfeld + Befehlsfeld, 2: Befehlsfeld nur als Lupe, 3: auch das Suchfeld wird zur Lupe (ein gemeinsames Feld).
-        Die Stufe richtet sich nach der Breite, die die Leiste wirklich braucht; so lässt sich das Fenster bis auf eine
-        kleine Lücke verkleinern. Unter ~1000 px immer Stufe 3."""
+        """Stufe 1: Zahlenfeld, Suchfeld und Befehlsfeld getrennt · 2: Suche und Befehl in einem Feld · 3: nur eine runde
+        Lupe. Die Stufe richtet sich nach der Breite, die die Leiste wirklich braucht (mit etwas Hysterese gegen
+        Flackern). Das Zahlenfeld wird nie gestaucht; reicht der Platz nicht, begrenzt die Mindestbreite das Fenster."""
         w = self.width()
-        if w < CMD_COMPACT_BELOW:
-            return 3
         top = getattr(self, "_top_bar", None)
         if top is None:                                   # Design «Klassisch»: Werkzeugleisten, feste Schwellen
             return 3 if w < 1250 else (1 if w >= 1500 else 2)
         sw = self._search_wrap if getattr(self, "_search_wrap", None) is not None else self.search_edit
-        extra_search = sw.width() + 12 if sw.isVisible() else 0
-        base3 = top.minimumSizeHint().width() - extra_search - (self.cmd_field.width() - CmdField.W_COMPACT)
-        need2 = base3 + (sw.width() if sw.isVisible() else self.search_edit.width()) + 12 + 24
-        need1 = need2 + (CmdField.W_NORMAL - CmdField.W_COMPACT)
+        cf = self.cmd_field
+        sw_w = (sw.width() if sw.isVisible() else sw.sizeHint().width()) + 8
+        now_search = sw_w if sw.isVisible() else 0
+        base3 = top.minimumSizeHint().width() - now_search - (cf.width() - CmdField.W_COMPACT)
+        need2 = base3 + CmdField.W_MERGED - CmdField.W_COMPACT + 24
+        need1 = base3 + sw_w + CmdField.W_NORMAL - CmdField.W_COMPACT + 24
         cur = getattr(self, "_stage", None)               # Hysterese: beim Aufweiten etwas mehr Platz verlangen
-        if w >= need1 + (0 if cur == 1 else 40):
+        if w >= need1 + (0 if cur == 1 else 90):
             return 1
-        return 2 if w >= need2 + (40 if cur == 3 else 0) else 3
+        return 2 if w >= need2 + (90 if cur == 3 else 0) else 3
 
     def _update_cmd_mode(self):
-        """Die Stufen wechseln beim Ändern der Fensterbreite automatisch. «Zoom» (Linienstärke) bleibt immer sichtbar."""
+        """Die Stufen wechseln beim Ändern der Fensterbreite automatisch."""
         stage = self._cmd_stage()
-        if stage == getattr(self, "_stage", None) and self.cmd_field.compact == (stage >= 2):
+        if stage == getattr(self, "_stage", None) and self.cmd_field.compact == (stage == 3):
             return
         self._stage = stage
-        self.cmd_field.set_compact(stage >= 2, combined=stage == 3)
+        self.cmd_field.set_stage(stage)
         for wdg in (self.search_edit, getattr(self, "_search_wrap", None)):
             if wdg is not None:
-                wdg.setVisible(stage < 3)
-        self.search_label.setVisible(stage < 3 and bool(self.search_label.text()))
+                wdg.setVisible(stage == 1)
+        self.search_label.setVisible(stage == 1 and bool(self.search_label.text()))
         if self.cmd_field.active:
             self.palette_popup().fill(self.cmd_field.edit.text())
         QTimer.singleShot(0, self._apply_min_width)
 
     def _apply_min_width(self):
-        """Fenster nie schmaler als die Kopfzeile. Die Designs mit festen Leisten (Kompakt, Pillen, Büro, Seitenleiste)
-        erzwingen das über ihr Layout; im Design «Klassisch» braucht die erste Werkzeugleiste ≈ 1015 px (gemessen bis
-        zur Linienstärke), sonst verschwänden Suche, Befehl und Linienstärke im Überlauf-Menü."""
-        if self.design != "classic":
-            self._reset_min_width()
-            return
-        need = 1040
-        scr = self.screen() or QGuiApplication.primaryScreen()
-        if scr is not None:                       # nie breiter als der nutzbare Bildschirm
-            need = min(need, scr.availableGeometry().width())
-        if not getattr(self, "_explicit_min", False) or self.minimumWidth() != need:
-            self._explicit_min = True
+        """Fenster nie schmaler als die Kopfzeile: Mindestbreite = Breite, die die Leiste in der aktuellen Stufe braucht
+        (Zahlenfeld, Suche/Lupe bleiben vollständig sichtbar). Im Design «Klassisch» mindestens 1040 px, sonst
+        verschwänden Suche, Befehl und Linienstärke im Überlauf-Menü der Werkzeugleiste."""
+        need = self.centralWidget().minimumSizeHint().width()
+        if self.design == "classic":
+            need = max(need, 1040)
+        if self.minimumWidth() != need:
             self.setMinimumWidth(need)
-
-    def _reset_min_width(self):
-        """Eigene Mindestbreite (Design «Klassisch») wieder freigeben; danach gilt die des Layouts."""
-        if getattr(self, "_explicit_min", False):
-            self._explicit_min = False
-            self.setMinimumSize(0, self.minimumHeight())
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if hasattr(self, "cmd_field"):
             self._update_cmd_mode()
+            QTimer.singleShot(0, self._apply_min_width)
             if self.cmd_field.active:
                 self.palette_popup().place()
 
