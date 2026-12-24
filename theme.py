@@ -1682,14 +1682,18 @@ class SuggestDelegate(QStyledItemDelegate):
     """Zeile wie ein Suchvorschlag: Titel (markiert fett) · muted Zusatz, optional rechts ein Kurzbefehl.
     Rollen: UserRole+1 Titel, +2 Zusatz, +3 Kurzbefehl.  two_line=True: Zusatz in einer zweiten Zeile."""
 
-    def __init__(self, parent, two_line=False):
+    def __init__(self, parent, two_line=False, sync=None):
         super().__init__(parent)
         self.two_line = two_line
+        self.sync = sync              # Befehlsliste: () -> (Schrift des Suchfelds, Höhe des Suchfelds); sonst None
+
+    def _row_h(self):
+        return (self.sync()[1] + 4) if self.sync else (58 if self.two_line else 44)
 
     def sizeHint(self, opt, index):
         if index.data(Qt.UserRole + 4) == "h":
             return QSize(opt.rect.width(), 30)
-        return QSize(opt.rect.width(), 58 if self.two_line else 44)
+        return QSize(opt.rect.width(), self._row_h())
 
     def paint(self, p, opt, index):
         c = COLORS or LIGHT
@@ -1706,27 +1710,29 @@ class SuggestDelegate(QStyledItemDelegate):
             return
         sel = bool(opt.state & QStyle.State_Selected)
         r = opt.rect.adjusted(2, 2, -2, -2)
+        rad = r.height() / 2 if self.sync else 14      # Befehlsliste: so rund wie das Suchfeld
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         if sel:
             p.setBrush(QColor(c["checked_bg"]))
             p.setPen(Qt.NoPen)
-            p.drawRoundedRect(r, 14, 14)
+            p.drawRoundedRect(r, rad, rad)
         elif opt.state & QStyle.State_MouseOver:
             p.setBrush(QColor(c["panel"]))
             p.setPen(Qt.NoPen)
-            p.drawRoundedRect(r, 14, 14)
+            p.drawRoundedRect(r, rad, rad)
         title, meta, key = (index.data(Qt.UserRole + k) or "" for k in (1, 2, 3))
         on = bool(opt.state & QStyle.State_Enabled)
         fg = QColor(c["checked_text"] if sel else (c["text"] if on else c["disabled"]))
         mu = QColor(c["checked_text"] if sel else c["muted"])
-        f = QFont(opt.font)
-        f.setPointSizeF(f.pointSizeF() * 1.1)
+        f = QFont(self.sync()[0] if self.sync else opt.font)      # Befehlsliste: Schrift wie im Suchfeld
+        if not self.sync:
+            f.setPointSizeF(f.pointSizeF() * 1.1)
         f.setBold(sel)
         x = r.x() + 16
         right = r.right() - 14
         if key:
-            kf = QFont(opt.font)
+            kf = QFont(self.sync()[0] if self.sync else opt.font)
             p.setFont(kf)
             kw = p.fontMetrics().horizontalAdvance(key)
             p.setPen(mu)
@@ -1753,7 +1759,7 @@ class SuggestDelegate(QStyledItemDelegate):
             p.drawText(QRect(x, r.y(), tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft, title)
             if meta and room - tw > 40:
                 f.setBold(False)
-                f.setPointSizeF(max(6.0, opt.font.pointSizeF() * 0.85))
+                f.setPointSizeF(max(6.0, f.pointSizeF() * 0.85))
                 p.setFont(f)
                 p.setPen(mu)
                 m = "  ·  " + meta

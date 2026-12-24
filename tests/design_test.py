@@ -137,10 +137,9 @@ for width in (900, 1100, 1280, 1920):
               "%s / %s" % (pal.geometry(), ov.geometry()))
         check("%s: «Esc» mit >= 12 px Rand" % tag, ov.width() - (ov.hint.x() + ov.hint.width()) >= 12
               and ov.hint.sizeHint().width() <= ov.hint.width(), "%d" % (ov.width() - ov.hint.x() - ov.hint.width()))
-        top_of_work = w.main_split.mapTo(w, QPoint(0, 0)).y()
-        check("%s: Vorschläge unter dem Feld, Leisten frei" % tag,
-              pal.isVisible() and pal.list.count() > 0 and pal.y() >= top_of_work and not pal.isWindow()
-              and pal.geometry().right() <= w.width(), "%s top=%d" % (pal.geometry(), top_of_work))
+        check("%s: Vorschläge 4 px unter dem Feld (dürfen den Kopfzeilenrand überdecken), kein Fenster" % tag,
+              pal.isVisible() and pal.list.count() > 0 and pal.y() == ov.geometry().bottom() + 1 + 4 and not pal.isWindow()
+              and pal.geometry().right() <= w.width(), "%s ov=%s" % (pal.geometry(), ov.geometry()))
         pal.close()
 for key, seen in stages_seen.items():
     ss = [st for _, st in sorted(seen)]

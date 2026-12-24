@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox, QStatusBar)
+                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -1534,6 +1534,7 @@ class CmdField(QFrame):
         self.win = win
         self.compact = False                  # Stufe 3: nur die Lupe
         self.wc = 34                          # Höhe = Breite der Lupe (Pillen-Designs: 36)
+        self._hidden = []                     # unter dem offenen Feld ausgeblendete Elemente
         self.combined = True                  # Dokumentsuche und Befehle immer im selben Feld
         self.stage = 1
         self.mode = "cmd"                     # «cmd» (Strg+K) oder «doc» (Strg+F)
@@ -1596,26 +1597,74 @@ class CmdField(QFrame):
         if self.active:
             self.win.palette_popup().fill(text)
 
+    def _cover(self):
+        """Das Element, das das offene Feld verdeckt: in den Pillen-Designs die Pille (mit Rand) um das Feld."""
+        c = self.parentWidget()
+        while c is not None and c is not self.win:
+            if c.property("head") == "true":
+                return c
+            c = c.parentWidget()
+        return self
+
     def reposition(self):
-        """Überlagerung rechtsbündig auf dem Feld (360 px). Reicht der Platz bis zum Zoomfeld nicht, klappt sie direkt
-        unter der Kopfzeile auf, damit das Zoomfeld nie überdeckt wird. Nie über den Fensterrand hinaus."""
+        """Offenes Feld an Ort und Stelle: gleiche Zeile, gleiche Höhe, gleiche rechte Kante wie das geschlossene
+        Feld bzw. die Lupe (in den Pillen-Designs deckt es die ganze Pille ab), 360 px breit, wächst nach links."""
         w = self.win
-        pos = self.mapTo(w, QPoint(0, 0))
-        width = min(CmdOpen.W_OPEN, max(200, w.width() - 16))
-        right = min(pos.x() + self.width(), w.width() - 8)
-        left_limit = 8
-        sp = w.width_spin
-        if sp.isVisible():
-            sp_pos = sp.mapTo(w, QPoint(0, 0))
-            if abs(sp_pos.y() - pos.y()) < 30 and sp_pos.x() < pos.x():
-                left_limit = sp_pos.x() + sp.width() + 8
-        y = pos.y()
-        if right - left_limit < width:                       # kein Platz neben dem Zoomfeld: eine Zeile tiefer
-            y = max(pos.y() + self.height() + 6, w.main_split.mapTo(w, QPoint(0, 0)).y() + 4)
-        x = max(8, right - width)
+        cov = self._cover()
+        pos = cov.mapTo(w, QPoint(0, 0))
+        width = min(max(CmdOpen.W_OPEN, cov.width()), max(200, w.width() - 16))
+        right = min(pos.x() + cov.width(), w.width() - 8)
+        self.ov.setFixedHeight(cov.height())
         self.ov.setFixedWidth(width)
-        self.ov.move(x, y)
+        self.ov.move(max(8, right - width), pos.y())
         self.ov.raise_()
+        self._hide_under(cov)
+
+    def _restore_hidden(self):
+        for wd, retain in self._hidden:
+            try:
+                if retain is None:                       # unsichtbar gemacht über Deckkraft 0 (Werkzeugleisten)
+                    wd.setGraphicsEffect(None)
+                else:
+                    sp = wd.sizePolicy(); sp.setRetainSizeWhenHidden(retain); wd.setSizePolicy(sp)
+                    wd.setVisible(True)
+            except RuntimeError:                         # Element wurde beim Oberflächenwechsel gelöscht
+                pass
+        self._hidden = []
+
+    def _hide_under(self, cov):
+        """Elemente der Kopfzeile unter dem offenen Feld ausblenden (ihr Platz bleibt reserviert)."""
+        self._restore_hidden()
+        w = self.win
+        r = self.ov.geometry()
+        kinds = (QToolButton, QSpinBox, QLabel, QLineEdit)
+        found = []
+        for wd in w.findChildren(QWidget):
+            if wd is self.ov or not wd.isVisible() or wd.isWindow():
+                continue
+            if wd is cov or wd is self or cov.isAncestorOf(wd) or self.ov.isAncestorOf(wd) or wd.isAncestorOf(self.ov):
+                continue
+            if wd.objectName() in ("cmdResults", "suggest") or w._palette.isAncestorOf(wd) or wd is w._palette:
+                continue
+            if not (isinstance(wd, kinds) or wd.objectName() == "lightPill"):
+                continue
+            g = QRect(wd.mapTo(w, QPoint(0, 0)), wd.size())
+            if g.intersects(r) and g.top() < r.bottom() and g.bottom() > r.top() and wd.height() < 80:
+                found.append(wd)
+        for wd in found:                                 # Kinder eines schon ausgeblendeten Elements nicht doppelt
+            if any(o is not wd and o.isAncestorOf(wd) for o in found):
+                continue
+            if wd.graphicsEffect() is None:              # layout-neutral (auch in Werkzeugleisten, die Knöpfe selbst zeigen)
+                fx = QGraphicsOpacityEffect(wd)
+                fx.setOpacity(0.0)
+                wd.setGraphicsEffect(fx)
+                self._hidden.append((wd, None))
+            else:                                        # Pillen mit Schatten: ausblenden, Platz bleibt reserviert
+                sp = wd.sizePolicy()
+                self._hidden.append((wd, sp.retainSizeWhenHidden()))
+                sp.setRetainSizeWhenHidden(True)
+                wd.setSizePolicy(sp)
+                wd.setVisible(False)
 
     def activate(self, mode="cmd"):
         self.mode = mode
@@ -1633,6 +1682,7 @@ class CmdField(QFrame):
         if not self.active:
             return
         self.active = False
+        self._restore_hidden()
         self.win.palette_popup().hide()
         self.ov.hide()
         self.edit.clear()
@@ -1678,7 +1728,7 @@ class CommandPalette(QFrame):
         self.list = QListWidget()
         self.list.setObjectName("suggest")
         self.list.setFocusPolicy(Qt.NoFocus)             # Eingabe bleibt im Befehlsfeld
-        self.list.setItemDelegate(theme.SuggestDelegate(self.list))
+        self.list.setItemDelegate(theme.SuggestDelegate(self.list, sync=lambda: (self.edit.font(), self.field.ov.height())))
         self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
@@ -1805,16 +1855,20 @@ class CommandPalette(QFrame):
         if not n or not self.field.active:
             self.hide()
             return
-        hh = sum(self.list.sizeHintForRow(i) for i in range(min(n, 8)))
-        hh = min(hh, 8 * 44) + 4
+        hh, rows = 0, 0                               # bis zu 8 Zeilen (plus Gruppenköpfe) ohne angeschnittene Zeile
+        for i in range(n):
+            head = self.list.item(i).data(Qt.UserRole + 4) == "h"
+            if not head and rows >= 8:
+                break
+            hh += self.list.sizeHintForRow(i)
+            rows += 0 if head else 1
+        hh += 4
         w = self.win
         ov = self.field.ov
         f = self.field
-        pos = f.mapTo(w, QPoint(0, 0))
-        top = max(ov.y() + ov.height() + 4, w.main_split.mapTo(w, QPoint(0, 0)).y() + 4)
-        width = max(ov.width(), 360)                  # genau so breit wie das aufgeklappte Feld, mindestens 360 px
-        width = min(width, max(200, w.width() - 16))
-        x = max(8, min(ov.x(), w.width() - width - 8))     # linksbündig unter dem Feld; nie über den rechten Rand
+        top = ov.y() + ov.height() + 4                # direkt aus dem Feld ausgeklappt (darf den Kopfzeilenrand überdecken)
+        width = ov.width()
+        x = ov.x()
         self.list.setFixedHeight(hh)
         self.setGeometry(x, top, width, hh + 12)
         self.show()
@@ -1862,6 +1916,7 @@ class CommandPalette(QFrame):
 # --------------------------------------------------------------------------
 class MainWindow(QMainWindow):
     MAX_UNDO = 30
+    _PILL_GAP_ADJ = 0                 # Feinabgleich (Pixel) der Kopfzeilen-Abstände in den Pillen-Designs
     CAP_TO_SCREEN = True              # Mindestbreite nie über der Bildschirmbreite (Tests mit kleinem Testbildschirm: False)
 
     def __init__(self):
@@ -2410,6 +2465,7 @@ class MainWindow(QMainWindow):
         self.rail_lay.setContentsMargins(0, 0, 0, 0)
 
     def _build_chrome(self):
+        self.cmd_field.deactivate()                         # offene Suche schliessen, ausgeblendete Elemente zurück
         self._clear_chrome()
         builder = {"ribbon": self._chrome_ribbon, "sidebar": self._chrome_sidebar,
                    "palette": self._chrome_palette}.get(self.design)
@@ -2886,7 +2942,8 @@ class MainWindow(QMainWindow):
         top = self._track(QFrame())
         top.setObjectName("pillTop")
         l = QHBoxLayout(top)
-        l.setContentsMargins(24, 12, 24, 4)
+        l.setContentsMargins(24, 12, 24, 18)
+        self._pill_lay = l
         l.setSpacing(12)
         PH = theme.PILL_H
         self.width_spin.setFixedSize(72, PH)            # alle Kopfzeilen-Pillen gleich hoch (36 px) und gleich rund
@@ -2955,6 +3012,7 @@ class MainWindow(QMainWindow):
         l.addWidget(cp)
         l.addWidget(self._abtn(self.a_save, "text", "pillSave", label="Speichern"))
         self.top_lay.addWidget(top)
+        self._fit_pill_margins()
         self._top_bar = top
 
         # Seiten links (schwebend)
@@ -3036,6 +3094,22 @@ class MainWindow(QMainWindow):
         self.cw["f_color"] = self._float(cpill)
         self.statusBar().hide()
         QTimer.singleShot(0, self._place_floats)
+
+    def _fit_pill_margins(self):
+        """Pillen-Designs: Abstand unter der Kopfzeile = Abstand zwischen der Menüschrift (Grundlinie) und der
+        Dokument-Pille. Berechnet aus Schrift und Höhe der Menüleiste, gilt also für jede Schriftgrösse und Skalierung."""
+        lay = getattr(self, "_pill_lay", None)
+        if lay is None or self.design not in PILL_DESIGNS:
+            return
+        mb = self.menuBar()
+        fm = mb.fontMetrics()
+        mb_h = mb.height() if mb.isVisible() and mb.height() > 0 else mb.sizeHint().height()
+        baseline = (mb_h + fm.ascent() - fm.descent()) / 2.0               # Grundlinie der zentrierten Menüschrift
+        below = mb_h - baseline                                            # Rest der Menüleiste unter der Grundlinie
+        m = lay.contentsMargins()
+        want = int(round(below + m.top() + self._PILL_GAP_ADJ))
+        if m.bottom() != want:
+            lay.setContentsMargins(m.left(), m.top(), m.right(), want)
 
     def _rebuild_pagepill(self, total, current):
         lay = self.cw["pagelay"]
@@ -3189,6 +3263,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if hasattr(self, "cmd_field"):
+            self._fit_pill_margins()
             self._update_cmd_mode()
             QTimer.singleShot(0, self._apply_min_width)
             if self.cmd_field.active:

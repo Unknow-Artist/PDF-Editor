@@ -13,7 +13,7 @@ import pdf_editor as pe  # noqa: E402
 import theme  # noqa: E402
 fz = ts.engine()
 from PySide6.QtWidgets import QApplication, QMessageBox, QToolButton, QWidget  # noqa: E402
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -49,6 +49,37 @@ def rect(x):
 
 def overlap(a, b):
     return a[0] < b[1] and b[0] < a[1]
+
+
+def shown(e):
+    """Sichtbar und weder selbst noch über ein Elternelement auf Deckkraft 0 gesetzt."""
+    if not e.isVisible():
+        return False
+    p = e
+    while p is not None:
+        fx = p.graphicsEffect()
+        if fx is not None and hasattr(fx, "opacity") and fx.opacity() == 0:
+            return False
+        p = p.parentWidget()
+    return True
+
+
+def header_elems(cov):
+    """Sichtbare Kopfzeilen-Elemente (Knöpfe, Felder, Beschriftungen, Pillen) -> (sichtbar, Rechteck), ohne das Such-Feld."""
+    from PySide6.QtWidgets import QSpinBox, QLabel, QLineEdit
+    out = {}
+    pal = w.palette_popup()
+    for wd in w.findChildren(QWidget):
+        if wd is w.cmd_field.ov or w.cmd_field.ov.isAncestorOf(wd) or pal.isAncestorOf(wd) or wd is pal:
+            continue
+        if wd is cov or wd is w.cmd_field or cov.isAncestorOf(wd) or wd.isWindow() or wd.height() >= 80:
+            continue
+        if not (isinstance(wd, (QToolButton, QSpinBox, QLabel, QLineEdit)) or wd.objectName() == "lightPill"):
+            continue
+        g = QRect(wd.mapTo(w, QPoint(0, 0)), wd.size())
+        if g.top() < 120 and g.width() > 0:
+            out[wd] = (shown(wd), g)
+    return out
 
 
 def row_buttons(ref):
@@ -99,23 +130,47 @@ for key, _, _ in theme.DESIGNS:
                   and abs(cf.icon.geometry().center().x() - 17) <= 1, str(cf.icon.geometry()))
         if shots:
             w.grab().copy(0, 0, w.width(), 150).save(os.path.join(shots, "kopf_%s_%d_stufe%d.png" % (key, width, st)))
-        # Suche öffnen: Fensterbreite gleich, Zoomfeld nicht überdeckt, Liste bündig, Esc stellt zurück
+        # Suche öffnen: an Ort und Stelle, genau über dem geschlossenen Feld
         w0 = w.width()
+        cov = cf._cover()
+        cr = QRect(cov.mapTo(w, QPoint(0, 0)), cov.size())
+        before = header_elems(cov)
         w.a_cmd.trigger(); QTest.qWait(60)
-        w.cmd_field.edit.setText("Seiten"); QTest.qWait(80)
+        w.cmd_field.edit.setText("Seiten"); QTest.qWait(120)
         ov, pal = cf.ov, w._palette
-        spr = rect(sp) if sp.isVisible() else (0, 0)
-        same_row = sp.isVisible() and abs(sp.mapTo(w, QPoint(0, 0)).y() - ov.y()) < 30
-        check("%s: offen: Breite gleich, Zoom nicht überdeckt, kein Fenster" % tag,
-              w.width() == w0 and not ov.isWindow() and not pal.isWindow() and (not same_row or not overlap(spr, rect(ov))),
-              "ov=%s zoom=%s" % (ov.geometry(), spr))
-        check("%s: Liste bündig mit Feld, >= 360 px, im Fenster" % tag,
-              pal.x() == ov.x() and pal.width() == ov.width() >= 360 and pal.geometry().right() <= w.width(),
-              "%s | %s" % (pal.geometry(), ov.geometry()))
-        QTest.keyClick(w.cmd_field.edit, Qt.Key_Escape); QTest.qWait(50)
-        check("%s: Esc -> Feld zurück in Stufe %d, Breite gleich" % (tag, st),
+        orr = ov.geometry()
+        check("%s: offen: Breite gleich, kein Fenster" % tag,
+              w.width() == w0 and not ov.isWindow() and not pal.isWindow() and ov.parentWidget() is w)
+        check("%s: gleiche Mittellinie und rechte Kante wie das geschlossene Feld" % tag,
+              abs(orr.center().y() - cr.center().y()) <= 1 and abs(orr.right() - cr.right()) <= 1 and orr.height() == cr.height(),
+              "offen %s geschlossen %s" % (orr, cr))
+        check("%s: geschlossenes Feld vollständig verdeckt (nur ein Feld sichtbar)" % tag,
+              orr.left() <= cr.left() + 1 and orr.right() >= cr.right() - 1 and orr.top() <= cr.top() and orr.bottom() >= cr.bottom(),
+              "offen %s geschlossen %s" % (orr, cr))
+        check("%s: offenes Feld ganz im Fenster, >= 360 px (oder Fensterbreite - 16)" % tag,
+              orr.left() >= 8 and orr.right() <= w.width() - 8 and orr.width() >= min(360, w.width() - 16),
+              str(orr))
+        pg = pal.geometry()
+        check("%s: Liste 4 px darunter, gleiche linke und rechte Kante, im Fenster" % tag,
+              pg.top() - (orr.bottom() + 1) == 4 and abs(pg.left() - orr.left()) <= 1 and abs(pg.right() - orr.right()) <= 1
+              and pg.right() <= w.width() and pg.bottom() <= w.height(), "%s | %s" % (pg, orr))
+        over = [e for e in header_elems(cov) if shown(e) and QRect(e.mapTo(w, QPoint(0, 0)), e.size()).intersects(orr)]
+        check("%s: kein sichtbares Kopfzeilen-Element unter dem offenen Feld (%d)" % (tag, len(over)), not over,
+              str([(type(e).__name__, e.objectName()) for e in over][:4]))
+        fe = ov.edit.font() if hasattr(ov, "edit") else cf.edit.font()
+        dl = pal.list.itemDelegate()
+        first = next(i for i in range(pal.list.count()) if pal.list.item(i).data(Qt.UserRole + 4) != "h")
+        check("%s: Schrift der Liste = Schrift des Suchfelds, Zeile = Feldhöhe + 4" % tag,
+              dl.sync()[0].pointSizeF() == fe.pointSizeF() and dl.sync()[0].family() == fe.family()
+              and dl.sync()[1] == ov.height() and pal.list.sizeHintForRow(first) == ov.height() + 4,
+              "%.1f/%.1f h=%d row=%d" % (dl.sync()[0].pointSizeF(), fe.pointSizeF(), ov.height(), pal.list.sizeHintForRow(first)))
+        QTest.keyClick(w.cmd_field.edit, Qt.Key_Escape); QTest.qWait(80)
+        after = header_elems(cov)
+        same = all(shown(e) == vis and (not vis or QRect(e.mapTo(w, QPoint(0, 0)), e.size()) == g)
+                   for e, (vis, g) in before.items() if e in after or True)
+        check("%s: Esc -> Feld in Stufe %d zurück, alle Elemente wieder da, gleiche Positionen" % (tag, st),
               not cf.active and not ov.isVisible() and pal.isHidden() and cf.width() == {1: 360, 2: 260, 3: 34}[st]
-              and w.width() == w0)
+              and w.width() == w0 and same)
     ss = [s for _, s in seq]
     check("%s: Stufen beim Verkleinern nie rückwärts %s" % (key, ss), ss == sorted(ss))
 
@@ -193,6 +248,9 @@ left_perm = min([c.mapTo(sb, QPoint(0, 0)).x() for c in perm] or [sb.width()])
 check("Statusleiste: Hinweis gekürzt, endet vor den Anzeigen", sb._msg.text().endswith("…") and msg_r <= left_perm,
       "%d <= %d" % (msg_r, left_perm))
 
+import dialogs  # noqa: E402
+dlg = dialogs.SettingsDialog(w, theme.DESIGNS, w.design, w.theme_mode, "de")
+check("Einstellungen-Dialog: Zeilenhöhe unverändert 58 px", dlg.list.sizeHintForRow(0) == 58, str(dlg.list.sizeHintForRow(0)))
 bad = [n for n, ok in RESULTS if not ok]
 print("\n%d/%d Tests bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
 sys.exit(1 if bad else 0)

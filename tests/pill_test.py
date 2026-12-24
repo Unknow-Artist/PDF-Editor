@@ -12,7 +12,7 @@ import pdf_editor as pe  # noqa: E402
 import theme  # noqa: E402
 fz = ts.engine()
 from PySide6.QtWidgets import QApplication, QMessageBox, QFrame, QToolButton  # noqa: E402
-from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -84,9 +84,27 @@ for key in ("lime", "pink"):
             check("%s: Dateiname mittig in der Pille" % tag, abs(cy(lab) - cy(namep)) <= 1)
             e = w.cmd_field.edit
             check("%s: Suchtext mittig (Feld in der Pille)" % tag, abs(cy(w.cmd_field) - cy(cp)) <= 1)
-            sv = save.sizeHint().height()
+            gt, gb = ts.pill_gaps(w)
+            print("MESS %s: Abstand oben %d px, unten %d px" % (tag, gt, gb))
+            check("%s: Abstand oben (%d) = unten (%d) ±1 px" % (tag, gt, gb), abs(gt - gb) <= 1)
+            fl = [f for f in getattr(w, "_floats", []) if f.isVisible()]
+            check("%s: schwebende Leisten ganz sichtbar (%d)" % (tag, len(fl)),
+                  width < 900 or all(QRect(f.mapTo(w, QPoint(0, 0)), f.size()).intersected(w.rect()) == QRect(f.mapTo(w, QPoint(0, 0)), f.size())
+                      for f in fl))
             check("%s: Speichern-Höhe unverändert nach Deaktivierung" % tag, save.height() == PH)
 
+# Schriftgrösse / Skalierung: der Abstand unten folgt der Menüschrift
+from PySide6.QtGui import QFont  # noqa: E402
+base = app.font()
+for pt in (9, 11, 13, 16):
+    f = QFont(base); f.setPointSizeF(pt)
+    app.setFont(f)
+    for key in ("lime", "pink"):
+        w.set_design("classic"); w.set_design(key); w.resize(1389, 800); QTest.qWait(400); w.resize(1389, 800); QTest.qWait(300)
+        gt, gb = ts.pill_gaps(w)
+        print("MESS Schrift %d pt %s: oben %d unten %d" % (pt, key, gt, gb))
+        check("Schrift %d pt %s: Abstand oben (%d) = unten (%d) ±1 px" % (pt, key, gt, gb), abs(gt - gb) <= 1)
+app.setFont(base)
 bad = [n for n, ok in RESULTS if not ok]
 print("\n%d/%d Tests bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
 sys.exit(1 if bad else 0)
