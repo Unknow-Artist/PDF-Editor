@@ -29,6 +29,7 @@ d.save("design_in.pdf")
 app = QApplication(sys.argv)
 app.setStyle("Fusion")
 QMessageBox.information = staticmethod(lambda *a, **k: QMessageBox.Ok)
+pe.MainWindow.CAP_TO_SCREEN = False          # der Testbildschirm (offscreen) ist nur 800 px breit
 w = pe.MainWindow(); w.resize(1400, 900); w.show()
 check("Start: klassisches Design", w.design == "classic")
 assert w.open_file("design_in.pdf"); QTest.qWait(300)
@@ -106,7 +107,7 @@ stages_seen = {}
 for width in (900, 1100, 1280, 1920):
     for key, _, _ in theme.DESIGNS:
         w.set_design(key); QTest.qWait(250)
-        w.resize(max(width, 1040) if key == "classic" else width, 800); QTest.qWait(250)
+        w.resize(max(width, 1040) if key in ("classic", "twobar") else width, 800); QTest.qWait(250)
         tag = "%s %d" % (key, width)
         cf = w.cmd_field
         stage = w._stage                      # die tatsächlich angewendete Stufe
@@ -116,7 +117,7 @@ for width in (900, 1100, 1280, 1920):
         if key not in ("ribbon", "sidebar"):
             r = w.width_spin.mapTo(w, QPoint(0, 0))
             check("%s: Zahlenfeld bleibt sichtbar" % tag, w.width_spin.isVisible() and r.x() >= 0
-                  and r.x() + w.width_spin.width() <= w.width() and w.width_spin.height() == 34, "%s w=%d st=%d min=%d vis=%s cf=%s" % (r, w.width(), stage, w.minimumWidth(), w.width_spin.isVisible(), cf.isVisible()))
+                  and r.x() + w.width_spin.width() <= w.width() and w.width_spin.height() == (36 if key in ('lime', 'pink') else 34), "%s w=%d st=%d min=%d vis=%s cf=%s" % (r, w.width(), stage, w.minimumWidth(), w.width_spin.isVisible(), cf.isVisible()))
         check("%s: keine eigene Suchzeile mehr" % tag, not w.search_edit.isVisible())
         r = cf.mapTo(w, QPoint(0, 0))
         check("%s: Befehlsfeld komplett sichtbar" % tag, cf.isVisible() and r.x() >= 0 and r.x() + cf.width() <= w.width()
@@ -130,7 +131,7 @@ for width in (900, 1100, 1280, 1920):
         check("%s: Fensterbreite bleibt beim Aufklappen" % tag, w.width() == w0, "%d/%d" % (w.width(), w0))
         check("%s: aufgeklapptes Feld ganz im Fenster, >= 360 px, Rahmen geschlossen" % tag,
               ov.isVisible() and not ov.isWindow() and ov.x() >= 0 and ov.geometry().right() <= w.width()
-              and ov.width() >= 360 and ov.height() == 34, str(ov.geometry()))
+              and ov.width() >= 360 and ov.height() == (36 if key in ('lime', 'pink') else 34), str(ov.geometry()))
         check("%s: Liste bündig unter dem Feld (links, Breite), nicht über den Rand" % tag,
               pal.x() == ov.x() and pal.width() == ov.width() and pal.geometry().right() <= w.width(),
               "%s / %s" % (pal.geometry(), ov.geometry()))

@@ -28,7 +28,8 @@ DARK = dict(
 # Ab 2.2: wählbare Oberflächen-Designs (Einstellungen). «classic» = bisherige Oberfläche (Hell/Dunkel/System);
 # jedes Design gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel).
 DESIGNS = [
-    ("classic", "Klassisch (bisherige Oberfläche)", "Zwei Werkzeugleisten oben, Seitenleiste links."),
+    ("classic", "Klassisch (bisherige Oberfläche)", "Die bisherige Oberfläche: Menü, Werkzeugleisten, Seitenleiste."),
+    ("twobar", "Zwei Werkzeugleisten oben (Seitenleiste links)", "Zwei Werkzeugleisten oben, Seitenleiste links."),
     ("ribbon", "Büro-Leiste mit Reitern", "Reiter Lesen · Bearbeiten · Kommentieren · Seiten · Schützen, grosse Knöpfe."),
     ("sidebar", "Werkzeugleiste links + Eigenschaften", "Senkrechte Werkzeugleiste und rechts ein Eigenschaften-Bereich."),
     ("palette", "Kompakt mit Befehlssuche", "Kompakte Leiste mit Tastenbuchstaben, Befehlssuche mit Strg+K."),
@@ -37,14 +38,16 @@ DESIGNS = [
 ]
 DESIGN_KEYS = tuple(d[0] for d in DESIGNS)
 # Gespeicherte Namen (Text, kein Index): Registry-Wert «oberflaeche»
-DESIGN_NAMES = {"classic": "klassisch", "ribbon": "bueroleiste", "sidebar": "werkzeugleiste", "palette": "kompakt",
-                "lime": "limette", "pink": "rosa"}
+DESIGN_NAMES = {"classic": "klassisch", "twobar": "zwei_werkzeugleisten", "ribbon": "buero",
+                "sidebar": "werkzeugleiste_links", "palette": "kompakt", "lime": "limette", "pink": "rosa"}
+_OLD_NAMES = {"bueroleiste": "ribbon", "werkzeugleiste": "sidebar"}       # frühere Schreibweisen
 
 
 def design_from_setting(settings):
     """Zuletzt gespeicherte Oberfläche (Wert «oberflaeche»); älterer Wert «design» wird übernommen.
     Unbekannt oder fehlend -> klassisch."""
     by_name = {v: k for k, v in DESIGN_NAMES.items()}
+    by_name.update(_OLD_NAMES)
     val = str(settings.value("oberflaeche", "") or "").strip().lower()
     if val in by_name:
         return by_name[val]
@@ -53,6 +56,7 @@ def design_from_setting(settings):
         return "lime"
     return old if old in DESIGN_KEYS else "classic"
 PILL_DESIGNS = ("lime", "pink")
+PILL_H = 36                        # Höhe aller Pillen-Elemente der Kopfzeile (Limette, Rosa); Radius = PILL_H / 2
 # Farbfamilien der Pillen-Designs (je hell und dunkel; Hell/Dunkel/System wählt die Einstellung)
 PILL_COLORS = {
     "lime": dict(
@@ -202,6 +206,9 @@ QListWidget#suggest QScrollBar:vertical { width: 8px; background: transparent; }
 QFrame#pillTop, QFrame#pillBottom { background: transparent; border: none; }
 QFrame#lightPill { background: $panel; border-radius: $pill_radius; border: none; }
 QFrame#lightPill QLabel { background: transparent; }
+QFrame#lightPill[head="true"] { border-radius: $pill_r; border: 1px solid $pill_border; }
+QFrame#lightPill[head="true"] QToolButton#iconBtn { min-width: $pill_h; max-width: $pill_h; min-height: $pill_h;
+    max-height: $pill_h; border-radius: $pill_r; padding: 0; border: none; }
 QFrame#lightPill QLineEdit, QFrame#lightPill QSpinBox { border: none; background: transparent; }
 QFrame#lightPill QToolButton { border-radius: 16px; padding: 8px 14px; font-weight: 500; }
 QFrame#lightPill QToolButton#iconBtn { padding: 0; }
@@ -212,8 +219,8 @@ QFrame#pill QToolButton { color: $pill_text; border: none; border-radius: 26px; 
     background: transparent; font-size: 12px; }
 QFrame#pill QToolButton:hover { background: transparent; border: none; }
 QFrame#pill QToolButton:checked { background: $pill_active; color: $pill_active_text; font-weight: 700; }
-QToolButton#pillSave { background: $pill_bg; color: $pill_text; border: none; border-radius: 26px;
-    padding: 0 24px; min-height: 52px; font-weight: 600; }
+QToolButton#pillSave { background: $pill_bg; color: $pill_text; border: none; border-radius: $pill_r;
+    padding: 0 24px; min-height: $pill_h; max-height: $pill_h; font-weight: 600; }
 QToolButton#pillSave:disabled { background: $hover; color: $disabled; }
 QLabel#dot { border-radius: 7px; background: $accent; border: 2px solid $text; }
 QPushButton#pageTile { width: 76px; height: 104px; border: none; border-radius: 14px; background: $hover;
@@ -291,6 +298,11 @@ def apply_theme(app, mode, design="classic"):
     else:
         colors = dict(DARK if dark else LIGHT)
         colors["is_dark"] = dark
+    colors["pill_border"] = "transparent"              # Rahmen der Kopfzeilen-Pillen: nur ein heller Ton aus der Palette
+    if design in PILL_DESIGNS and QColor(colors["border"]).lightnessF() >= 0.6:
+        colors["pill_border"] = colors["border"]
+    colors["pill_h"] = str(PILL_H) + "px"
+    colors["pill_r"] = str(PILL_H // 2) + "px"
     app.setPalette(_palette(colors))
     css = _STYLE.substitute({k: v for k, v in colors.items() if isinstance(v, str)})
     app.setStyleSheet(css.replace("CHECKMARK", _checkmark_file(colors["accent_text"])))
@@ -1497,6 +1509,8 @@ EN = {
     '\\begin{%s} wird nicht mit \\end{%s} geschlossen.': '\\begin{%s} is not closed with \\end{%s}.',
     'Klassisch (bisherige Oberfläche)': 'Classic (previous interface)',
     'Zwei Werkzeugleisten oben, Seitenleiste links.': 'Two toolbars at the top, sidebar on the left.',
+    'Zwei Werkzeugleisten oben (Seitenleiste links)': 'Two toolbars at the top (sidebar on the left)',
+    'Die bisherige Oberfläche: Menü, Werkzeugleisten, Seitenleiste.': 'The previous interface: menu, toolbars, sidebar.',
     'Büro-Leiste mit Reitern': 'Office ribbon with tabs',
     'Reiter Lesen · Bearbeiten · Kommentieren · Seiten · Schützen, grosse Knöpfe.': 'Tabs Read · Edit · Comment · Pages · Protect, large buttons.',
     'Werkzeugleiste links + Eigenschaften': 'Toolbar on the left + properties',

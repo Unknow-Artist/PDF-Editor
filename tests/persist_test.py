@@ -65,8 +65,11 @@ st = QSettings(pe.ORG, pe.APP_NAME); st.remove("oberflaeche"); st.remove("design
 w = start()
 check("Wert fehlt -> Klassisch", w.design == "classic")
 stop(w)
-check("gespeicherte Namen sind Text", theme.DESIGN_NAMES == {"classic": "klassisch", "ribbon": "bueroleiste",
-      "sidebar": "werkzeugleiste", "palette": "kompakt", "lime": "limette", "pink": "rosa"})
+check("gespeicherte Namen sind Text", theme.DESIGN_NAMES == {"classic": "klassisch", "twobar": "zwei_werkzeugleisten",
+      "ribbon": "buero", "sidebar": "werkzeugleiste_links", "palette": "kompakt", "lime": "limette", "pink": "rosa"})
+check("sieben Oberflächen in Menü-Reihenfolge", [d[1] for d in theme.DESIGNS] == [
+    "Klassisch (bisherige Oberfläche)", "Zwei Werkzeugleisten oben (Seitenleiste links)", "Büro-Leiste mit Reitern",
+    "Werkzeugleiste links + Eigenschaften", "Kompakt mit Befehlssuche", "Pillen – Limette", "Pillen – Rosa"])
 st = QSettings(pe.ORG, pe.APP_NAME); st.setValue("design", "palette"); st.sync()
 w = start()
 check("älterer Wert «design» wird übernommen (Migration)", w.design == "palette")

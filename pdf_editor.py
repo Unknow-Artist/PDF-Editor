@@ -1533,6 +1533,7 @@ class CmdField(QFrame):
         self.setObjectName("cmdField")
         self.win = win
         self.compact = False                  # Stufe 3: nur die Lupe
+        self.wc = 34                          # Höhe = Breite der Lupe (Pillen-Designs: 36)
         self.combined = True                  # Dokumentsuche und Befehle immer im selben Feld
         self.stage = 1
         self.mode = "cmd"                     # «cmd» (Strg+K) oder «doc» (Strg+F)
@@ -1561,6 +1562,14 @@ class CmdField(QFrame):
         self.icon.setPixmap(svg_icon("search", col, 18).pixmap(18, 18))
         self.ov.icon.setPixmap(svg_icon("search", col, 18).pixmap(18, 18))
 
+    def set_height(self, hh):
+        """Höhe aller Teile des Feldes (Lupe = hh × hh); Standard 34, Pillen-Designs 36."""
+        if hh != self.wc:
+            self.wc = hh
+            self.setFixedHeight(hh)
+            self.ov.setFixedHeight(hh)
+            self._apply()
+
     def set_stage(self, stage):
         """Stufe 1 (voll) · 2 (mittel, mindestens 260 px) · 3 (runde Lupe)."""
         if (stage, stage == 3) != (self.stage, self.compact):
@@ -1568,14 +1577,14 @@ class CmdField(QFrame):
             self._apply()
 
     def _apply(self):
-        self.setFixedWidth(self.W_COMPACT if self.compact else (self.W_MERGED if self.stage == 2 else self.W_FULL))
+        self.setFixedWidth(self.wc if self.compact else (self.W_MERGED if self.stage == 2 else self.W_FULL))
         small = self.compact
         self.ph.setVisible(not small)
         self.hint.setVisible(not small)
         lay = self.layout()
         lay.setContentsMargins(0 if small else 11, 0, 0 if small else 14, 0)
         lay.setSpacing(0 if small else 8)
-        self.icon.setFixedWidth(32 if small else 18)       # Lupe genau mittig im runden Knopf (34 − 2 × 1 px Rand)
+        self.icon.setFixedWidth(self.wc - 2 if small else 18)       # Lupe genau mittig im runden Knopf (Höhe − 2 × 1 px Rand)
         self.ph.setText(tr_text("Suchen / Befehl"))
         self.hint.setText(tr_text("Strg+K"))
         self.ov.hint.setText(tr_text("Esc"))
@@ -1853,6 +1862,7 @@ class CommandPalette(QFrame):
 # --------------------------------------------------------------------------
 class MainWindow(QMainWindow):
     MAX_UNDO = 30
+    CAP_TO_SCREEN = True              # Mindestbreite nie über der Bildschirmbreite (Tests mit kleinem Testbildschirm: False)
 
     def __init__(self):
         super().__init__()
@@ -2269,7 +2279,11 @@ class MainWindow(QMainWindow):
         self.page_spin.setMinimum(1)
         self.page_spin.setKeyboardTracking(False)
         self.page_spin.valueChanged.connect(lambda v: self.view.goto_page(v - 1))
-        self.page_count = QLabel(" / 0 ")
+        self.page_count = QLabel("/ 0")
+        self.page_count.setContentsMargins(4, 0, 6, 0)
+        self.page_count.setMinimumWidth(40)
+        self.page_spin.setFixedWidth(64)               # lesbare Seitenzahl: «Seite [ 1 ] / 3»
+        self.page_spin.setAlignment(Qt.AlignCenter)
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("🔍 Im Dokument suchen…")
         self.search_edit.setClearButtonEnabled(True)
@@ -2403,6 +2417,9 @@ class MainWindow(QMainWindow):
             builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
         self.search_edit.setFixedSize(220, 34)           # in allen Oberflächen gleich gross
         self.width_spin.setFixedSize(72, 34)
+        self.width_spin.setStyleSheet("")
+        self.cmd_field.ov.setStyleSheet("")
+        self.cmd_field.ov.setFixedHeight(34)
         self.search_edit.setPlaceholderText("Suchen (Strg+F)")
         builder()
         self._search_wrap = None if self.design not in PILL_DESIGNS else getattr(self, "_search_wrap", None)
@@ -2612,6 +2629,7 @@ class MainWindow(QMainWindow):
         l.addWidget(name)
         l.addStretch(1)
         l.addWidget(h(self.insert_btn))
+        l.addWidget(h(self.width_spin))                 # «2 pt» immer in der Kopfzeile sichtbar
         l.addWidget(h(self.search_edit))
         l.addWidget(h(self.cmd_field))
         l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
@@ -2691,7 +2709,14 @@ class MainWindow(QMainWindow):
         dl.addWidget(h(self.color_btn))
         dl.addSpacing(10)
         dl.addWidget(QLabel("Stärke"))
-        dl.addWidget(h(self.width_spin))
+        sp2 = QSpinBox()                             # zweites Feld, mit dem «2 pt» der Kopfzeile abgeglichen
+        sp2.setRange(self.width_spin.minimum(), self.width_spin.maximum())
+        sp2.setSuffix(" pt")
+        sp2.setValue(self.width_spin.value())
+        sp2.valueChanged.connect(lambda v: self.width_spin.setValue(v) if self.width_spin.value() != v else None)
+        self.width_spin.valueChanged.connect(
+            lambda v, s=sp2: (s.blockSignals(True), s.setValue(v), s.blockSignals(False)))
+        dl.addWidget(sp2)
         dl.addStretch(1)
         self.cw["grp_draw"] = dg
         pl.addWidget(dg)
@@ -2863,9 +2888,18 @@ class MainWindow(QMainWindow):
         l = QHBoxLayout(top)
         l.setContentsMargins(24, 12, 24, 4)
         l.setSpacing(12)
+        PH = theme.PILL_H
+        self.width_spin.setFixedSize(72, PH)            # alle Kopfzeilen-Pillen gleich hoch (36 px) und gleich rund
+        self.cmd_field.ov.setFixedHeight(PH)
+        pb = self.colors.get("pill_border", "transparent")
+        edge = "border: 1px solid %s;" % pb
+        self.width_spin.setStyleSheet("QSpinBox#topSpin { %s border-radius: %dpx; background: %s; padding: 0; }"
+                                      % (edge, PH // 2, self.colors["panel"]))
+        self.cmd_field.ov.setStyleSheet("QFrame#cmdField { %s border-radius: %dpx; }" % (edge, PH // 2))
+        pill_h = lambda f: (f.setProperty("head", "true"), f.setFixedHeight(PH))      # noqa: E731
         name = QFrame()
         name.setObjectName("lightPill")
-        name.setFixedHeight(52)
+        pill_h(name)
         self._shadow(name)
         nl = QHBoxLayout(name)
         nl.setContentsMargins(20, 0, 20, 0)
@@ -2890,16 +2924,17 @@ class MainWindow(QMainWindow):
         for a in (self.a_open, self.a_undo, self.a_redo):
             pill = QFrame()
             pill.setObjectName("lightPill")
-            pill.setFixedHeight(52)
+            pill_h(pill)
+            pill.setFixedWidth(PH)                      # rund: Breite = Höhe
             self._shadow(pill)
             pl = QHBoxLayout(pill)
-            pl.setContentsMargins(6, 0, 6, 0)
+            pl.setContentsMargins(0, 0, 0, 0)
             pl.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
             l.addWidget(pill)
         l.addStretch(1)
         sp = QFrame()
         sp.setObjectName("lightPill")
-        sp.setFixedHeight(52)
+        pill_h(sp)
         self._shadow(sp)
         sl = QHBoxLayout(sp)
         sl.setContentsMargins(20, 0, 12, 0)
@@ -2912,10 +2947,10 @@ class MainWindow(QMainWindow):
         l.addWidget(h(self.width_spin))                 # «2 pt» immer in der Kopfzeile sichtbar
         cp = QFrame()
         cp.setObjectName("lightPill")
-        cp.setFixedHeight(52)
+        pill_h(cp)
         self._shadow(cp)
         cpl = QHBoxLayout(cp)
-        cpl.setContentsMargins(8, 0, 8, 0)
+        cpl.setContentsMargins(0, 0, 0, 0)
         cpl.addWidget(h(self.cmd_field))
         l.addWidget(cp)
         l.addWidget(self._abtn(self.a_save, "text", "pillSave", label="Speichern"))
@@ -2952,7 +2987,7 @@ class MainWindow(QMainWindow):
         subs = QStackedWidget()
         swl.addWidget(subs)
         lesen = [self._abtn(ta[T_VIEW], "text"), self._abtn(ta[T_SELECT], "text"),
-                 h(QLabel(" Seite "), self.page_spin, self.page_count),
+                 h(QLabel("Seite"), self.page_spin, self.page_count),
                  self._abtn(self.a_fit, "text", label="↔ Breite"), self._abtn(self.a_fitpage, "text", label="⤢ Seite")]
         extra = {4: [h(self.insert_btn), self._abtn(self.a_watermark, "text", label="Wasserzeichen"),
                      self._abtn(self.a_pagenums, "text", label="Seitenzahlen"),
@@ -3063,10 +3098,9 @@ class MainWindow(QMainWindow):
             self._rebuild_pagepill(total, self.page_spin.value() - 1)
         if "grp_text" in cw:
             cw["grp_text"].setVisible(tool in BOX_TOOLS)
-            cw["grp_draw"].setVisible(tool in MARK_TOOLS + PEN_TOOLS + FREEHAND_TOOLS)
+            cw["grp_draw"].setVisible(tool not in BOX_TOOLS + REDACT_TOOLS)      # Farbe/Stärke immer erreichbar
             cw["grp_redact"].setVisible(tool in REDACT_TOOLS)
-            # Eigenschaften-Bereich nur zeigen, wenn das Werkzeug etwas einzustellen hat
-            self.props_host.setVisible(tool in BOX_TOOLS + MARK_TOOLS + PEN_TOOLS + FREEHAND_TOOLS + REDACT_TOOLS)
+            self.props_host.setVisible(True)                                      # Eigenschaften-Bereich immer sichtbar
         if self.design == "palette" and "sb_tool" in cw:
             cw["sb_tool"].setText(tname)
         if "modes" in cw:
@@ -3104,9 +3138,10 @@ class MainWindow(QMainWindow):
         if top is None:                                   # Design «Klassisch»: Werkzeugleisten, feste Schwellen
             t1, t2 = 1500, 1250
         else:
-            base = top.minimumSizeHint().width() - (self.cmd_field.width() - CmdField.W_COMPACT)
-            t1 = base + CmdField.W_FULL - CmdField.W_COMPACT + h
-            t2 = base + CmdField.W_MERGED - CmdField.W_COMPACT + h
+            wc = self.cmd_field.wc
+            base = top.minimumSizeHint().width() - (self.cmd_field.width() - wc)
+            t1 = base + CmdField.W_FULL - wc + h
+            t2 = base + CmdField.W_MERGED - wc + h
         if w >= t1 + (0 if cur == 1 else h):
             return 1
         return 2 if w >= t2 + (h if cur == 3 else 0) else 3
@@ -3142,8 +3177,11 @@ class MainWindow(QMainWindow):
             cw.layout().invalidate()
             cw.layout().activate()
         need = cw.minimumSizeHint().width()
-        if self.design == "classic":
+        if self.design in ("classic", "twobar"):
             need = max(need, 1040)
+        scr = self.screen()
+        if scr is not None and self.CAP_TO_SCREEN:           # nie breiter als der Bildschirm
+            need = min(need, scr.availableGeometry().width())
         if self.minimumWidth() != need:
             self.setMinimumWidth(need)
         self._update_cmd_mode()                              # Stufe mit den neuen Massen erneut prüfen (nie veraltet)
@@ -3799,7 +3837,7 @@ class MainWindow(QMainWindow):
         self.search_hits, self.search_idx = [], -1
         self.selected_text = ""
         self.page_spin.setMaximum(doc.page_count)
-        self.page_count.setText(" / %d " % doc.page_count)
+        self.page_count.setText("/ %d" % doc.page_count)
         self.view.zoom = 1.0
         self.view.rebuild(keep_position=False)
         QTimer.singleShot(0, self.view.fit_width)
@@ -4598,7 +4636,7 @@ class MainWindow(QMainWindow):
         self.search_label.setText("")
         n = self.doc.page_count
         self.page_spin.setMaximum(n)
-        self.page_count.setText(" / %d " % n)
+        self.page_count.setText("/ %d" % n)
         self.view.rebuild(keep_position=True)
         self._build_thumbs()
         self.refresh_bookmarks()

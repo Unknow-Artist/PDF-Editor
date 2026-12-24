@@ -37,6 +37,7 @@ QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 QMessageBox.warning = staticmethod(lambda *a, **k: QMessageBox.Ok)
 import dialogs as _dlg  # noqa: E402
 _dlg.SanitizeDialog.exec = lambda self: 1          # Bereinigen-Dialog: mit Vorgaben annehmen
+pe.MainWindow.CAP_TO_SCREEN = False          # der Testbildschirm (offscreen) ist nur 800 px breit
 w = pe.MainWindow(); w.resize(1280, 800); w.show()
 v = w.view
 

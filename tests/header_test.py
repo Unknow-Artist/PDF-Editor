@@ -25,7 +25,13 @@ def check(name, cond, info=""):
 app = QApplication(sys.argv)
 app.setStyle("Fusion")
 QMessageBox.information = staticmethod(lambda *a, **k: QMessageBox.Ok)
+d0 = fz.open()
+for i in range(3):
+    d0.new_page().insert_text((72, 100), "Seite %d Testwort" % (i + 1), fontsize=14)
+d0.save("header_in.pdf")                                     # Testkopie, nie das Original
+pe.MainWindow.CAP_TO_SCREEN = False          # der Testbildschirm (offscreen) ist nur 800 px breit
 w = pe.MainWindow(); w.resize(1400, 900); w.show()
+assert w.open_file(os.path.join(_WORK, "header_in.pdf")); QTest.qWait(400)
 shots = os.environ.get("PDFEDITOR_DESIGN_SHOTS")
 if shots:
     os.makedirs(shots, exist_ok=True)
@@ -79,10 +85,14 @@ for key, _, _ in theme.DESIGNS:
         cfr = rect(cf)
         ok = cf.height() == 34 and cf.width() == {1: 360, 2: 260, 3: 34}[st] and cfr[0] >= 0 and cfr[1] <= w.width()
         check("%s: Stufe %d, Such-/Befehlsfeld %d px, ganz im Fenster" % (tag, st, cf.width()), ok, "x=%s" % (cfr,))
-        if key not in ("sidebar",):
+        check("%s: Seitenanzeige lesbar (Seite [1] / 3)" % tag, w.page_count.text() == "/ 3" and w.page_spin.value() == 1
+              and w.page_spin.width() >= 56 and w.page_spin.maximum() == 3, w.page_count.text())
+        if key == "sidebar":
+            check("%s: Eigenschaften-Bereich sichtbar" % tag, w.props_host.isVisible() and w.props_host.width() >= 230)
+        if True:
             spr = rect(sp)
             check("%s: Zoomfeld sichtbar, 72x34, mittig, links der Suche" % tag,
-                  sp.isVisible() and sp.width() >= 72 and sp.height() == 34 and (sp.alignment() & Qt.AlignHCenter)
+                  sp.isVisible() and sp.width() >= 72 and sp.height() == (36 if key in ('lime', 'pink') else 34) and (sp.alignment() & Qt.AlignHCenter)
                   and spr[0] >= 0 and spr[1] <= w.width() and not overlap(spr, cfr), "zoom=%s suche=%s" % (spr, cfr))
         if st == 3:
             check("%s: Lupe 34x34, Symbol mittig" % tag, cf.width() == 34 and cf.height() == 34
@@ -108,6 +118,15 @@ for key, _, _ in theme.DESIGNS:
               and w.width() == w0)
     ss = [s for _, s in seq]
     check("%s: Stufen beim Verkleinern nie rückwärts %s" % (key, ss), ss == sorted(ss))
+
+# --- Fenster nie breiter als der Bildschirm (Begrenzung eingeschaltet)
+pe.MainWindow.CAP_TO_SCREEN = True
+for key in theme.DESIGN_KEYS:
+    w.set_design(key); w.resize(1920, 800); QTest.qWait(250); w.resize(500, 800); QTest.qWait(400)
+    scr = w.screen().availableGeometry().width()
+    check("%s: Mindestbreite %d <= Bildschirm %d" % (key, w.minimumWidth(), scr), w.minimumWidth() <= scr)
+pe.MainWindow.CAP_TO_SCREEN = False
+w.set_design("classic"); w.resize(1920, 800); QTest.qWait(250)
 
 # --- Stufenfolge 1 -> 2 -> 3 ohne Sprung (Verkleinern und Vergrössern), kein Flackern
 for key in ("classic", "ribbon", "palette", "lime", "pink"):
