@@ -33,7 +33,7 @@ except Exception as _ex:                                         # Prüfstand da
 
 TESTS = ["architecture_test.py", "security_test.py", "function_test.py", "pages_test.py", "boxes_test.py",
          "objects_test.py", "hardening_test.py", "redaction_test.py", "review_test.py", "textredact_test.py",
-         "deps_test.py", "qt_test.py", "design_test.py", "header_test.py", "persist_test.py", "pill_test.py", "pill_resize_test.py", "design_function_test.py", "language_test.py", "english_test.py", "fuenf_test.py", "streams_test.py", "dll_test.py", "harfbuzz_test.py", "update_check_test.py",
+         "deps_test.py", "qt_test.py", "design_test.py", "header_test.py", "persist_test.py", "pill_test.py", "pill_resize_test.py", "design_function_test.py", "language_test.py", "english_test.py", "fuenf_test.py", "vorabversion_test.py", "streams_test.py", "dll_test.py", "harfbuzz_test.py", "update_check_test.py",
          "v202_test.py", "textinline_test.py", "reboot_resistance_test.py", "editing_regression_test.py",
          "linux_sandbox_test.py",            # ab 2.1.0: Linux-/NixOS-Sandbox (unter Windows: nur übersprungen)
          "nixos_vm_test.py",                 # ab 2.1.0: Befunde vom ersten Start auf einer NixOS-VM

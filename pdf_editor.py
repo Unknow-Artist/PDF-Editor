@@ -297,7 +297,7 @@ class InlineTextEdit(RichEdit):
         f.setPixelSize(max(1, int(round(self.size * self.win.view.zoom))))
         return f
 
-    MARGIN = 3              # Abstand Text–Rahmen (Pixel); der Text beginnt trotzdem genau an der Klickstelle
+    MARGIN = 3              # Abstand Rahmen–Klickstelle (Pixel)
     FRAME = QColor("#1a73e8")
 
     def _fit(self):
@@ -361,6 +361,7 @@ class InlineTextEdit(RichEdit):
             return
         self.setFont(self.qfont())
         self.document().setDefaultFont(self.qfont())
+        self.document().setDocumentMargin(self.MARGIN + BOX_PAD * v.zoom)
         self.sync_tab_stops(self.size * v.zoom)          # gleiche Tabstopps wie im PDF (fonts.TAB_EM)
         p = v.mapFromScene(v.pt_to_scene(self.pno, self.pt))
         self.move(p.x() - self.MARGIN, p.y() - self.MARGIN)
@@ -1281,6 +1282,12 @@ class ThumbList(QListWidget):
         self.sel_border = QColor("#4a7cdc")
         self.hover_color = QColor("#e8eefc")
         self.setItemDelegate(ThumbDelegate(self))
+
+    def scrollContentsBy(self, dx, dy):
+        """Beim Scrollen die ganze Fläche neu zeichnen: sonst bleibt der Auswahlrahmen einer Kachel unten abgeschnitten
+        (Qt verschiebt nur das alte Bild und zeichnet bloss den neu sichtbaren Streifen)."""
+        super().scrollContentsBy(dx, dy)
+        self.viewport().update()
 
     @staticmethod
     def _pdf_paths(e):
@@ -2856,6 +2863,12 @@ class MainWindow(QMainWindow):
             sb.addPermanentWidget(b)
             self._chrome_sb.append(b)
 
+    @staticmethod
+    def _page_label_width(label):
+        """Breite für «Seite 9999 / 9999» in der längeren der beiden Sprachen (Vorrang: nie abgeschnitten)."""
+        fm = label.fontMetrics()
+        return max(fm.horizontalAdvance(t) for t in ("Seite 9999 / 9999", "Page 9999 / 9999")) + 4
+
     def _chrome_sidebar(self):
         """Design «Fokus»: Werkzeugleiste links, Seiten, Eigenschaften rechts."""
         ta, h = self.tool_actions, self._hold
@@ -2989,7 +3002,9 @@ class MainWindow(QMainWindow):
         pl.addStretch(1)
         foot = QHBoxLayout()
         pg = QLabel("")
+        pg.setObjectName("propsPage")
         self.cw["ppage"] = pg
+        pg.setMinimumWidth(self._page_label_width(pg))          # «Seite 120 / 250» immer ganz sichtbar
         foot.addWidget(pg)
         foot.addStretch(1)
         foot.addWidget(self._abtn(self.a_zout, "icon", size=16))
@@ -3557,7 +3572,7 @@ class MainWindow(QMainWindow):
         total = self.doc.page_count if has else 0
         page = "Seite %d von %d" % (self.page_spin.value(), total) if has else ""
         zoom = "%d %%" % round(self.view.zoom * 100)
-        base = os.path.basename(self.path) if self.path else ("Unbenannt" if has else "Kein Dokument")
+        base = os.path.basename(self.path) if self.path else (theme.tr("Unbenannt") if has else theme.tr("Kein Dokument"))
         for key, txt in (("sb_tool", "Aktiv: " + tname), ("sb_page", page), ("sb_zoom", zoom),
                          ("sb_name", base), ("ppage", "Seite %d / %d" % (self.page_spin.value(), total) if has else ""),
                          ("name", base),
@@ -3863,6 +3878,7 @@ class MainWindow(QMainWindow):
         if self.doc:
             self._build_thumbs()
         self._update_color_btn()
+        self._update_security_state()                   # Farben der Anzeige passen zum neuen Untergrund
         theme.retranslate(self)
 
     def toggle_night(self, on):
@@ -3875,7 +3891,7 @@ class MainWindow(QMainWindow):
     # Status / Titel
     # ======================================================================
     def _update_title(self):
-        name = os.path.basename(self.path) if self.path else ("Unbenannt" if self.doc else "Kein Dokument")
+        name = os.path.basename(self.path) if self.path else (theme.tr("Unbenannt") if self.doc else theme.tr("Kein Dokument"))
         lock = " 🔒" if self.open_password else ""
         self.setWindowTitle("%s%s%s – %s" % ("● " if self.modified else "", name, lock, APP_NAME))
         self._chrome_refresh()
@@ -4183,7 +4199,7 @@ class MainWindow(QMainWindow):
         box.setText("«%s» öffnen – wo?" % os.path.basename(path))
         box.setInformativeText("In diesem Fenster: «%s» wird geschlossen%s.\n"
                                "In neuem Fenster: beide PDFs bleiben offen."
-                               % (plain(os.path.basename(self.path or "Unbenannt")),
+                               % (plain(os.path.basename(self.path or theme.tr("Unbenannt"))),
                                   " (vorher Frage zum Speichern der Änderungen)" if self.modified else ""))
         b_here = box.addButton("In diesem Fenster", QMessageBox.AcceptRole)
         b_new = box.addButton("In neuem Fenster", QMessageBox.ActionRole)
@@ -4380,7 +4396,8 @@ class MainWindow(QMainWindow):
                     protected=bool(getattr(self, "protected", None)))
         states = secstate.document_states(info)
         text, tone = secstate.summary(states)
-        color = {"ok": "#1b7f3b", "info": "#555", "warn": "#9a6700", "bad": "#b42318"}[tone]
+        base = {"ok": "#1b7f3b", "info": "#555555", "warn": "#9a6700", "bad": "#b42318"}[tone]
+        color = theme.readable_color(base, self.colors["bg"])          # ab 2.2.0: Kontrast >= 4,5:1 zum Untergrund
         lab.setText("🛡 " + text)
         lab.setStyleSheet("color:%s; padding:0 6px;" % color)
         lab.setToolTip("Sicherheitszustand des Dokuments:\n" + "\n".join("• " + st[1] for st in states))
@@ -4927,7 +4944,7 @@ class MainWindow(QMainWindow):
         r = QMessageBox.question(
             self, APP_NAME, "«%s» enthält ungespeicherte Änderungen.\n\nVorher speichern?\n\n"
             "Speichern = Änderungen sichern · Verwerfen = Änderungen gehen verloren · Abbrechen = zurück"
-            % plain(os.path.basename(self.path or "Unbenannt")),
+            % plain(os.path.basename(self.path or theme.tr("Unbenannt"))),
             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Save:
             return self.save()
@@ -5013,6 +5030,16 @@ class MainWindow(QMainWindow):
             self.thumbs.addItem(it)
         self._thumb_queue = list(range(self.doc.page_count))
         self._thumb_timer.start(5)
+        self._mark_current_thumb()
+
+    def _mark_current_thumb(self):
+        """Aktive Seite in der Seitenleiste sofort markieren (auch nach Wechsel der Oberfläche/Farbe)."""
+        cur = self.page_spin.value() - 1
+        if 0 <= cur < self.thumbs.count():
+            self.thumbs.blockSignals(True)
+            self.thumbs.setCurrentRow(cur, QItemSelectionModel.ClearAndSelect)
+            self.thumbs.scrollToItem(self.thumbs.item(cur))
+            self.thumbs.blockSignals(False)
 
     def _render_next_thumb(self):
         if not self._thumb_queue or not self.doc:
@@ -6594,7 +6621,7 @@ class MainWindow(QMainWindow):
             return
         total = len(pages)
         datum = datetime.date.today().strftime("%d.%m.%Y")
-        datei = os.path.basename(self.path or "Unbenannt.pdf")
+        datei = os.path.basename(self.path or theme.tr("Unbenannt") + ".pdf")
         items = []
         for i, p in enumerate(pages):
             text = v["fmt"].replace("{n}", str(v["start"] + i)).replace("{total}", str(total + v["start"] - 1)) \

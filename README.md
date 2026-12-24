@@ -6,7 +6,7 @@ Programm für Windows und (ab 2.1.0) Linux/NixOS zum **Lesen, Bearbeiten, Kommen
 
 | | |
 |---|---|
-| **Version** | 2.1.2 (Sicherheits- und Fehlerbehebungsversion auf Basis von 2.1.1, **nicht freigegeben** – siehe `docs/AENDERUNGEN_2.1.2.md` und `RELEASE_CHECKLIST.md`) |
+| **Version** | 2.2.0 (**Vorabversion**, Oberflächen-Auswahl mit sieben Designs auf Basis von 2.1.2, **nicht freigegeben**, Setup nicht signiert – siehe `docs/RELEASE_NOTES_2.2.0.md` und `RELEASE_CHECKLIST.md`) |
 | **Plattform** | Windows 10 / 11, 64 Bit · Linux x86_64 (cgroup v2, Wayland empfohlen) · NixOS (Flake) |
 | **Oberfläche** | Deutsch, helles und dunkles Design |
 

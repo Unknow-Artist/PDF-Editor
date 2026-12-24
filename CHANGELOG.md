@@ -3,29 +3,37 @@
 Ältere Versionen: `docs/AENDERUNGEN_*.md`.
 
 
-## Unveröffentlicht (nach 2.2.0)
+## 2.2.0 – Vorabversion, Stand 24.12.2026 (NICHT FREIGEGEBEN)
 
-- Sprache: Deutsch oder Englisch (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise und Dialoge; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`.
-- Design «Befehlssuche»: Linienstärke, Suchfeld und Befehlssuche gleich gross und im selben Stil; die Befehlsliste klappt direkt darunter auf.
-- Seitenleiste: Auswahl umrahmt nur die Seite, einklappbar (Knopf, Streifen, F4); Mindestbreite passt sich den Tabs an.
-- Programm startet maximiert.
-- Test: `tests/language_test.py`.
-
-## 2.2.0 – 23.12.2026 (NICHT FREIGEGEBEN)
-
-Neue Funktionen auf dem Stand von 2.1.2; die Sicherheitsnachweise von 2.1.2 gelten für diese Version nicht automatisch (siehe `RELEASE_CHECKLIST.md`).
+**Vorabversion:** Setup nicht signiert, Sicherheitsfreigabe offen (siehe `docs/RELEASE_NOTES_2.2.0.md` und `RELEASE_CHECKLIST.md`). Neue Funktionen auf dem Stand von 2.1.2; die Sicherheitsnachweise von 2.1.2 gelten für diese Version nicht automatisch.
 
 ### Oberfläche
-- **Design-Auswahl** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Kompakt mit Befehlssuche (Strg+K), Pillen – Limette, Pillen – Rosa. Jedes Design gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel). Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
-- Strichsymbole der Designs werden mit QPainter gezeichnet (kein SVG-Leser, Qt SVG bleibt ausgeschlossen).
-- Seitenleiste: Mindestbreite 270 px, nicht auf 0 px ziehbar, Tabs mit Überlauf-Pfeilen, Anzeigen/F4 stellt die Breite wieder her. Werkzeugleiste links scrollt bei niedrigen Fenstern. Das Fenster wird beim Start auf den nutzbaren Bildschirm begrenzt.
+- **Sieben Oberflächen** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Zwei Werkzeugleisten oben, Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Kompakt mit Befehlssuche (Strg+K), Pillen – Limette, Pillen – Rosa. Jede gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel). Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
+- **Suche in der Leiste:** Das Suchfeld öffnet an Ort und Stelle (es deckt das geschlossene Feld ab, Elemente darunter werden ausgeblendet); die Trefferliste hat die Breite des Feldes. Nach Klick, Enter oder Esc auf einen Treffer geht der Fokus ins Dokument, nicht in das Feld «Linienstärke».
+- **Verkleinern des Fensters:** Die Pillen-Designs weichen aus (Zoom und Farbe rücken zusammen hoch, die Seiten-Leiste liegt nicht über dem Dokument, der Dateiname wird mit «…» gekürzt). Die Werkzeugleisten von Klassisch, Zwei Werkzeugleisten und den Pillen legen Werkzeuge, die nicht mehr passen, in ein gut sichtbares Menü «⋯» am rechten Ende; das aktive Werkzeug bleibt sichtbar. Mindestbreite und Mindesthöhe werden aus dem Inhalt berechnet.
+- **Werkzeugleiste links + Eigenschaften:** Das Dokument ist immer mindestens 400 px breit. Reicht der Platz nicht, klappen zuerst die Eigenschaften (rechts), dann die Seitenleiste automatisch ein; ein sichtbarer Pfeil holt sie zurück, und bei genug Platz kommen sie von selbst wieder. Vom Benutzer ausgeblendete Bereiche bleiben aus; das automatische Einklappen wird nicht gespeichert.
+- Strichsymbole der Designs werden mit QPainter gezeichnet (kein SVG-Leser, Qt SVG bleibt ausgeschlossen). Das Fenster wird beim Start auf den nutzbaren Bildschirm begrenzt.
+- Seitenleiste: Mindestbreite 270 px, nicht auf 0 px ziehbar, Tabs mit Überlauf-Pfeilen, Anzeigen/F4 stellt die Breite wieder her; die Auswahl umrahmt nur die Seite. Ein «+» in der Seiten-Pille ohne Dokument legt eine leere Seite an. Die Statusleiste kürzt lange Hinweise immer mit «…».
 - **Neues Programm-Logo** (Fenster, `icon.ico`, Linux-Symbol); als PNG eingebettet, gelesen mit dem eingebauten PNG-Leser von Qt (keine Bildformat-Plugins).
+- Programm startet maximiert.
+
+### Sprache
+- **Deutsch oder Englisch** (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise, Dialoge, die Sicherheitsanzeige und der Schwärzungsbericht; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`. In allen sieben Oberflächen steht auf Englisch kein deutsches Wort mehr (`tests/english_test.py`).
+
+### Korrekturen (Vorabversion)
+- **Werkzeugleiste links, Mindestbreite:** Im Eigenschaften-Bereich stand nur «Page 1 /». Seite und Gesamtzahl («Seite 1 / 2», «Seite 120 / 250») sind jetzt immer ganz sichtbar.
+- **Schwärzungsbericht auf Englisch:** Alle Zeilen sind englisch, auch die mit Zahlen und die Warnfälle («Nicht geprüft», gefundene Reste, Meldungen des PDF-Dienstes). Der deutsche Text ist unverändert.
+- **Statusleiste «Geprüft» / «Verified» und Warnfarben:** Kontrast mindestens 4,5:1 zum Untergrund, hell und dunkel, in allen sieben Oberflächen (im dunklen Modus ein helleres Grün).
+- **Seitenleiste:** Nach dem Wechsel der Oberfläche ist die aktive Seite sofort markiert. Beim Scrollen wird die Fläche ganz neu gezeichnet, die Markierung wird nicht mehr unten abgeschnitten.
+- **Englisch «Untitled»:** Die Titelleiste und die Meldungen zum Speichern zeigen «Untitled» statt «Unbenannt».
+- **Direkt eingegebener Text** springt beim Beenden der Eingabe nicht mehr (vorher um 3 pt mal Zoom nach rechts unten); Abweichung höchstens 1 px bei 100 % und 200 % Zoom.
+- `pill_test` unter Windows mit 150 % Skalierung: Der Test vermischte logische Punkte und Bildpunkte und schlug nur dort fehl; die Messung ist jetzt skalierungsfest. Am Programm war nichts zu ändern (Abstand oben = unten auch bei Schrift 16 pt).
 
 ### Formeln
 - Matrizen (`\begin{pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix|cases}` mit `&` und `\\`), Akzente (`\hat`, `\bar`, `\vec`, `\tilde`, `\dot`), Fett (`\mathbf`, `\boldsymbol`, `\bm`) und `\mathbb`. Matrizen auf 30 Zeilen und 20 Spalten begrenzt; Matrix-Klammern als dünne gezeichnete Linien.
 
 ### Tests
-- Neu: `tests/design_test.py`, `tests/design_function_test.py`; erweitert: `tests/boxes_test.py`.
+- Neu: `tests/design_test.py`, `tests/design_function_test.py`, `tests/language_test.py`, `tests/english_test.py`, `tests/pill_resize_test.py`, `tests/fuenf_test.py`, `tests/vorabversion_test.py`; erweitert: `tests/boxes_test.py`, `tests/header_test.py`; `tests/testsupport.py` misst Abstände skalierungsfest.
 
 ## 2.1.2 – 22.12.2026 (NICHT FREIGEGEBEN)
 

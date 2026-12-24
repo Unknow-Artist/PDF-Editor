@@ -290,6 +290,36 @@ def _checkmark_file(color):
 COLORS = {}
 
 
+def _rel_lum(c):
+    def ch(v):
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF())
+
+
+def contrast_ratio(a, b):
+    """Kontrastverhältnis nach WCAG (1 bis 21) zwischen zwei Farben (Name oder QColor)."""
+    la, lb = _rel_lum(QColor(a)), _rel_lum(QColor(b))
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable_color(color, background, minimum=4.6):
+    """Gibt «color» zurück, bei Bedarf heller (dunkler Untergrund) bzw. dunkler (heller Untergrund) gemacht, bis das
+    Kontrastverhältnis zum Untergrund mindestens «minimum» beträgt (Sicherheitsabstand zu den geforderten 4,5:1).
+    Der Farbton bleibt erhalten."""
+    c = QColor(color)
+    if contrast_ratio(c, background) >= minimum:
+        return c.name()
+    h, sat, l, _a = c.getHslF()
+    to_light = _rel_lum(QColor(background)) < 0.4
+    for _ in range(60):
+        l = min(1.0, l + 0.02) if to_light else max(0.0, l - 0.02)
+        c2 = QColor.fromHslF(max(h, 0.0), sat, l)
+        if contrast_ratio(c2, background) >= minimum:
+            return c2.name()
+    return "#ffffff" if to_light else "#000000"
+
+
 def apply_theme(app, mode, design="classic"):
     """mode: 'system' | 'light' | 'dark'; design: Schlüssel aus DESIGNS. Gibt das Farbschema (dict) zurück."""
     dark = system_is_dark(app) if mode == "system" else mode == "dark"
@@ -1692,6 +1722,102 @@ EN = {
     'Sprache': 'Language',
     'Deutsch': 'German',
     'English': 'English',
+    # --- ab 2.2.0: Schwärzungsbericht und Prüfmeldungen des PDF-Dienstes ---
+    '✓ SCHWÄRZUNG VERIFIZIERT: Alle Prüfungen der gespeicherten Datei vollständig ohne Fund.': '✓ REDACTION VERIFIED: All checks of the saved file completed with no findings.',
+    '⚠ SCHWÄRZUNG NICHT VERIFIZIERBAR: Einzelne Inhalte konnten nicht geprüft werden (siehe unten). Für diese Inhalte gibt es keine Aussage.': '⚠ REDACTION NOT VERIFIABLE: Some content could not be checked (see below). There is no statement about this content.',
+    '⚠ SCHWÄRZUNG MIT BEKANNTEN RESTEN GESPEICHERT (siehe unten).': '⚠ REDACTION SAVED WITH KNOWN REMNANTS (see below).',
+    '✓ Prüfung unabhängig in einem frischen, isolierten PDF-Dienst an der zurückgelesenen Datei': '✓ Check done independently in a fresh, isolated PDF service on the file read back',
+    '✓ Datei vollständig neu geschrieben: eine Fassung, keine früheren Revisionen, keine nicht referenzierten Objekte (geprüft)': '✓ File completely rewritten: one version, no earlier revisions, no unreferenced objects (checked)',
+    '⚠ %d geschwärzte Fläche(n): nicht alle bestätigt (siehe unten)': '⚠ %d redacted area(s): not all confirmed (see below)',
+    '✓ %d geschwärzte Fläche(n): kein Text mehr vorhanden': '✓ %d redacted area(s): no text left',
+    '⚠ Begriff(e) noch vorhanden: %s': '⚠ Term(s) still present: %s',
+    '⚠ Begriff(e) %s: in allen geprüften Bereichen nicht gefunden – einzelne Datenströme/Anhänge/Bildinhalte waren NICHT prüfbar': '⚠ Term(s) %s: not found in any checked area – some data streams/attachments/image contents could NOT be checked',
+    '✓ Begriff(e) %s: nicht mehr im Seitentext, in Metadaten, Lesezeichen, Kommentaren, Feldern, Links, Textfeld-Daten, Anhängen, Datenströmen und Rohdaten': '✓ Term(s) %s: no longer in the page text, metadata, bookmarks, comments, fields, links, text box data, attachments, data streams and raw data',
+    '⚠ Originalbild(er) aus geschwärzten Flächen noch in der Datei (bewusst so gespeichert)': '⚠ Original image(s) from redacted areas still in the file (saved this way on purpose)',
+    '⚠ Originalbilder: nicht alle Bildobjekte konnten abgeglichen werden': '⚠ Original images: not all image objects could be compared',
+    '✓ Originalbilder aus den geschwärzten Flächen in keinem Bildobjekt der Datei mehr vorhanden': '✓ Original images from the redacted areas are no longer in any image object of the file',
+    'ℹ Nicht per Textsuche prüfbar: Inhalte IN Bildern (z. B. eingescannter Text) und Schriftprogramme. Bilder werden nur in den geschwärzten Flächen verändert.': 'ℹ Cannot be checked by text search: content IN images (e.g. scanned text) and font programs. Images are only changed inside the redacted areas.',
+    'GEFUNDENE RESTE (bewusst so gespeichert):': 'REMNANTS FOUND (saved this way on purpose):',
+    'NICHT GEPRÜFT (bewusst akzeptiert):': 'NOT CHECKED (accepted on purpose):',
+    'Alternativtexte (Strukturbaum)': 'Alt texts (structure tree)',
+    'Alternativtexte (Seite %d)': 'Alt texts (page %d)',
+    'Alternativtexte Seite %d (%s)': 'Alt texts page %d (%s)',
+    'Automatische Aktion (/%s)': 'Automatic action (/%s)',
+    'Dateianhang (Anmerkung)': 'File attachment (annotation)',
+    'Dokument-JavaScript': 'Document JavaScript',
+    'Dokumenteigenschaften': 'Document properties',
+    'Eingebettete Datei': 'Embedded file',
+    'Eingebettete Datei (Objekt %d)': 'Embedded file (object %d)',
+    'Eingebettete Datei «%s»': 'Embedded file «%s»',
+    'Eingebettete Datei «%s» (Objekt %d)': 'Embedded file «%s» (object %d)',
+    'Eingebettete Datei «%s» (verknüpfte Dateien /RF – nicht durchsucht)': 'Embedded file «%s» (linked files /RF – not searched)',
+    'Eingebettete Dateien (Name/Beschreibung)': 'Embedded files (name/description)',
+    'Formularfelder': 'Form fields',
+    'Kommentare/Notizen': 'Comments/notes',
+    'Multimedia/3D-Inhalt': 'Multimedia/3D content',
+    'Private Anwendungsdaten (Seite %d)': 'Private application data (page %d)',
+    'Textfeld-Daten': 'Text box data',
+    'Unlesbares Objekt': 'Unreadable object',
+    'XMP-Metadaten': 'XMP metadata',
+    'Anhang': 'Attachment',
+    'Geschwärzte Fläche auf Seite %d': 'Redacted area on page %d',
+    'Fläche auf Seite %d (%s)': 'Area on page %d (%s)',
+    'Fläche auf Seite %d (Seite fehlt)': 'Area on page %d (page missing)',
+    'Seitentext für «%s» (%s)': 'Page text for «%s» (%s)',
+    'Strukturbaum (%s)': 'Structure tree (%s)',
+    'Bildobjekt %d (%s)': 'Image object %d (%s)',
+    'Bildobjekt %d (nicht dekodierbar: %s)': 'Image object %d (cannot be decoded: %s)',
+    'Bildobjekt %d (zu gross für den Abgleich mit den Originalbildern)': 'Image object %d (too large to compare with the original images)',
+    'Originalbild noch in der Datei (Objekt %d)': 'Original image still in the file (object %d)',
+    'Originalbild im Bereich unverändert': 'Original image unchanged in the area',
+    'Text in der geschwärzten Fläche gefunden': 'Text found in the redacted area',
+    'Anmerkung im Bereich': 'Annotation in the area',
+    'Formularfeld im Bereich': 'Form field in the area',
+    'Link im Bereich': 'Link in the area',
+    'Textfeld-Daten im Bereich': 'Text box data in the area',
+    'Vektorgrafik im Bereich': 'Vector graphic in the area',
+    'Alternativtext auf der Seite': 'Alt text on the page',
+    'Vorschaubild/private Daten der Seite': 'Thumbnail/private data of the page',
+    'Prüfung nicht möglich (%s)': 'Check not possible (%s)',
+    'Datei enthält %d Revisionen (frühere Fassungen)': 'File contains %d revisions (earlier versions)',
+    'Datei verweist auf frühere Fassungen (/Prev)': 'File refers to earlier versions (/Prev)',
+    'PDF-Engine zählt %d Fassungen': 'PDF engine counts %d versions',
+    'Anzahl Fassungen nicht prüfbar': 'Number of versions cannot be checked',
+    '%d nicht referenzierte Objekt(e)': '%d unreferenced object(s)',
+    'Verzeichnis der eingebetteten Dateien (fehlerhaft oder zu tief verschachtelt)': 'Directory of embedded files (faulty or nested too deeply)',
+    'Verzeichnis der eingebetteten Dateien (%s)': 'Directory of embedded files (%s)',
+    'Dateianhang auf Seite %d (%s)': 'File attachment on page %d (%s)',
+    'Dateianhang «%s» (Seite %d)': 'File attachment «%s» (page %d)',
+    'Dateispezifikation in Objekt %d (%s)': 'File specification in object %d (%s)',
+    'Objekt %d nicht lesbar (%s) – nicht auf Anhänge durchsucht': 'Object %d unreadable (%s) – not searched for attachments',
+    '%s (verknüpfte Dateien /RF – nicht durchsucht)': '%s (linked files /RF – not searched)',
+    'Datenströme nicht (vollständig) durchsuchbar: %s – %d Objekt(e), z. B. %s': 'Data streams not (fully) searchable: %s – %d object(s), e.g. %s',
+    'Objekt nicht lesbar': 'Object unreadable',
+    'Gesamtgrenze %s erreicht': 'Total limit %s reached',
+    'entpackt grösser als %s': 'unpacked larger than %s',
+    'Filter nicht unterstützt (%s)': 'Filter not supported (%s)',
+    'Speichergrenze': 'Memory limit',
+    'fehlerhaft (%s)': 'faulty (%s)',
+    '%s (%d Einträge in nicht durchsuchbarem Format)': '%s (%d entries in a format that cannot be searched)',
+    '%s (%s – nicht durchsucht)': '%s (%s – not searched)',
+    '%s (%s – nur teilweise durchsucht)': '%s (%s – only partly searched)',
+    '%s (Binärformat, Inhalt nicht durchsuchbar – beim Bereinigen entfernen)': '%s (binary format, content not searchable – remove when sanitising)',
+    '%s (Format nicht durchsuchbar)': '%s (format not searchable)',
+    '%s (Gesamtgrenze %s für Anhänge erreicht – nicht durchsucht)': '%s (total limit %s for attachments reached – not searched)',
+    '%s (Komprimierung nicht unterstützt: %s – nicht durchsucht)': '%s (compression not supported: %s – not searched)',
+    '%s (Speichergrenze – nicht durchsucht)': '%s (memory limit – not searched)',
+    '%s (eingebettete PDF beschädigt – nicht durchsucht)': '%s (embedded PDF damaged – not searched)',
+    '%s (eingebettete PDF passwortgeschützt – nicht durchsucht)': '%s (embedded PDF password-protected – not searched)',
+    '%s (entpackt grösser als %s – nicht durchsucht)': '%s (unpacked larger than %s – not searched)',
+    '%s (nicht durchsuchbar: %s)': '%s (not searchable: %s)',
+    '%s (nicht lesbar: %s)': '%s (unreadable: %s)',
+    '%s (nur teilweise durchsucht – Textgrenze)': '%s (only partly searched – text limit)',
+    '%s (zu viele Anhänge – nicht durchsucht)': '%s (too many attachments – not searched)',
+    '%s (zu viele Einträge – nicht durchsucht)': '%s (too many entries – not searched)',
+    '%s (zu viele eingebettete PDFs – nicht durchsucht)': '%s (too many embedded PDFs – not searched)',
+    'Anhänge in eingebetteten PDFs ab Tiefe %d (%d Anhang/Anhänge – nicht durchsucht)': 'Attachments in embedded PDFs from depth %d (%d attachment(s) – not searched)',
+    'Inhalt der Anhänge (Prüfung nicht möglich: %s)': 'Content of the attachments (check not possible: %s)',
+    'Inhalt der Anhänge (zu gross – Speichergrenze)': 'Content of the attachments (too large – memory limit)',
 }
 
 

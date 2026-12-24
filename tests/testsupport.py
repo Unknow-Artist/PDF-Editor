@@ -247,18 +247,22 @@ def quiet_messageboxes(log=None):
 def pill_gaps(w):
     """Pillen-Designs: (Abstand oben, Abstand unten) in Pixeln. Oben: Unterkante der Menüschrift (Grundlinie) bis Oberkante der
     Dokument-Pille; unten: Unterkante der Dokument-Pille bis zur Trennlinie (Oberkante des Arbeitsbereichs).
-    Gemessen an einem Bild des Fensters, bis zur sichtbaren Schrift."""
+    Gemessen an einem Bild des Fensters, bis zur sichtbaren Schrift. Ab 2.2.0 skalierungsfest: Bei Windows-Skalierung
+    (z. B. 150 %) hat das Bild mehr Bildpunkte als das Fenster logische Punkte; gemessen wird in Bildpunkten, das
+    Ergebnis in logischen Punkten (vorher wurden beide Einheiten vermischt – der Test schlug nur dort fehl)."""
     from PySide6.QtCore import QPoint
     img = w.grab().toImage()
+    k = img.devicePixelRatio() or 1.0
     mb = w.menuBar()
     acts = [a for a in mb.actions() if a.isVisible()]
     g = mb.actionGeometry(acts[0])
     org = mb.mapTo(w, QPoint(0, 0))
     x0, x1 = org.x() + g.x() + int(g.width() * 0.45), org.x() + g.right() - 3        # ohne den unterstrichenen Anfangsbuchstaben
-    bg = img.pixelColor(org.x() + g.x() + 1, org.y() + 1)
+    px = lambda v: int(round(v * k))                                                 # noqa: E731
+    bg = img.pixelColor(px(org.x() + g.x() + 1), px(org.y() + 1))
     last = None
-    for y in range(org.y(), org.y() + mb.height()):
-        for x in range(x0, x1):
+    for y in range(px(org.y()), px(org.y() + mb.height())):
+        for x in range(px(x0), px(x1)):
             c = img.pixelColor(x, y)
             if abs(c.red() - bg.red()) + abs(c.green() - bg.green()) + abs(c.blue() - bg.blue()) > 120:
                 last = y
@@ -267,4 +271,4 @@ def pill_gaps(w):
     top = pill.mapTo(w, QPoint(0, 0)).y()
     bottom = top + pill.height()
     sep = w.main_split.mapTo(w, QPoint(0, 0)).y()
-    return top - (last + 1), sep - bottom
+    return int(round(top - (last + 1) / k)), sep - bottom
