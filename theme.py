@@ -91,6 +91,8 @@ QToolButton:checked { background: $checked_bg; border-color: $checked_border; co
 QToolButton:disabled { color: $disabled; }
 QToolButton::menu-indicator { subcontrol-position: right center; right: 2px; }
 QToolButton[popupMode="1"] { padding-right: 18px; }
+QToolButton#colorBtn { padding: 0 15px 0 5px; }
+QToolButton#colorBtn::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 5px; width: 8px; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QTextEdit {
     padding: 3px 6px; border: 1px solid $border; border-radius: 5px;
     background: $input_bg; color: $text; selection-background-color: $accent;

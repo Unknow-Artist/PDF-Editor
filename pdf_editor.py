@@ -2293,6 +2293,8 @@ class MainWindow(QMainWindow):
         self.color_btn = QToolButton()
         self.color_btn.setToolTip("Farbe für Markierungen, Zeichnungen und Formen")
         self.color_btn.setPopupMode(QToolButton.InstantPopup)
+        self.color_btn.setObjectName("colorBtn")
+        self.color_btn.setFixedWidth(40)          # Farbfläche 18 px + 2 px Abstand + Pfeil, Pfeil nie über der Fläche
         self.color_btn.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.color_menu = QMenu(self)
         self.color_menu.aboutToShow.connect(self._fill_color_menu)
@@ -2720,27 +2722,22 @@ class MainWindow(QMainWindow):
         top.setObjectName("paletteTop")
         l = QHBoxLayout(top)
         l.setContentsMargins(10, 4, 18, 4)
-        l.setSpacing(2)
+        l.setSpacing(4)
         for a in (self.a_open, self.a_save, self.a_undo, self.a_redo):
             l.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
         sep = QFrame()
         sep.setFixedSize(1, 24)
         sep.setStyleSheet("background:%s;" % self.colors["border"])
-        l.addSpacing(8)
+        l.addStretch(1)                                   # alles ab hier sitzt rechtsbündig in einer Reihe
         l.addWidget(sep)
-        l.addSpacing(8)
         for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, T_HIGHLIGHT, T_NOTE, T_INK, T_RECT,
                   T_REDACT, T_ERASE):
             key = next(x[3] for x in TOOLS if x[0] == t)
             l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
-        l.addSpacing(8)
-        l.addStretch(1)                                   # Zahlen-, Such- und Befehlsfeld sitzen als Gruppe rechts, ohne Lücke
-        l.addWidget(h(self.color_btn))
-        l.addSpacing(6)
+        l.addWidget(h(self.color_btn))                    # gleicher Abstand (4 px) wie zwischen allen Werkzeug-Knöpfen
         l.addWidget(h(self.width_spin))
-        l.addSpacing(8)
         l.addWidget(h(self.search_edit))
-        l.addSpacing(8)
+        l.addSpacing(0)                                   # Gruppenabstand Zoom | Suche: 8 px (2 × Spacing)
         l.addWidget(h(self.cmd_field))
         self.top_lay.addWidget(top)
         self._top_bar = top
