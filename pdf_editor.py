@@ -1457,44 +1457,132 @@ tr_text = theme.tr
 CMD_COMPACT_BELOW = 1000
 
 
-class ElidedStatusBar(QStatusBar):
-    """Statusleiste, deren Hinweistext links gekürzt («…») wird, statt unter die Anzeigen rechts (Modus, Datei, Seite,
-    Zoom) zu laufen. Die ständigen Anzeigen rechts behalten immer ihren Platz."""
+class MoreButton(QToolButton):
+    """Knopf «⋯» mit drei deutlichen, dunklen Punkten (die Schrift-Auslassungspunkte sind zu klein und blass)."""
 
-    def __init__(self):
+    def __init__(self, color, height=30):
         super().__init__()
-        self._full = ""
-        self._msg = QLabel("")
-        self._msg.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._msg.setMinimumWidth(0)
-        self.addWidget(self._msg, 1)
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.clearMessage)
+        self._dot = QColor(color)
+        self.setText("")
+        self.setFixedSize(46, height)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setPopupMode(QToolButton.InstantPopup)
+        self.setMenu(QMenu(self))
+        self.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
 
-    def showMessage(self, text, timeout=0):
-        self._full = theme.tr(text)
-        self._timer.stop()
-        if timeout > 0:
-            self._timer.start(timeout)
-        self._show_elided()
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self._dot)
+        r, gap = 2.6, 5.0
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        for k in (-1, 0, 1):
+            p.drawEllipse(QPointF(cx + k * (2 * r + gap), cy), r, r)
 
-    def clearMessage(self):
-        self._full = ""
-        self._show_elided()
 
-    def currentMessage(self):
-        return self._full
+class ToolStrip(QWidget):
+    """Werkzeugzeile der Designs «Klassisch» / «Zwei Werkzeugleisten oben»: füllt die Werkzeugleiste; was nicht mehr hineinpasst,
+    wandert (von hinten) in das gut sichtbare Menü «⋯» am rechten Ende. Das aktive (angehakte) Werkzeug bleibt immer sichtbar."""
 
-    def _show_elided(self):
-        fm = self._msg.fontMetrics()
-        w = max(0, self._msg.width() - 4)
-        self._msg.setText(fm.elidedText(self._full, Qt.ElideRight, w) if w else self._full)
-        self._msg.setToolTip(self._full if self._msg.text() != self._full else "")
+    def __init__(self, text_color, line_color):
+        super().__init__()
+        self._line = line_color
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setMinimumWidth(60)                                   # die Leiste darf schmal werden, nichts ist festgeklemmt
+        self.lay = QHBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(3)
+        self.items = []                                            # (Widget, Art: «btn» | «menu» | «sep»)
+        self.more = MoreButton(text_color, 27)                     # die Leiste wird durch «⋯» nicht höher
+        self.more.setObjectName("moreBtn")
+        self.more.setToolTip("Weitere Werkzeuge")
+        self.more.hide()
+        self._busy = False
+
+    def _finish(self):
+        self.lay.addStretch(1)
+        self.lay.addWidget(self.more)
+
+    def add(self, widget, kind="btn"):
+        self.lay.addWidget(widget)
+        self.items.append((widget, kind))
+        return widget
+
+    def sep(self):
+        s = QWidget()                                              # wie die Trennlinie der Werkzeugleiste: 1 px, 4 px Rand
+        s.setFixedWidth(9)
+        sl = QHBoxLayout(s)
+        sl.setContentsMargins(4, 4, 4, 4)
+        line = QFrame()
+        line.setFixedWidth(1)
+        line.setStyleSheet("background: %s; border: none;" % self._line)
+        sl.addWidget(line)
+        return self.add(s, "sep")
+
+    @staticmethod
+    def _label(w):
+        return (w.text() or "").replace("&", "") or (w.defaultAction().text().replace("&", "") if w.defaultAction() else "")
+
+    def fit(self):
+        if self._busy:
+            return
+        self._busy = True
+        try:
+            for w, _ in self.items:
+                w.setVisible(True)
+            self.more.setVisible(False)
+            sp = self.lay.spacing()
+
+            def need():
+                ws = [w.sizeHint().width() for w, _ in self.items if not w.isHidden()]
+                if not self.more.isHidden():
+                    ws.append(self.more.sizeHint().width())
+                return sum(ws) + sp * max(0, len(ws) - 1)
+            if need() <= self.width() or self.width() <= 0:
+                self._tidy()
+                return
+            self.more.setVisible(True)
+            hidden = []
+            for w, kind in reversed(self.items):
+                if need() <= self.width():
+                    break
+                if kind == "sep" or (isinstance(w, ActionButton) and w.isChecked()):
+                    continue
+                w.setVisible(False)
+                hidden.append((w, kind))
+            self._tidy()
+            menu = self.more.menu()
+            menu.clear()
+            order = {id(w): n for n, (w, _) in enumerate(self.items)}
+            for w, kind in sorted(hidden, key=lambda x: order[id(x[0])]):
+                if isinstance(w, ActionButton):
+                    menu.addAction(w._a)
+                elif w.menu() is not None:
+                    menu.addMenu(w.menu()).setText(self._label(w))
+                else:
+                    menu.addAction(self._label(w)).triggered.connect(w.click)
+            if not hidden:
+                self.more.setVisible(False)
+        finally:
+            self._busy = False
+
+    def _tidy(self):
+        """Keine Trennlinie am Anfang, am Ende oder doppelt."""
+        prev_sep = True
+        vis = [(w, k) for w, k in self.items if not w.isHidden()]
+        for i, (w, k) in enumerate(vis):
+            if k == "sep":
+                last = all(kk == "sep" for _, kk in vis[i:])
+                if prev_sep or last:
+                    w.setVisible(False)
+                    continue
+            prev_sep = k == "sep"
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self._show_elided()
+        self.fit()
 
 
 class ElidedLabel(QLabel):
@@ -1524,6 +1612,42 @@ class ElidedLabel(QLabel):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._elide()
+
+
+class ElidedStatusBar(QStatusBar):
+    """Statusleiste, deren Hinweistext links gekürzt («…») wird, statt unter die Anzeigen rechts (Modus, Datei, Seite,
+    Zoom) zu laufen. Die ständigen Anzeigen rechts behalten immer ihren Platz."""
+
+    def __init__(self):
+        super().__init__()
+        self._full = ""
+        self._msg = ElidedLabel("")                      # kürzt immer selbst, auch wenn sich die Breite ohne Fensteränderung ändert
+        self._msg.setMinimumWidth(0)
+        self.addWidget(self._msg, 1)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.clearMessage)
+
+    def showMessage(self, text, timeout=0):
+        self._full = theme.tr(text)
+        self._timer.stop()
+        if timeout > 0:
+            self._timer.start(timeout)
+        self._show_elided()
+
+    def clearMessage(self):
+        self._full = ""
+        self._show_elided()
+
+    def currentMessage(self):
+        return self._full
+
+    def _show_elided(self):
+        self._msg.setText(self._full)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._show_elided()
 
 
 class CmdOpen(QFrame):
@@ -1707,9 +1831,12 @@ class CmdField(QFrame):
         self.edit.setFocus()
         pal.fill(self.edit.text())
 
-    def deactivate(self):
+    def deactivate(self, to_view=True):
+        """Suche schliessen. Der Fokus geht zur Dokumentansicht (nicht ins nächste Feld, z. B. die Linienstärke) –
+        ausser der Benutzer hat selbst in ein anderes Feld geklickt (to_view=False)."""
         if not self.active:
             return
+        had_focus = self.edit.hasFocus()
         self.active = False
         self._restore_hidden()
         self.win.palette_popup().hide()
@@ -1717,6 +1844,8 @@ class CmdField(QFrame):
         self.edit.clear()
         self.edit.clearFocus()
         self._apply()
+        if to_view and had_focus:
+            self.win.view.setFocus()
 
     def mousePressEvent(self, e):
         self.activate(self.mode if self.mode == "doc" else "cmd")
@@ -1725,7 +1854,7 @@ class CmdField(QFrame):
         if obj is self.edit:
             t = ev.type()
             if t == QEvent.FocusOut and self.active:
-                self.deactivate()
+                self.deactivate(to_view=False)             # der Fokus ist schon woanders (Klick, Tab)
             elif t == QEvent.KeyPress and self.active:
                 k = ev.key()
                 pal = self.win.palette_popup()
@@ -2022,7 +2151,18 @@ class MainWindow(QMainWindow):
         self.sidebar_strip.hide()
         outer.addWidget(self.sidebar_strip)
         col = QWidget()
+        self._doc_col = col
         outer.addWidget(col, 1)
+        self.props_strip = QToolButton()             # Pfeil zum Ausklappen der Eigenschaften (Design «sidebar»)
+        self.props_strip.setObjectName("sideStrip")
+        self.props_strip.setText("◀")
+        self.props_strip.setToolTip("Eigenschaften ausklappen")
+        self.props_strip.setFixedWidth(18)
+        self.props_strip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.props_strip.clicked.connect(self._expand_props)
+        self.props_strip.hide()
+        outer.addWidget(self.props_strip)
+        self._side_user, self._props_user, self._prefer = True, True, None     # Wunsch des Benutzers (nie automatisch geändert)
         rl = QVBoxLayout(col)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(0)
@@ -2072,12 +2212,17 @@ class MainWindow(QMainWindow):
         self._thumb_timer.timeout.connect(self._render_next_thumb)
 
         self._build_actions()
+        if theme.LANG != "de":                    # Knöpfe mit Standardaktion übernehmen deren «iconText»: auch den übersetzen
+            from PySide6.QtGui import QAction
+            for a in self.findChildren(QAction):
+                a.setIconText(theme.tr(a.iconText()))
         self._make_widgets()
         self._build_menu()
         if str(self.settings.value("sidebar_visible", "true")).lower() == "false":   # Seitenleiste wie in der letzten Sitzung
             self.sidebar.setVisible(False)
             self.sidebar_strip.setVisible(True)
             self.a_sidebar.setChecked(False)
+            self._side_user = False
         self.apply_theme(self.settings.value("theme", "system"))
         try:
             QApplication.instance().styleHints().colorSchemeChanged.connect(
@@ -2495,6 +2640,10 @@ class MainWindow(QMainWindow):
             self._sidebar_was_visible = None
         self.statusBar().show()
         self.props_host.hide()
+        self.props_strip.hide()
+        self._doc_col.setMinimumWidth(0)
+        self.sidebar.setVisible(self._side_user)                   # automatisch eingeklappte Seitenleiste zurück
+        self.sidebar_strip.setVisible(not self._side_user)
         self.rail_lay.setContentsMargins(0, 0, 0, 0)
 
     def _build_chrome(self):
@@ -2506,6 +2655,8 @@ class MainWindow(QMainWindow):
                    "palette": self._chrome_palette}.get(self.design)
         if builder is None:
             builder = self._chrome_pills if self.design in PILL_DESIGNS else self._chrome_classic
+        self.page_spin.setButtonSymbols(QAbstractSpinBox.UpDownArrows)
+        self.page_spin.setStyleSheet("")
         self.search_edit.setFixedSize(220, 34)           # in allen Oberflächen gleich gross
         self.width_spin.setFixedSize(72, 34)
         self.width_spin.setStyleSheet("")
@@ -2558,21 +2709,25 @@ class MainWindow(QMainWindow):
         tb.addWidget(h(self.search_label))
         tt = self._new_toolbar("Werkzeuge", "tb_tools")
         self.insertToolBarBreak(tt)
-        for t in (T_VIEW, T_SELECT):
-            tt.addAction(ta[t])
-        tt.addSeparator()
-        for t in (T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA):
-            tt.addAction(ta[t])
-        tt.addSeparator()
-        tt.addWidget(h(self.mark_btn))
-        tt.addAction(ta[T_NOTE])
-        tt.addAction(ta[T_INK])
-        tt.addWidget(h(self.shape_btn))
-        tt.addSeparator()
-        tt.addWidget(h(self.insert_btn))
-        tt.addWidget(h(self.redact_btn))
-        tt.addSeparator()
-        tt.addAction(ta[T_ERASE])
+        strip = ToolStrip(self.colors["text"], self.colors["border"])
+        for tool in (T_VIEW, T_SELECT):
+            strip.add(self._abtn(ta[tool], "text"))
+        strip.sep()
+        for tool in (T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA):
+            strip.add(self._abtn(ta[tool], "text"))
+        strip.sep()
+        strip.add(self.mark_btn, "menu")
+        strip.add(self._abtn(ta[T_NOTE], "text"))
+        strip.add(self._abtn(ta[T_INK], "text"))
+        strip.add(self.shape_btn, "menu")
+        strip.sep()
+        strip.add(self.insert_btn, "menu")
+        strip.add(self.redact_btn, "menu")
+        strip.sep()
+        strip.add(self._abtn(ta[T_ERASE], "text"))
+        strip._finish()
+        tt.addWidget(strip)
+        self.cw["toolstrip"] = strip
 
     def _page_of(self, items, spacing=2):
         """Reiterseite: Elemente nebeneinander, mittig."""
@@ -2764,7 +2919,16 @@ class MainWindow(QMainWindow):
         title = QLabel("")
         title.setObjectName("propsTitle")
         self.cw["ptitle"] = title
-        pl.addWidget(title)
+        trow = QHBoxLayout()
+        trow.addWidget(title, 1)
+        coll = QToolButton()
+        coll.setObjectName("sideStrip")
+        coll.setText("▶")
+        coll.setToolTip("Eigenschaften einklappen")
+        coll.setFixedWidth(18)
+        coll.clicked.connect(self._collapse_props)
+        trow.addWidget(coll)
+        pl.addLayout(trow)
         # Gruppe «Text» (für neuen Text; vorhandenen Text ändert Doppelklick im Textdialog)
         tg = QWidget()
         tl = QVBoxLayout(tg)
@@ -2833,7 +2997,8 @@ class MainWindow(QMainWindow):
         foot.addWidget(self._abtn(self.a_zin, "icon", size=16))
         pl.addLayout(foot)
         self.props_host.layout().addWidget(panel)
-        self.props_host.show()
+        self._doc_col.setMinimumWidth(self.DOC_MIN)
+        self._fit_panels()
 
     def _pick_text_color(self):
         from PySide6.QtWidgets import QColorDialog
@@ -3027,6 +3192,9 @@ class MainWindow(QMainWindow):
 
     def _toggle_sidebar(self, show):
         """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
+        self._side_user = bool(show)                 # Wunsch des Benutzers (wird gespeichert); Platzmangel klappt nur vorübergehend ein
+        if show:
+            self._prefer = "side"
         self.sidebar.setVisible(show)
         self.sidebar_strip.setVisible(not show)
         self.settings.setValue("sidebar_visible", "true" if show else "false")
@@ -3040,6 +3208,63 @@ class MainWindow(QMainWindow):
                 sizes[0] = want
                 sizes[1] = max(100, total - want - sizes[2])
                 self.main_split.setSizes(sizes)
+        self._fit_panels()
+
+    DOC_MIN = 400                 # Design «sidebar»: das Dokument ist immer mindestens so breit
+    PANEL_HYST = 24
+
+    def _rail_w(self):
+        return self.rail_lay.sizeHint().width() if self.design == "sidebar" else 0
+
+    def _fit_panels(self):
+        """Design «sidebar»: bleibt für das Dokument weniger als 400 px, klappt zuerst die Eigenschaften rechts, dann die
+        Seitenleiste ein (Pfeil-Streifen bleibt). Bei genug Platz (+24 px Hysterese) kommen sie zurück. Was der Benutzer
+        selbst ausgeblendet hat, bleibt aus. Das automatische Einklappen wird nie gespeichert."""
+        if not hasattr(self, "props_strip"):
+            return
+        if self.design != "sidebar":
+            self.props_strip.setVisible(False)
+            return
+        total = self.width() - self._rail_w()
+        smin = max(180, self.sidebar.minimumWidth())
+        pmin = self.props_host.minimumWidth()
+        cur_side = not self.sidebar.isHidden()
+        cur_props = not self.props_host.isHidden()
+
+        def room(side, props):
+            return total - (smin + 6 if side else 18) - (pmin + 6 if props else 18)
+
+        def fits(side, props):
+            back = (side and not cur_side) or (props and not cur_props)
+            return room(side, props) >= self.DOC_MIN + (self.PANEL_HYST if back else 0)
+        side, props = self._side_user, self._props_user
+        order = ("side", "props") if self._prefer == "props" else ("props", "side")
+        for name in order:
+            if fits(side, props):
+                break
+            if name == "props":
+                props = False
+            else:
+                side = False
+        self._auto_side, self._auto_props = self._side_user and not side, self._props_user and not props
+        self.sidebar.setVisible(side)
+        self.sidebar_strip.setVisible(not side)
+        self.props_host.setVisible(props)
+        self.props_strip.setVisible(not props)
+        sizes = self.main_split.sizes()
+        if len(sizes) == 3 and (side and sizes[0] < smin or props and sizes[2] < pmin):
+            sizes[0] = max(sizes[0], smin) if side else 0
+            sizes[2] = max(sizes[2], pmin) if props else 0
+            sizes[1] = max(100, sum(self.main_split.sizes()) - sizes[0] - sizes[2])
+            self.main_split.setSizes(sizes)
+
+    def _expand_props(self):
+        self._props_user, self._prefer = True, "props"
+        self._fit_panels()
+
+    def _collapse_props(self):
+        self._props_user = False
+        self._fit_panels()
 
     def _fit_to_screen(self):
         """Fenster nie grösser als der nutzbare Bildschirm (sonst liegt die untere Leiste unter der Taskleiste)."""
@@ -3083,6 +3308,9 @@ class MainWindow(QMainWindow):
         self._pill_lay = l
         l.setSpacing(12)
         PH = theme.PILL_H
+        pass  # keine losen Pfeil-Punkte neben der Seitenzahl
+        self.page_spin.setStyleSheet("QSpinBox { padding: 0; } QSpinBox::up-button, QSpinBox::down-button "
+                                     "{ width: 0; height: 0; border: none; }")
         self.width_spin.setFixedSize(72, PH)            # alle Kopfzeilen-Pillen gleich hoch (36 px) und gleich rund
         self.cmd_field.ov.setFixedHeight(PH)
         pb = self.colors.get("pill_border", "transparent")
@@ -3168,8 +3396,9 @@ class MainWindow(QMainWindow):
         iv.setSpacing(12)
         sc.setWidget(inner)
         pv_.addWidget(sc)
-        pages.setFixedWidth(108)
-        self.cw["pagepill"], self.cw["pagelay"] = pages, iv
+        sbw = sc.verticalScrollBar().sizeHint().width()
+        pages.setFixedWidth(108 + sbw)                  # der Rollbalken schneidet die Kacheln nicht an
+        self.cw["pagepill"], self.cw["pagelay"], self.cw["pagescroll"] = pages, iv, sc
         self._pagepill_n = -1
         self._float(pages)
 
@@ -3197,13 +3426,9 @@ class MainWindow(QMainWindow):
         for i, (mname, tools) in enumerate(self.PILL_MODES):
             items = lesen if i == 0 else [self._abtn(ta[t], "text") for t in tools] + extra.get(i, [])
             page = self._page_of(items, 4)
-            more = QToolButton()                          # «⋯»: Werkzeuge, die in der schmalen Leiste keinen Platz haben
-            more.setText("⋯")
+            more = MoreButton(self.colors["text"], 34)    # «⋯»: Werkzeuge, die in der schmalen Leiste keinen Platz haben
+            more.setObjectName("moreBtn")
             more.setToolTip("Weitere Werkzeuge")
-            more.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
-            more.setFocusPolicy(Qt.NoFocus)
-            more.setPopupMode(QToolButton.InstantPopup)
-            more.setMenu(QMenu(more))
             more.setVisible(False)
             page.layout().insertWidget(page.layout().count() - 1, more)
             self._sub_pages.append((page, items, more))
@@ -3295,6 +3520,15 @@ class MainWindow(QMainWindow):
                 b.style().unpolish(b)
                 b.style().polish(b)
         QTimer.singleShot(0, self._place_floats)
+        QTimer.singleShot(30, self._scroll_page_tile)       # aktive Seite ins Bild rollen
+
+    def _scroll_page_tile(self):
+        cw = getattr(self, "cw", {})
+        sc = cw.get("pagescroll")
+        tiles = getattr(self, "_page_tiles", [])
+        n = self.page_spin.value() - 1
+        if sc is not None and 0 <= n < len(tiles):
+            sc.ensureWidgetVisible(tiles[n], 0, 12)
 
     def _step_page(self, d):
         if self.doc:
@@ -3331,6 +3565,8 @@ class MainWindow(QMainWindow):
                          ("ptitle", tname), ("phint", TOOL_HINTS.get(tool, "").split(": ", 1)[-1])):
             if key in cw:
                 cw[key].setText(txt)
+        if "toolstrip" in cw:
+            QTimer.singleShot(0, cw["toolstrip"].fit)          # aktives Werkzeug bleibt sichtbar
         if "pagepill" in cw:
             self._rebuild_pagepill(total, self.page_spin.value() - 1)
             QTimer.singleShot(0, self._place_floats)          # aktives Werkzeug bleibt in der schmalen Leiste sichtbar
@@ -3338,7 +3574,7 @@ class MainWindow(QMainWindow):
             cw["grp_text"].setVisible(tool in BOX_TOOLS)
             cw["grp_draw"].setVisible(tool not in BOX_TOOLS + REDACT_TOOLS)      # Farbe/Stärke immer erreichbar
             cw["grp_redact"].setVisible(tool in REDACT_TOOLS)
-            self.props_host.setVisible(True)                                      # Eigenschaften-Bereich immer sichtbar
+            self._fit_panels()                                                    # Eigenschaften-Bereich, wenn Platz da ist
         if self.design == "palette" and "sb_tool" in cw:
             cw["sb_tool"].setText(tname)
         if "modes" in cw:
@@ -3427,6 +3663,8 @@ class MainWindow(QMainWindow):
             delta = max(0, self.cmd_field.maximumWidth() - self.cmd_field.wc) if self.cmd_field.maximumWidth() < 5000 else 0
             if top.minimumSizeHint().width() >= need:
                 need -= delta
+        if self.design == "sidebar" and top is not None:    # Mindestbreite unabhängig von den Seitenleisten (die klappen ein)
+            need = max(top.minimumSizeHint().width() - delta, self._rail_w() + self.DOC_MIN + 36)
         if self.design in PILL_DESIGNS and "f_modes" in self.cw:       # Betriebsarten-Leiste mit 12 px Rand links und rechts
             extra = self.width() - self.right_host.width()
             need = max(need, self.cw["f_modes"].sizeHint().width() + 2 * self.FLOAT_M + extra)
@@ -3443,6 +3681,7 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if hasattr(self, "cmd_field"):
+            self._fit_panels()
             self._fit_pill_margins()
             self._update_cmd_mode()
             QTimer.singleShot(0, self._apply_min_width)

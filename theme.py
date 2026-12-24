@@ -732,6 +732,9 @@ def _translate(s):
         if r is not None:
             i = s.index(core)
             return s[:i] + r + s[i + len(core):]
+    for pre in ("• ", "🛡 "):                    # Aufzählungspunkt / Schild vor einem Text
+        if s.startswith(pre) and len(s) > len(pre):
+            return pre + tr(s[len(pre):])
     if s.startswith("<b>") and s.endswith("</b>"):
         return "<b>" + tr(s[3:-4]) + "</b>"
     if "\t" in s:
@@ -1090,6 +1093,29 @@ EN = {
     'Seite %d von %d': 'Page %d of %d',
     'Kein Dokument': 'No document',
     'Weitere Werkzeuge': 'More tools',
+    'Eigenschaften ausklappen': 'Expand properties',
+    'Eigenschaften einklappen': 'Collapse properties',
+    'Von Start- zu Endpunkt ziehen.': 'Drag from the start to the end point.',
+    'Über den Text ziehen.': 'Drag over the text.',
+    'Geprüft': 'Verified',
+    'GEPRÜFT': 'VERIFIED',
+    'gespeichert': 'saved',
+    'Radierer': 'Eraser',
+    'Radierer (E)': 'Eraser (E)',
+    '(keine)': '(none)',
+    'Aktiv': 'Active',
+    'Sicherheitszustand des Dokuments:': 'Security state of the document:',
+    'Nicht vollständig überprüft': 'Not fully checked',
+    'Aktive Inhalte erkannt (nicht ausgeführt)': 'Active content detected (not executed)',
+    'Eingebettete Dateien enthalten': 'Embedded files present',
+    'Erhöhte Ressourcenbelastung (erweiterte Grenzen)': 'Increased resource load (extended limits)',
+    'Abgelehnt': 'Rejected',
+    'PDF-Dienst beendet': 'PDF service stopped',
+    'Schwärzung verifiziert': 'Redaction verified',
+    'Schwärzung nicht verifizierbar': 'Redaction cannot be verified',
+    'Schwärzung mit bekannten Resten gespeichert': 'Redaction saved with known remnants',
+    'Bereinigung nicht bestätigt': 'Cleaning not confirmed',
+    'Geschützte Ansicht (nur lesen)': 'Protected view (read only)',
     'Vorherige Seite': 'Previous page',
     'Nächste Seite': 'Next page',
     'Neues Dokument mit leerer Seite': 'New document with a blank page',
@@ -1310,7 +1336,7 @@ EN = {
     '%s ausgewählt – Entf = löschen · %sziehen = verschieben · Rand/Ecke = Grösse · + / − = %s · Pfeiltasten = fein verschieben': '%s selected – Del = delete · %sdrag = move · edge/corner = size · + / − = %s · arrow keys = move precisely',
     'Text einfügen': 'Insert text',
     'Leere Seite': 'Blank page',
-    'Markierungen weg': 'Marks removed',
+    'Markierungen weg': 'Remove marks',
     'Seite %d / %d': 'Page %d / %d',
     '🖼 Bild…': '🖼 Image…',
     '📋 Bild aus Zwischenablage (Strg+V)': '📋 Image from clipboard (Ctrl+V)',

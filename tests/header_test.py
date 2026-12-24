@@ -119,7 +119,11 @@ for key, _, _ in theme.DESIGNS:
         check("%s: Seitenanzeige lesbar (Seite [1] / 3)" % tag, w.page_count.text() == "/ 3" and w.page_spin.value() == 1
               and w.page_spin.width() >= 56 and w.page_spin.maximum() == 3, w.page_count.text())
         if key == "sidebar":
-            check("%s: Eigenschaften-Bereich sichtbar" % tag, w.props_host.isVisible() and w.props_host.width() >= 230)
+            # Genug Platz: sichtbar. Sonst klappt er automatisch ein (Pfeil rechts), damit das Dokument >= 400 px breit bleibt.
+            p_shown = w.props_host.isVisible() and w.props_host.width() >= 230
+            p_folded = (not w.props_host.isVisible()) and w.props_strip.isVisible() and w.view.width() >= 400
+            check("%s: Eigenschaften-Bereich sichtbar (oder mit Pfeil eingeklappt, Dokument >= 400 px)" % tag,
+                  p_shown or (p_folded and w.width() < 1100), "Fenster %d, Dokument %d" % (w.width(), w.view.width()))
         if True:
             spr = rect(sp)
             check("%s: Zoomfeld sichtbar, 72x34, mittig, links der Suche" % tag,
