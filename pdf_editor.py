@@ -1984,6 +1984,10 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._make_widgets()
         self._build_menu()
+        if str(self.settings.value("sidebar_visible", "true")).lower() == "false":   # Seitenleiste wie in der letzten Sitzung
+            self.sidebar.setVisible(False)
+            self.sidebar_strip.setVisible(True)
+            self.a_sidebar.setChecked(False)
         self.apply_theme(self.settings.value("theme", "system"))
         try:
             QApplication.instance().styleHints().colorSchemeChanged.connect(
@@ -2814,6 +2818,7 @@ class MainWindow(QMainWindow):
         """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
         self.sidebar.setVisible(show)
         self.sidebar_strip.setVisible(not show)
+        self.settings.setValue("sidebar_visible", "true" if show else "false")
         if hasattr(self, "a_sidebar") and self.a_sidebar.isChecked() != show:
             self.a_sidebar.setChecked(show)
         if show:
@@ -2858,7 +2863,7 @@ class MainWindow(QMainWindow):
     def _chrome_pills(self):
         """Schwebend-Designs (hell / dunkel / pastell): runde Leisten über der Seite, Betriebsarten unten."""
         ta, h = self.tool_actions, self._hold
-        self._sidebar_was_visible = self.sidebar.isVisible()
+        self._sidebar_was_visible = not self.sidebar.isHidden()
         self.sidebar.hide()
         top = self._track(QFrame())
         top.setObjectName("pillTop")
