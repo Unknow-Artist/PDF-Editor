@@ -105,8 +105,8 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402,F811
 stages_seen = {}
 for width in (900, 1100, 1280, 1920):
     for key, _, _ in theme.DESIGNS:
-        w.set_design(key); QTest.qWait(80)
-        w.resize(max(width, 1040) if key == "classic" else width, 800); QTest.qWait(80)
+        w.set_design(key); QTest.qWait(250)
+        w.resize(max(width, 1040) if key == "classic" else width, 800); QTest.qWait(250)
         tag = "%s %d" % (key, width)
         cf = w.cmd_field
         stage = w._stage                      # die tatsächlich angewendete Stufe
@@ -116,18 +116,26 @@ for width in (900, 1100, 1280, 1920):
         if key not in ("ribbon", "sidebar"):
             r = w.width_spin.mapTo(w, QPoint(0, 0))
             check("%s: Zahlenfeld bleibt sichtbar" % tag, w.width_spin.isVisible() and r.x() >= 0
-                  and r.x() + w.width_spin.width() <= w.width() and w.width_spin.height() == 34, "%s" % r)
-        if key != "ribbon":
-            check("%s: Suchfeld nur in Stufe 1" % tag, w.search_edit.isVisible() == (stage == 1)
-                  and (stage != 1 or w.search_edit.mapTo(w, QPoint(0, 0)).x() + w.search_edit.width() <= w.width()),
-                  str(w.search_edit.isVisible()))
+                  and r.x() + w.width_spin.width() <= w.width() and w.width_spin.height() == 34, "%s w=%d st=%d min=%d vis=%s cf=%s" % (r, w.width(), stage, w.minimumWidth(), w.width_spin.isVisible(), cf.isVisible()))
+        check("%s: keine eigene Suchzeile mehr" % tag, not w.search_edit.isVisible())
         r = cf.mapTo(w, QPoint(0, 0))
         check("%s: Befehlsfeld komplett sichtbar" % tag, cf.isVisible() and r.x() >= 0 and r.x() + cf.width() <= w.width()
-              and cf.height() == 34 and cf.width() == {1: 230, 2: 260, 3: 34}[stage],
+              and cf.height() == 34 and cf.width() == {1: 340, 2: 260, 3: 34}[stage],
               "%s %dx%d" % (r, cf.width(), cf.height()))
+        w0 = w.width()
         w.open_palette(); QTest.qWait(30)
         pal = w._palette
         cf.edit.setText("Seiten"); QTest.qWait(30)
+        ov = cf.ov
+        check("%s: Fensterbreite bleibt beim Aufklappen" % tag, w.width() == w0, "%d/%d" % (w.width(), w0))
+        check("%s: aufgeklapptes Feld ganz im Fenster, >= 360 px, Rahmen geschlossen" % tag,
+              ov.isVisible() and not ov.isWindow() and ov.x() >= 0 and ov.geometry().right() <= w.width()
+              and ov.width() >= 360 and ov.height() == 34, str(ov.geometry()))
+        check("%s: Liste bündig unter dem Feld (links, Breite), nicht über den Rand" % tag,
+              pal.x() == ov.x() and pal.width() == ov.width() and pal.geometry().right() <= w.width(),
+              "%s / %s" % (pal.geometry(), ov.geometry()))
+        check("%s: «Esc» mit >= 12 px Rand" % tag, ov.width() - (ov.hint.x() + ov.hint.width()) >= 12
+              and ov.hint.sizeHint().width() <= ov.hint.width(), "%d" % (ov.width() - ov.hint.x() - ov.hint.width()))
         top_of_work = w.main_split.mapTo(w, QPoint(0, 0)).y()
         check("%s: Vorschläge unter dem Feld, Leisten frei" % tag,
               pal.isVisible() and pal.list.count() > 0 and pal.y() >= top_of_work and not pal.isWindow()
@@ -154,7 +162,8 @@ w.cmd_field.deactivate()
 w.resize(900, 700); w.set_design("classic"); QTest.qWait(60)
 check("schmales Fenster: Befehlsfeld wird zur Lupe", w.cmd_field.compact and w.cmd_field.width() == 34)
 w.open_palette(); QTest.qWait(30)
-check("Strg+K klappt die Lupe auf", w.cmd_field.active and w.cmd_field.width() > 34 and w._palette.isVisible())
+check("Strg+K klappt die Lupe auf", w.cmd_field.active and w.cmd_field.ov.width() >= 360 and w._palette.isVisible()
+      and w.cmd_field.width() == 34)
 w.cmd_field.edit.setText("Seiten"); QTest.qWait(20)
 n0 = w._palette.list.currentRow()
 QTest.keyClick(w.cmd_field.edit, Qt.Key_Down); QTest.qWait(10)
@@ -165,7 +174,9 @@ check("Esc schliesst Liste und klappt das Feld zu", not w.cmd_field.active and w
 w.resize(1920, 800); QTest.qWait(80)
 w.open_palette(); QTest.qWait(20)
 w.cmd_field.edit.setText("xyzxyz"); QTest.qWait(20)
-check("leere Liste verschwindet", w._palette.isHidden())
+en = [w._palette.list.item(i) for i in range(w._palette.list.count())
+      if w._palette.list.item(i).flags() & Qt.ItemIsEnabled]
+check("keine Treffer: keine auswählbare Zeile", not en, str(len(en)))
 w.cmd_field.deactivate()
 w.set_design("classic"); w.resize(1100, 700); QTest.qWait(80)
 d2 = fz.open(); d2.new_page().insert_text((72, 100), "Seiten Test Seiten", fontsize=14); d2.save("lang_in.pdf")
@@ -177,6 +188,43 @@ heads = [w._palette.list.item(i).data(Qt.UserRole + 1) for i in range(w._palette
          if w._palette.list.item(i).data(Qt.UserRole + 4) == "h"]
 check("Stufe 3: gemeinsames Feld zeigt Gruppen Befehle und Im Dokument", heads[:1] == ["Befehle"] and "Im Dokument" in heads, str(heads))
 w.cmd_field.deactivate()
+# Dokumentsuche: «Testwort» -> Treffer mit Seitenzahl unter «Im Dokument»; Klick springt zur Seite und markiert den Text
+d3 = fz.open(); d3.new_page().insert_text((72, 100), "Seite eins", fontsize=14)
+d3.new_page().insert_text((72, 100), "Hier steht das Testwort mitten im Satz", fontsize=14); d3.save("tw_in.pdf")
+w.set_design("palette"); w.resize(1500, 800); QTest.qWait(200)
+w.open_file(os.path.join(_WORK, "tw_in.pdf")); QTest.qWait(400)
+w.a_find.trigger(); QTest.qWait(40)
+w0 = w.width()
+w.cmd_field.edit.setText("Testwort"); QTest.qWait(900)
+pl = w._palette.list
+rows = [pl.item(i) for i in range(pl.count())]
+hits = [r for r in rows if r.data(Qt.UserRole + 5) is not None]
+heads = [r.data(Qt.UserRole + 1) for r in rows if r.data(Qt.UserRole + 4) == "h"]
+check("Testwort: Treffer unter «Im Dokument» mit Seitenzahl", hits and heads[:1] == ["Im Dokument"]
+      and "Seite 2" in hits[0].data(Qt.UserRole + 1), str([r.data(Qt.UserRole + 1) for r in rows]))
+check("Testwort: Liste bündig, Fensterbreite gleich", w._palette.x() == w.cmd_field.ov.x() and w.width() == w0)
+if hits:
+    pl.setCurrentItem(hits[0]); w._palette.run(); QTest.qWait(200)
+    check("Klick auf Treffer: springt zur Seite und markiert den Text", w.view.current_page() == 1 and w.search_hits,
+          "%s %s" % (w.view.current_page(), len(w.search_hits)))
+w.cmd_field.deactivate()
+# Befehlsnamen: nie mitten im Wort gekürzt
+fm = w.fontMetrics()
+long_name = "Seitenzahlen / Kopf- und Fusszeile…"
+e = theme._elide_words(fm, long_name, fm.horizontalAdvance(long_name) // 2)
+check("lange Namen werden nur an Wortgrenzen gekürzt", e.endswith("…") and e[:-1].rstrip() in long_name.replace(" ", " ")
+      and long_name.startswith(e[:-2].rstrip()) and (long_name[len(e[:-2].rstrip())] in " /-"), e)
+check("kurze Namen bleiben unverändert", theme._elide_words(fm, "Öffnen…", 400) == "Öffnen…")
+# Maximieren / Wiederherstellen: die Stufe stimmt danach mit der Breite überein
+for key in ("classic", "palette", "lime"):
+    w.set_design(key); w.showNormal(); w.resize(1100, 800); QTest.qWait(300)
+    st_small = w._stage
+    w.showMaximized(); QTest.qWait(400)
+    st_max = w._stage
+    ok_max = (st_max == w._cmd_stage())
+    w.showNormal(); w.resize(1100, 800); QTest.qWait(400)
+    check("%s: Stufe nach Maximieren/Wiederherstellen stimmt" % key, ok_max and w._stage == w._cmd_stage()
+          and abs(w._stage - st_small) <= 1, "%s %s %s" % (st_small, st_max, w._stage))
 w.resize(1400, 900)
 w.set_design("nonsense")
 check("Unbekanntes Design -> klassisch", w.design == "classic")

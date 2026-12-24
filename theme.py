@@ -1633,6 +1633,19 @@ EN = {
 }
 
 
+def _elide_words(fm, text, width):
+    """Text auf die Breite kürzen, aber nur an Wortgrenzen (mit «…»), nie mitten im Wort."""
+    if fm.horizontalAdvance(text) <= width:
+        return text
+    words = text.split(" ")
+    while len(words) > 1:
+        words.pop()
+        s = " ".join(words).rstrip(" /-·,") + " …"
+        if fm.horizontalAdvance(s) <= width:
+            return s
+    return fm.elidedText(text, Qt.ElideRight, width)
+
+
 class SuggestDelegate(QStyledItemDelegate):
     """Zeile wie ein Suchvorschlag: Titel (markiert fett) · muted Zusatz, optional rechts ein Kurzbefehl.
     Rollen: UserRole+1 Titel, +2 Zusatz, +3 Kurzbefehl.  two_line=True: Zusatz in einer zweiten Zeile."""
@@ -1700,15 +1713,18 @@ class SuggestDelegate(QStyledItemDelegate):
             p.drawText(QRect(x, r.y() + 28, right - x, 22), Qt.AlignVCenter | Qt.AlignLeft,
                        p.fontMetrics().elidedText(meta, Qt.ElideRight, right - x))
         else:
-            tw = min(fm.horizontalAdvance(title), right - x)
+            # Der Befehlsname bekommt den Platz (nie mitten im Wort gekürzt); der Menüpfad kommt kleiner dahinter
+            room = right - x
+            title = _elide_words(fm, title, room)
+            tw = min(fm.horizontalAdvance(title), room)
             p.setPen(fg)
-            p.drawText(QRect(x, r.y(), tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
-                       fm.elidedText(title, Qt.ElideRight, tw))
-            if meta and right - x - tw > 30:
+            p.drawText(QRect(x, r.y(), tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft, title)
+            if meta and room - tw > 40:
                 f.setBold(False)
+                f.setPointSizeF(max(6.0, opt.font.pointSizeF() * 0.85))
                 p.setFont(f)
                 p.setPen(mu)
                 m = "  ·  " + meta
-                p.drawText(QRect(x + tw, r.y(), right - x - tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
-                           p.fontMetrics().elidedText(m, Qt.ElideRight, right - x - tw))
+                p.drawText(QRect(x + tw, r.y(), room - tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                           p.fontMetrics().elidedText(m, Qt.ElideRight, room - tw))
         p.restore()
