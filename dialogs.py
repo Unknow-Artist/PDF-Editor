@@ -98,7 +98,7 @@ class FontPicker(QComboBox):
         self.setMaxVisibleItems(20)
         self.setMinimumWidth(260)
         for key, label in fonts.STD_FAMILIES:
-            self.addItem(label, {"family": key})
+            self.addItem(theme.tr(label), {"family": key})        # nur die Anzeige wird übersetzt, gespeichert wird «family»
         self.insertSeparator(self.count())
         if FontPicker._system is None:
             FontPicker._system = fonts.system_fonts()
@@ -314,9 +314,9 @@ class TextDialog(QDialog):
 
         # Formatierungsleiste
         bar = QHBoxLayout()
-        self.bold = self._fmt_button("F", "Fett (Strg+B)", "Ctrl+B", lambda: self._toggle("bold"))
+        self.bold = self._fmt_button(theme.tr_letter("F"), "Fett (Strg+B)", "Ctrl+B", lambda: self._toggle("bold"))
         self.bold.setStyleSheet("font-weight:bold;")
-        self.italic = self._fmt_button("K", "Kursiv (Strg+I)", "Ctrl+I", lambda: self._toggle("italic"))
+        self.italic = self._fmt_button(theme.tr_letter("K"), "Kursiv (Strg+I)", "Ctrl+I", lambda: self._toggle("italic"))
         self.italic.setStyleSheet("font-style:italic;")
         self.sup = self._fmt_button("xʸ", "Hochgestellt – beliebiger Text (Strg+Shift+↑)\n"
                                           "Text markieren + Knopf, oder Knopf + weiterschreiben",

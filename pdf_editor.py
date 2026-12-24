@@ -4731,7 +4731,7 @@ class MainWindow(QMainWindow):
         return False
 
     def _ask_save_path(self, title, suffix="", default_name=None):
-        base = os.path.splitext(self.path)[0] if self.path else os.path.join(os.path.expanduser("~"), "Dokument")
+        base = os.path.splitext(self.path)[0] if self.path else os.path.join(os.path.expanduser("~"), theme.tr("Dokument"))
         suggestion = default_name or (base + suffix + ".pdf")
         path, _ = QFileDialog.getSaveFileName(self, title, suggestion, "PDF-Dateien (*.pdf)")
         if path and not path.lower().endswith(".pdf"):
@@ -4841,7 +4841,7 @@ class MainWindow(QMainWindow):
                                                   os.path.dirname(self.path) if self.path else os.path.expanduser("~"))
         if not folder:
             return
-        base = os.path.splitext(os.path.basename(self.path or "Dokument.pdf"))[0]
+        base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
         targets = [(p, os.path.join(folder, "%s_Seite_%03d.png" % (base, p + 1))) for p in pages]
         existing = [t for _, t in targets if os.path.exists(t)]
         if existing and QMessageBox.question(
@@ -4886,7 +4886,7 @@ class MainWindow(QMainWindow):
             return
         from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter
         printer = QPrinter(QPrinter.HighResolution)
-        printer.setDocName(os.path.basename(self.path or "Dokument"))
+        printer.setDocName(os.path.basename(self.path or theme.tr("Dokument")))
         n = self.doc.page_count
         dlg = QPrintDialog(printer, self)
         dlg.setMinMax(1, n)
@@ -5305,7 +5305,7 @@ class MainWindow(QMainWindow):
         if not self._resolve_pending_marks():
             return
         rows = self.selected_pages()
-        base = os.path.splitext(os.path.basename(self.path or "Dokument.pdf"))[0]
+        base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
         folder = os.path.dirname(self.path) if self.path else os.path.expanduser("~")
         path = self._ask_save_path("Seiten als PDF speichern", default_name=os.path.join(
             folder, "%s_Seiten_%s.pdf" % (base, "-".join(str(r + 1) for r in rows[:6]))))
@@ -6068,8 +6068,9 @@ class MainWindow(QMainWindow):
                     new["tabs"] = [t * f for t in d["tabs"]]
         if new is not None:
             self._ensure_font(new.get("font"))
-        res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,
-                          data=box_data_for_service(new) if new is not None else None)
+        extra = {"grow": True} if new is not None and new.get("kind") == "text" and new.get("wrap") else {}
+        res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,           # ab 2.2.0: einzeiliger Text wächst mit
+                          data=box_data_for_service(new) if new is not None else None, **extra)
         if res is not None:
             if res["name"]:
                 self._select_after(pno, "box", res["name"])

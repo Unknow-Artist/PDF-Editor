@@ -778,6 +778,11 @@ def _translate(s):
     return s
 
 
+def tr_letter(letter):
+    """Kurzbeschriftung eines Knopfes: Fett = F (de) / B (en), Kursiv = K (de) / I (en); andere Buchstaben unverändert."""
+    return {"F": "B", "K": "I"}.get(letter, letter) if LANG != "de" else letter
+
+
 def tr(s):
     """Übersetzt einen sichtbaren Text, wenn die Sprache Englisch ist (sonst unverändert)."""
     if LANG == "de" or not isinstance(s, str) or not s:
@@ -1649,6 +1654,7 @@ EN = {
     'Stiftfarbe': 'Pen color',
     'Passwort': 'Password',
     'Dokument': 'Document',
+    'Serifenlos (Arial)': 'Sans serif (Arial)',
     'Formular': 'Form',
     'Entfernt.': 'Removed.',
     'Öffnen': 'Open',

@@ -209,7 +209,8 @@ _OPS = [
     # --- Ändern: Textfelder, Formeln, Bilder ---
     _mut("box_create", Dict({"pno": PNO, "tl": POINT, "data": BOXDATA}),
          Dict({"name": NAME, "w": Num(0, 1e7), "h": Num(0, 1e7), "size": Num(0, 1000)})),
-    _mut("box_replace", Dict({"pno": PNO, "name": NAME, "tl": Opt(POINT), "data": Opt(BOXDATA)}),
+    _mut("box_replace", Dict({"pno": PNO, "name": NAME, "tl": Opt(POINT), "data": Opt(BOXDATA)},
+                              {"grow": Bool()}),
          Dict({"name": Opt(NAME)})),
     _mut("box_move", Dict({"pno": PNO, "name": NAME, "dx": Num(-1e5, 1e5), "dy": Num(-1e5, 1e5)}),
          Dict({"name": NAME})),
