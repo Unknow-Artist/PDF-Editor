@@ -1525,7 +1525,7 @@ class CmdField(QFrame):
     """Such-/Befehlsfeld in der Kopfzeile (Pille): Lupe · «Suchen / Befehl» · «Strg+K». Stufe 1 volle Breite, Stufe 2
     schmaler, Stufe 3 nur die runde Lupe. Klick, Strg+F oder Strg+K klappt es als Überlagerung auf (CmdOpen); die
     Vorschläge erscheinen direkt darunter (kein eigenes Fenster)."""
-    W_FULL, W_MERGED, W_COMPACT = 340, 260, 34
+    W_FULL, W_MERGED, W_COMPACT = 360, 260, 34
     W_NORMAL = W_FULL                                       # (frühere Bezeichnung)
 
     def __init__(self, win):
@@ -1575,7 +1575,7 @@ class CmdField(QFrame):
         lay = self.layout()
         lay.setContentsMargins(0 if small else 11, 0, 0 if small else 14, 0)
         lay.setSpacing(0 if small else 8)
-        self.icon.setFixedWidth(30 if small else 18)       # Lupe genau mittig im runden Knopf (34 − 2 × 2 px Rand)
+        self.icon.setFixedWidth(32 if small else 18)       # Lupe genau mittig im runden Knopf (34 − 2 × 1 px Rand)
         self.ph.setText(tr_text("Suchen / Befehl"))
         self.hint.setText(tr_text("Strg+K"))
         self.ov.hint.setText(tr_text("Esc"))
@@ -1588,14 +1588,24 @@ class CmdField(QFrame):
             self.win.palette_popup().fill(text)
 
     def reposition(self):
-        """Überlagerung rechtsbündig auf dem Feld, mindestens 360 px breit, nie über den Fensterrand hinaus."""
+        """Überlagerung rechtsbündig auf dem Feld (360 px). Reicht der Platz bis zum Zoomfeld nicht, klappt sie direkt
+        unter der Kopfzeile auf, damit das Zoomfeld nie überdeckt wird. Nie über den Fensterrand hinaus."""
         w = self.win
         pos = self.mapTo(w, QPoint(0, 0))
         width = min(CmdOpen.W_OPEN, max(200, w.width() - 16))
         right = min(pos.x() + self.width(), w.width() - 8)
+        left_limit = 8
+        sp = w.width_spin
+        if sp.isVisible():
+            sp_pos = sp.mapTo(w, QPoint(0, 0))
+            if abs(sp_pos.y() - pos.y()) < 30 and sp_pos.x() < pos.x():
+                left_limit = sp_pos.x() + sp.width() + 8
+        y = pos.y()
+        if right - left_limit < width:                       # kein Platz neben dem Zoomfeld: eine Zeile tiefer
+            y = max(pos.y() + self.height() + 6, w.main_split.mapTo(w, QPoint(0, 0)).y() + 4)
         x = max(8, right - width)
         self.ov.setFixedWidth(width)
-        self.ov.move(x, pos.y())
+        self.ov.move(x, y)
         self.ov.raise_()
 
     def activate(self, mode="cmd"):
@@ -1792,7 +1802,7 @@ class CommandPalette(QFrame):
         ov = self.field.ov
         f = self.field
         pos = f.mapTo(w, QPoint(0, 0))
-        top = max(pos.y() + f.height() + 6, w.main_split.mapTo(w, QPoint(0, 0)).y() + 4)
+        top = max(ov.y() + ov.height() + 4, w.main_split.mapTo(w, QPoint(0, 0)).y() + 4)
         width = max(ov.width(), 360)                  # genau so breit wie das aufgeklappte Feld, mindestens 360 px
         width = min(width, max(200, w.width() - 16))
         x = max(8, min(ov.x(), w.width() - width - 8))     # linksbündig unter dem Feld; nie über den rechten Rand
@@ -2524,6 +2534,7 @@ class MainWindow(QMainWindow):
             group.addButton(b, i)
             l.addWidget(b)
         l.addStretch(1)
+        l.addWidget(h(self.width_spin))                 # «2 pt» immer in der Kopfzeile sichtbar
         l.addWidget(h(self.cmd_field))
         l.addWidget(self._abtn(self.a_save, "text", "primary", label="Speichern"))
         tabs = [
@@ -2534,7 +2545,7 @@ class MainWindow(QMainWindow):
             [self._abtn(ta[T_HIGHLIGHT], "under", "bigBtn", label="Markieren", size=26,
                         menu=self._menu_of(MARK_TOOLS + (T_HLPEN,))), mk(T_NOTE), mk(T_INK),
              self._abtn(ta[T_RECT], "under", "bigBtn", label="Formen", size=26, menu=self._menu_of(SHAPE_TOOLS)),
-             mk(T_STAMP), mk(T_ERASE), h(self.color_btn), h(self.width_spin)],
+             mk(T_STAMP), mk(T_ERASE), h(self.color_btn)],
             [self._abtn(self.a_blank_after, "under", "bigBtn", label="Leere Seite", size=26),
              self._abtn(self.a_append_pdf, "under", "bigBtn", label="PDF anhängen", size=26),
              self._abtn(self.a_rot_right, "under", "bigBtn", label="Drehen", size=26),
@@ -2900,6 +2911,7 @@ class MainWindow(QMainWindow):
         sl.addWidget(h(self.search_edit))
         l.addWidget(sp)
         self._search_wrap = sp
+        l.addWidget(h(self.width_spin))                 # «2 pt» immer in der Kopfzeile sichtbar
         cp = QFrame()
         cp.setObjectName("lightPill")
         cp.setFixedHeight(52)
@@ -2987,7 +2999,6 @@ class MainWindow(QMainWindow):
         cl = QHBoxLayout(cpill)
         cl.setContentsMargins(12, 0, 12, 0)
         cl.addWidget(h(self.color_btn))
-        cl.addWidget(h(self.width_spin))
         cpill.setFixedHeight(52)
         self.cw["f_color"] = self._float(cpill)
         self.statusBar().hide()
@@ -3137,6 +3148,7 @@ class MainWindow(QMainWindow):
             need = max(need, 1040)
         if self.minimumWidth() != need:
             self.setMinimumWidth(need)
+        self._update_cmd_mode()                              # Stufe mit den neuen Massen erneut prüfen (nie veraltet)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

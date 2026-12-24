@@ -120,7 +120,7 @@ for width in (900, 1100, 1280, 1920):
         check("%s: keine eigene Suchzeile mehr" % tag, not w.search_edit.isVisible())
         r = cf.mapTo(w, QPoint(0, 0))
         check("%s: Befehlsfeld komplett sichtbar" % tag, cf.isVisible() and r.x() >= 0 and r.x() + cf.width() <= w.width()
-              and cf.height() == 34 and cf.width() == {1: 340, 2: 260, 3: 34}[stage],
+              and cf.height() == 34 and cf.width() == {1: 360, 2: 260, 3: 34}[stage],
               "%s %dx%d" % (r, cf.width(), cf.height()))
         w0 = w.width()
         w.open_palette(); QTest.qWait(30)

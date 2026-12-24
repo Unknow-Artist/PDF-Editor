@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""Kopfzeilen-Test (offscreen): Stufen 1-3 nach Platzbedarf, Zoomfeld, Such-/Befehlsfeld als Überlagerung, Abstände der
+Werkzeug-Knöpfe, Statusleiste, Oberflächenauswahl. Schreibt Messwerte in die Ausgabe.
+Aufruf: python tests/header_test.py   (optional: PDFEDITOR_DESIGN_SHOTS=<Ordner> speichert Kopfzeilen-Bilder)"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testsupport as ts  # noqa: E402
+_WORK = ts.workdir()
+ts.allow_dev_engine()
+import security as _sec  # noqa: E402
+_sec.block_network()
+import pdf_editor as pe  # noqa: E402
+import theme  # noqa: E402
+fz = ts.engine()
+from PySide6.QtWidgets import QApplication, QMessageBox, QToolButton, QWidget  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+RESULTS = []
+def check(name, cond, info=""):
+    RESULTS.append((name, bool(cond)))
+    print(("OK  " if cond else "FAIL"), name.ljust(52), info)
+
+app = QApplication(sys.argv)
+app.setStyle("Fusion")
+QMessageBox.information = staticmethod(lambda *a, **k: QMessageBox.Ok)
+w = pe.MainWindow(); w.resize(1400, 900); w.show()
+shots = os.environ.get("PDFEDITOR_DESIGN_SHOTS")
+if shots:
+    os.makedirs(shots, exist_ok=True)
+WIDTHS = (1920, 1389, 1100, 1000, 900)
+
+
+def settle(width):
+    w.resize(width, 800); QTest.qWait(200); w.resize(width, 800); QTest.qWait(250)
+
+
+def rect(x):
+    p = x.mapTo(w, QPoint(0, 0))
+    return p.x(), p.x() + x.width()
+
+
+def overlap(a, b):
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def row_buttons(ref):
+    cy = ref.mapTo(w, QPoint(0, 0)).y() + ref.height() / 2
+    out = [c for c in w.findChildren(QToolButton) + [w.width_spin, w.cmd_field]
+           if c.isVisible() and 0 < c.width() < 200 and abs(c.mapTo(w, QPoint(0, 0)).y() + c.height() / 2 - cy) < 25
+           and c.mapTo(w, QPoint(0, 0)).y() < 200]
+    return sorted(out, key=lambda c: rect(c)[0])
+
+
+# --- Oberflächenauswahl: alle Oberflächen stehen im Menü Ansicht
+menu_actions = set()
+def walk(m):
+    for a in m.actions():
+        if a.menu():
+            walk(a.menu())
+        else:
+            menu_actions.add(a)
+walk(w.menuBar())
+check("Menü: alle %d Oberflächen wählbar" % len(theme.DESIGNS),
+      all(a in menu_actions for a in w.design_actions.values()) and len(w.design_actions) == len(theme.DESIGNS),
+      "%d Einträge" % len(w.design_actions))
+
+# --- Stufen je Breite und Oberfläche
+for key, _, _ in theme.DESIGNS:
+    w.set_design(key); w.resize(1920, 800); QTest.qWait(300)
+    seq = []
+    for width in WIDTHS:
+        settle(width)
+        cf, sp = w.cmd_field, w.width_spin
+        st = w._stage
+        tag = "%s %d" % (key, width)
+        seq.append((w.width(), st))
+        cfr = rect(cf)
+        ok = cf.height() == 34 and cf.width() == {1: 360, 2: 260, 3: 34}[st] and cfr[0] >= 0 and cfr[1] <= w.width()
+        check("%s: Stufe %d, Such-/Befehlsfeld %d px, ganz im Fenster" % (tag, st, cf.width()), ok, "x=%s" % (cfr,))
+        if key not in ("sidebar",):
+            spr = rect(sp)
+            check("%s: Zoomfeld sichtbar, 72x34, mittig, links der Suche" % tag,
+                  sp.isVisible() and sp.width() >= 72 and sp.height() == 34 and (sp.alignment() & Qt.AlignHCenter)
+                  and spr[0] >= 0 and spr[1] <= w.width() and not overlap(spr, cfr), "zoom=%s suche=%s" % (spr, cfr))
+        if st == 3:
+            check("%s: Lupe 34x34, Symbol mittig" % tag, cf.width() == 34 and cf.height() == 34
+                  and abs(cf.icon.geometry().center().x() - 17) <= 1, str(cf.icon.geometry()))
+        if shots:
+            w.grab().copy(0, 0, w.width(), 150).save(os.path.join(shots, "kopf_%s_%d_stufe%d.png" % (key, width, st)))
+        # Suche öffnen: Fensterbreite gleich, Zoomfeld nicht überdeckt, Liste bündig, Esc stellt zurück
+        w0 = w.width()
+        w.a_cmd.trigger(); QTest.qWait(60)
+        w.cmd_field.edit.setText("Seiten"); QTest.qWait(80)
+        ov, pal = cf.ov, w._palette
+        spr = rect(sp) if sp.isVisible() else (0, 0)
+        same_row = sp.isVisible() and abs(sp.mapTo(w, QPoint(0, 0)).y() - ov.y()) < 30
+        check("%s: offen: Breite gleich, Zoom nicht überdeckt, kein Fenster" % tag,
+              w.width() == w0 and not ov.isWindow() and not pal.isWindow() and (not same_row or not overlap(spr, rect(ov))),
+              "ov=%s zoom=%s" % (ov.geometry(), spr))
+        check("%s: Liste bündig mit Feld, >= 360 px, im Fenster" % tag,
+              pal.x() == ov.x() and pal.width() == ov.width() >= 360 and pal.geometry().right() <= w.width(),
+              "%s | %s" % (pal.geometry(), ov.geometry()))
+        QTest.keyClick(w.cmd_field.edit, Qt.Key_Escape); QTest.qWait(50)
+        check("%s: Esc -> Feld zurück in Stufe %d, Breite gleich" % (tag, st),
+              not cf.active and not ov.isVisible() and pal.isHidden() and cf.width() == {1: 360, 2: 260, 3: 34}[st]
+              and w.width() == w0)
+    ss = [s for _, s in seq]
+    check("%s: Stufen beim Verkleinern nie rückwärts %s" % (key, ss), ss == sorted(ss))
+
+# --- Stufenfolge 1 -> 2 -> 3 ohne Sprung (Verkleinern und Vergrössern), kein Flackern
+for key in ("classic", "ribbon", "palette", "lime", "pink"):
+    w.set_design(key); w.resize(1920, 800); QTest.qWait(300)
+    down, up = [], []
+    for wd in range(1920, 700, -8):
+        w.resize(wd, 800); QTest.qWait(30)
+        if not down or down[-1] != w._stage:
+            down.append(w._stage)
+    QTest.qWait(150)
+    for wd in range(w.width(), 1920, 8):
+        w.resize(wd, 800); QTest.qWait(30)
+        if not up or up[-1] != w._stage:
+            up.append(w._stage)
+    check("%s: runter 1->2->3, hoch 3->2->1 (%s / %s)" % (key, down, up), down == [1, 2, 3] and up == [3, 2, 1])
+
+# --- Kompakt: Abstände der Werkzeug-Knöpfe, Dropdown-Pfeil
+w.set_design("palette"); QTest.qWait(300)
+for width in (1920, 1389, 1000):
+    settle(width)
+    row = row_buttons(w.color_btn)
+    i = row.index(w.color_btn)
+    keys = [b for b in row[:i] if b.objectName() == "keyBtn"]
+    q_e = rect(keys[-1])[0] - rect(keys[-2])[1]
+    e_dd = rect(w.color_btn)[0] - rect(keys[-1])[1]
+    dd_z = rect(w.width_spin)[0] - rect(w.color_btn)[1]
+    print("MESS palette %d: Q-E=%d px, E-Dropdown=%d px, Dropdown-Zoom=%d px" % (width, q_e, e_dd, dd_z))
+    check("palette %d: Abstand E-Dropdown = Q-E = 4 px" % width, q_e == 4 and e_dd == 4 and dd_z <= 12)
+    check("palette %d: Werkzeuge rechtsbündig (Rand rechts 18 px)" % width,
+          w.width() - rect(w.cmd_field)[1] == 18, str(w.width() - rect(w.cmd_field)[1]))
+cb = w.color_btn
+img = cb.grab().toImage()
+bg = QColor(img.pixel(1, 1))
+cols = [x for x in range(img.width()) if any(QColor(img.pixel(x, y)).rgb() != bg.rgb() for y in range(8, img.height() - 8))]
+groups, cur = [], []
+for x in cols:
+    if cur and x != cur[-1] + 1:
+        groups.append(cur); cur = []
+    cur.append(x)
+if cur:
+    groups.append(cur)
+gap = groups[1][0] - groups[0][-1] - 1 if len(groups) >= 2 else -1
+print("MESS Dropdown: Flaeche %s, Pfeil %s, Abstand %d px" % ((groups[0][0], groups[0][-1]), (groups[-1][0], groups[-1][-1]), gap))
+check("Dropdown: Pfeil rechts neben der Fläche (Abstand ~2 px), im Knopf", len(groups) >= 2 and 1 <= gap <= 3
+      and groups[-1][-1] < cb.width(), str(groups))
+
+# --- Statusleiste: langer Hinweis wird gekürzt, nie unter die Anzeigen rechts
+w.set_design("classic"); settle(1100)
+w.statusBar().showMessage("Bild: ziehen = verschieben, Rand/Ecke = Grösse ändern, Entf löscht " * 6)
+QTest.qWait(80)
+sb = w.statusBar()
+msg_r = sb._msg.mapTo(sb, QPoint(0, 0)).x() + sb._msg.width()
+perm = [c for c in sb.findChildren(QWidget) if c.isVisible() and c is not sb._msg and c.parentWidget() is sb
+        and c.mapTo(sb, QPoint(0, 0)).x() > 0]
+left_perm = min([c.mapTo(sb, QPoint(0, 0)).x() for c in perm] or [sb.width()])
+check("Statusleiste: Hinweis gekürzt, endet vor den Anzeigen", sb._msg.text().endswith("…") and msg_r <= left_perm,
+      "%d <= %d" % (msg_r, left_perm))
+
+bad = [n for n, ok in RESULTS if not ok]
+print("\n%d/%d Tests bestanden" % (len(RESULTS) - len(bad), len(RESULTS)))
+sys.exit(1 if bad else 0)

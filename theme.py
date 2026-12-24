@@ -171,7 +171,7 @@ QPushButton#primary, QToolButton#primary { background: $accent; color: $accent_t
 QPushButton#primary:hover, QToolButton#primary:hover { border: 1px solid $text; }
 QPushButton#primary:disabled, QToolButton#primary:disabled { background: $hover; color: $disabled; }
 QFrame#paletteTop { background: $panel; border-bottom: 1px solid $border; }
-QLineEdit#topSearch, QSpinBox#topSpin, QFrame#cmdField { background: $input_bg; border: 2px solid $text;
+QLineEdit#topSearch, QSpinBox#topSpin, QFrame#cmdField { background: $input_bg; border: 1px solid $text;
     border-radius: 17px; }
 QLineEdit#topSearch { padding: 0 14px; }
 QSpinBox#topSpin { padding: 0; }
