@@ -246,7 +246,7 @@ def drag(r):
 v.goto_page(0)
 QTest.qWait(50)
 for k, r in Z.items():
-    drag(r)
+    drag(r + (-2, -2, 2, 2) if k == "ocr" else r)   # Scan-Bild: knapp darüber hinaus ziehen (Pixelrundung der Ansicht)
 check("Aufziehen erstellt nur Markierungen (Vorschau)", w.mark_count() == len(Z), w.mark_count())
 dd = D()
 check("Vorschau: Inhalt noch vollständig vorhanden", S["text"] in dd[0].get_text()

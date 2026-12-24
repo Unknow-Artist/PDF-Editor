@@ -242,3 +242,29 @@ def quiet_messageboxes(log=None):
             lambda *a, _n=n, **k: log.append((_n, a[2] if len(a) > 2 else "")) or QMessageBox.Ok))
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
     return log
+
+
+def pill_gaps(w):
+    """Pillen-Designs: (Abstand oben, Abstand unten) in Pixeln. Oben: Unterkante der Menüschrift (Grundlinie) bis Oberkante der
+    Dokument-Pille; unten: Unterkante der Dokument-Pille bis zur Trennlinie (Oberkante des Arbeitsbereichs).
+    Gemessen an einem Bild des Fensters, bis zur sichtbaren Schrift."""
+    from PySide6.QtCore import QPoint
+    img = w.grab().toImage()
+    mb = w.menuBar()
+    acts = [a for a in mb.actions() if a.isVisible()]
+    g = mb.actionGeometry(acts[0])
+    org = mb.mapTo(w, QPoint(0, 0))
+    x0, x1 = org.x() + g.x() + int(g.width() * 0.45), org.x() + g.right() - 3        # ohne den unterstrichenen Anfangsbuchstaben
+    bg = img.pixelColor(org.x() + g.x() + 1, org.y() + 1)
+    last = None
+    for y in range(org.y(), org.y() + mb.height()):
+        for x in range(x0, x1):
+            c = img.pixelColor(x, y)
+            if abs(c.red() - bg.red()) + abs(c.green() - bg.green()) + abs(c.blue() - bg.blue()) > 120:
+                last = y
+                break
+    pill = w.cw["name"].parentWidget()
+    top = pill.mapTo(w, QPoint(0, 0)).y()
+    bottom = top + pill.height()
+    sep = w.main_split.mapTo(w, QPoint(0, 0)).y()
+    return top - (last + 1), sep - bottom

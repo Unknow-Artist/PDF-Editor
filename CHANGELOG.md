@@ -3,6 +3,14 @@
 Ältere Versionen: `docs/AENDERUNGEN_*.md`.
 
 
+## Unveröffentlicht (nach 2.2.0)
+
+- Sprache: Deutsch oder Englisch (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise und Dialoge; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`.
+- Design «Befehlssuche»: Linienstärke, Suchfeld und Befehlssuche gleich gross und im selben Stil; die Befehlsliste klappt direkt darunter auf.
+- Seitenleiste: Auswahl umrahmt nur die Seite, einklappbar (Knopf, Streifen, F4); Mindestbreite passt sich den Tabs an.
+- Programm startet maximiert.
+- Test: `tests/language_test.py`.
+
 ## 2.2.0 – 23.12.2026 (NICHT FREIGEGEBEN)
 
 Neue Funktionen auf dem Stand von 2.1.2; die Sicherheitsnachweise von 2.1.2 gelten für diese Version nicht automatisch (siehe `RELEASE_CHECKLIST.md`).

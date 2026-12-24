@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, Q
                                QVBoxLayout, QWidget, QButtonGroup, QRadioButton, QGridLayout,
                                QListWidget, QListWidgetItem)
 
+import theme
 import fonts
 import security as sec
 
@@ -1310,17 +1311,24 @@ class SanitizeDialog(QDialog):
 class SettingsDialog(QDialog):
     """Einstellungen (ab 2.2): Design der Oberfläche wählen. Ergebnis: .design und .mode."""
 
-    def __init__(self, parent, designs, current, mode):
+    def __init__(self, parent, designs, current, mode, language="de"):
         super().__init__(parent)
         self.setWindowTitle("Einstellungen")
-        self.resize(480, 430)
+        self.language = language
+        self.resize(500, 520)
         self.design, self.mode = current, mode
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("<b>Design der Oberfläche</b>"))
         self.list = QListWidget()
+        self.list.setObjectName("suggest")
+        self.list.setItemDelegate(theme.SuggestDelegate(self.list, two_line=True))
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         for key, label, tip in designs:
             it = QListWidgetItem(label + chr(10) + tip)
             it.setData(Qt.UserRole, key)
+            it.setData(Qt.UserRole + 1, theme.tr(label))
+            it.setData(Qt.UserRole + 2, theme.tr(tip))
             self.list.addItem(it)
             if key == current:
                 self.list.setCurrentItem(it)
@@ -1334,6 +1342,14 @@ class SettingsDialog(QDialog):
         self.mode_box.setCurrentIndex(max(0, self.mode_box.findData(mode)))
         row.addWidget(self.mode_box, 1)
         lay.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.addWidget(QLabel("Sprache / Language:"))
+        self.lang_box = QComboBox()
+        for key, label in (("de", "Deutsch"), ("en", "English")):
+            self.lang_box.addItem(label, key)
+        self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(language)))
+        row2.addWidget(self.lang_box, 1)
+        lay.addLayout(row2)
         self.note = QLabel("")
         self.note.setStyleSheet("color:gray;")
         self.note.setWordWrap(True)
@@ -1354,4 +1370,5 @@ class SettingsDialog(QDialog):
     def _accept(self):
         self.design = self._key()
         self.mode = self.mode_box.currentData()
+        self.language = self.lang_box.currentData()
         self.accept()

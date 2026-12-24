@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """Helles und dunkles Design mit festen Farben (gut lesbar in beiden Modi)."""
+import re
 from string import Template
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QRect, QSize
+from PySide6.QtGui import QColor, QFont, QPainter, QPalette
+from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
 LIGHT = dict(
     bg="#f3f4f6", panel="#ffffff", text="#1f2328", muted="#5f6368", border="#cfd4da",
@@ -25,7 +28,8 @@ DARK = dict(
 # Ab 2.2: wählbare Oberflächen-Designs (Einstellungen). «classic» = bisherige Oberfläche (Hell/Dunkel/System);
 # jedes Design gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel).
 DESIGNS = [
-    ("classic", "Klassisch (bisherige Oberfläche)", "Zwei Werkzeugleisten oben, Seitenleiste links."),
+    ("classic", "Klassisch (bisherige Oberfläche)", "Die bisherige Oberfläche: Menü, Werkzeugleisten, Seitenleiste."),
+    ("twobar", "Zwei Werkzeugleisten oben (Seitenleiste links)", "Zwei Werkzeugleisten oben, Seitenleiste links."),
     ("ribbon", "Büro-Leiste mit Reitern", "Reiter Lesen · Bearbeiten · Kommentieren · Seiten · Schützen, grosse Knöpfe."),
     ("sidebar", "Werkzeugleiste links + Eigenschaften", "Senkrechte Werkzeugleiste und rechts ein Eigenschaften-Bereich."),
     ("palette", "Kompakt mit Befehlssuche", "Kompakte Leiste mit Tastenbuchstaben, Befehlssuche mit Strg+K."),
@@ -33,7 +37,26 @@ DESIGNS = [
     ("pink", "Pillen – Rosa", "Runde, schwebende Leisten in Rosa und Lila."),
 ]
 DESIGN_KEYS = tuple(d[0] for d in DESIGNS)
+# Gespeicherte Namen (Text, kein Index): Registry-Wert «oberflaeche»
+DESIGN_NAMES = {"classic": "klassisch", "twobar": "zwei_werkzeugleisten", "ribbon": "buero",
+                "sidebar": "werkzeugleiste_links", "palette": "kompakt", "lime": "limette", "pink": "rosa"}
+_OLD_NAMES = {"bueroleiste": "ribbon", "werkzeugleiste": "sidebar"}       # frühere Schreibweisen
+
+
+def design_from_setting(settings):
+    """Zuletzt gespeicherte Oberfläche (Wert «oberflaeche»); älterer Wert «design» wird übernommen.
+    Unbekannt oder fehlend -> klassisch."""
+    by_name = {v: k for k, v in DESIGN_NAMES.items()}
+    by_name.update(_OLD_NAMES)
+    val = str(settings.value("oberflaeche", "") or "").strip().lower()
+    if val in by_name:
+        return by_name[val]
+    old = str(settings.value("design", "") or "").strip()
+    if old == "lime_dark":
+        return "lime"
+    return old if old in DESIGN_KEYS else "classic"
 PILL_DESIGNS = ("lime", "pink")
+PILL_H = 36                        # Höhe aller Pillen-Elemente der Kopfzeile (Limette, Rosa); Radius = PILL_H / 2
 # Farbfamilien der Pillen-Designs (je hell und dunkel; Hell/Dunkel/System wählt die Einstellung)
 PILL_COLORS = {
     "lime": dict(
@@ -88,6 +111,8 @@ QToolButton:checked { background: $checked_bg; border-color: $checked_border; co
 QToolButton:disabled { color: $disabled; }
 QToolButton::menu-indicator { subcontrol-position: right center; right: 2px; }
 QToolButton[popupMode="1"] { padding-right: 18px; }
+QToolButton#colorBtn { padding: 0 15px 0 5px; }
+QToolButton#colorBtn::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 5px; width: 8px; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit, QTextEdit {
     padding: 3px 6px; border: 1px solid $border; border-radius: 5px;
     background: $input_bg; color: $text; selection-background-color: $accent;
@@ -166,16 +191,24 @@ QPushButton#primary, QToolButton#primary { background: $accent; color: $accent_t
 QPushButton#primary:hover, QToolButton#primary:hover { border: 1px solid $text; }
 QPushButton#primary:disabled, QToolButton#primary:disabled { background: $hover; color: $disabled; }
 QFrame#paletteTop { background: $panel; border-bottom: 1px solid $border; }
-QPushButton#cmdBtn { text-align: left; padding: 6px 12px; min-width: 190px; color: $text;
-    border-radius: 6px; background: $input_bg; border: 1px solid $muted; }
-QFrame#cmdPopup { background: $panel; border: 1px solid $border; border-radius: 10px; }
-QFrame#cmdPopup QLineEdit { padding: 8px 10px; font-size: 14px; }
-QFrame#cmdPopup QListWidget { background: transparent; border: none; }
-QFrame#cmdPopup QListWidget::item { padding: 8px 10px; border-radius: 6px; border: none; }
-QFrame#cmdPopup QListWidget::item:selected { background: $checked_bg; color: $checked_text; border: none; }
+QLineEdit#topSearch, QSpinBox#topSpin, QFrame#cmdField { background: $input_bg; border: 1px solid $text;
+    border-radius: 17px; }
+QLineEdit#topSearch { padding: 0 14px; }
+QSpinBox#topSpin { padding: 0; }
+QSpinBox#topSpin::up-button, QSpinBox#topSpin::down-button { width: 0; height: 0; border: none; }
+QLineEdit#topSearch:focus, QSpinBox#topSpin:focus { border-color: $accent; }
+QFrame#cmdField QLineEdit { border: none; background: transparent; padding: 0; }
+QFrame#cmdField QLabel { background: transparent; color: $muted; }
+QFrame#lightPill QFrame#cmdField { border: none; background: transparent; }
+QFrame#cmdResults { background: $hover; border: 1px solid $border; border-radius: 18px; }
+QListWidget#suggest { background: transparent; border: none; }
+QListWidget#suggest QScrollBar:vertical { width: 8px; background: transparent; }
 QFrame#pillTop, QFrame#pillBottom { background: transparent; border: none; }
 QFrame#lightPill { background: $panel; border-radius: $pill_radius; border: none; }
 QFrame#lightPill QLabel { background: transparent; }
+QFrame#lightPill[head="true"] { border-radius: $pill_r; border: 1px solid $pill_border; }
+QFrame#lightPill[head="true"] QToolButton#iconBtn { min-width: $pill_h; max-width: $pill_h; min-height: $pill_h;
+    max-height: $pill_h; border-radius: $pill_r; padding: 0; border: none; }
 QFrame#lightPill QLineEdit, QFrame#lightPill QSpinBox { border: none; background: transparent; }
 QFrame#lightPill QToolButton { border-radius: 16px; padding: 8px 14px; font-weight: 500; }
 QFrame#lightPill QToolButton#iconBtn { padding: 0; }
@@ -186,8 +219,8 @@ QFrame#pill QToolButton { color: $pill_text; border: none; border-radius: 26px; 
     background: transparent; font-size: 12px; }
 QFrame#pill QToolButton:hover { background: transparent; border: none; }
 QFrame#pill QToolButton:checked { background: $pill_active; color: $pill_active_text; font-weight: 700; }
-QToolButton#pillSave { background: $pill_bg; color: $pill_text; border: none; border-radius: 26px;
-    padding: 0 24px; min-height: 52px; font-weight: 600; }
+QToolButton#pillSave { background: $pill_bg; color: $pill_text; border: none; border-radius: $pill_r;
+    padding: 0 24px; min-height: $pill_h; max-height: $pill_h; font-weight: 600; }
 QToolButton#pillSave:disabled { background: $hover; color: $disabled; }
 QLabel#dot { border-radius: 7px; background: $accent; border: 2px solid $text; }
 QPushButton#pageTile { width: 76px; height: 104px; border: none; border-radius: 14px; background: $hover;
@@ -254,6 +287,9 @@ def _checkmark_file(color):
     return path.replace("\\", "/")
 
 
+COLORS = {}
+
+
 def apply_theme(app, mode, design="classic"):
     """mode: 'system' | 'light' | 'dark'; design: Schlüssel aus DESIGNS. Gibt das Farbschema (dict) zurück."""
     dark = system_is_dark(app) if mode == "system" else mode == "dark"
@@ -262,9 +298,16 @@ def apply_theme(app, mode, design="classic"):
     else:
         colors = dict(DARK if dark else LIGHT)
         colors["is_dark"] = dark
+    colors["pill_border"] = "transparent"              # Rahmen der Kopfzeilen-Pillen: nur ein heller Ton aus der Palette
+    if design in PILL_DESIGNS and QColor(colors["border"]).lightnessF() >= 0.6:
+        colors["pill_border"] = colors["border"]
+    colors["pill_h"] = str(PILL_H) + "px"
+    colors["pill_r"] = str(PILL_H // 2) + "px"
     app.setPalette(_palette(colors))
     css = _STYLE.substitute({k: v for k, v in colors.items() if isinstance(v, str)})
     app.setStyleSheet(css.replace("CHECKMARK", _checkmark_file(colors["accent_text"])))
+    COLORS.clear()
+    COLORS.update(colors)
     return colors
 
 
@@ -594,3 +637,1162 @@ def svg_icon(name, color, size=20, width=1.8):
     p.end()
     pm.setDevicePixelRatio(scale)
     return QIcon(pm)
+
+
+# --------------------------------------------------------------------------
+# Sprache (ab 2.3): Deutsch (Quelltext) oder Englisch (Übersetzungstabelle EN)
+# --------------------------------------------------------------------------
+LANGUAGES = (("de", "Deutsch"), ("en", "English"))
+LANG = "de"
+_CACHE = {}
+_PATTERNS = None
+_TOKEN = re.compile(r"%%|%[-+ #0-9.]*[sdif]|\{[a-z]+\}")
+_KEYNAMES = ((re.compile(r"\bStrg\b"), "Ctrl"), (re.compile(r"\bUmschalt\b"), "Shift"),
+             (re.compile(r"\bEntf\b"), "Del"), (re.compile(r"\bPos1\b"), "Home"),
+             (re.compile(r"\bBild(?=[\u2191\u2193])"), "Pg"))
+
+
+def set_language(lang):
+    global LANG
+    LANG = lang if lang in dict(LANGUAGES) else "de"
+    _CACHE.clear()
+
+
+def _patterns():
+    """Übersetzungen mit Platzhaltern (%s, %d, {n}) als Muster; spezifischere zuerst."""
+    global _PATTERNS
+    if _PATTERNS is None:
+        pats = []
+        for de, en in EN.items():
+            if _TOKEN.search(de):
+                rx, pos = "", 0
+                for m in _TOKEN.finditer(de):
+                    rx += re.escape(de[pos:m.start()])
+                    t = m.group(0)
+                    rx += "%" if t == "%%" else (r"(-?\d+)" if t[-1] in "di" else (r"(-?[\d.]+)" if t[-1] == "f" else "(.*)"))
+                    pos = m.end()
+                rx += re.escape(de[pos:])
+                pats.append((len(de), re.compile(rx + r"\Z", re.S), en))
+        pats.sort(key=lambda p: -p[0])
+        _PATTERNS = pats
+    return _PATTERNS
+
+
+def _fill(en, groups):
+    it = iter(groups)
+
+    def sub(m):
+        t = m.group(0)
+        if t == "%%":
+            return "%"
+        g = next(it, "")
+        return tr(g) if t[-1] == "s" else g
+    return _TOKEN.sub(sub, en)
+
+
+def _lookup(s):
+    if s in EN:
+        return EN[s]
+    for _, rx, en in _patterns():
+        m = rx.match(s)
+        if m:
+            return _fill(en, m.groups())
+    return None
+
+
+_SUFFIX = None
+_KEYTAIL = re.compile(r"^(.*\S)( \((?:Strg|Ctrl|Shift|Alt|F\d+|[A-Z]|Entf|Del)[^()]*\))$", re.S)
+
+
+def _suffixes():
+    """«Lesen: Ziehen verschiebt …» -> auch der Teil nach dem Doppelpunkt allein (Statusleisten-Hinweise)."""
+    global _SUFFIX
+    if _SUFFIX is None:
+        _SUFFIX = {}
+        for de, en in EN.items():
+            if ": " in de and ": " in en and "%" not in de and len(de) > 40:
+                _SUFFIX.setdefault(de.split(": ", 1)[1], en.split(": ", 1)[1])
+    return _SUFFIX
+
+
+def _translate(s):
+    r = _lookup(s)
+    if r is not None:
+        return r
+    if s in _suffixes():
+        return _suffixes()[s]
+    m = _KEYTAIL.match(s)                       # «Speichern (Strg+S)»: Kurzbefehl am Ende bleibt
+    if m:
+        r = _lookup(m.group(1))
+        if r is not None:
+            return r + m.group(2)
+    core = s.strip()
+    if core and core != s:                       # Leerraum aussen beibehalten
+        r = _lookup(core)
+        if r is not None:
+            i = s.index(core)
+            return s[:i] + r + s[i + len(core):]
+    for pre in ("• ", "🛡 "):                    # Aufzählungspunkt / Schild vor einem Text
+        if s.startswith(pre) and len(s) > len(pre):
+            return pre + tr(s[len(pre):])
+    if s.startswith("<b>") and s.endswith("</b>"):
+        return "<b>" + tr(s[3:-4]) + "</b>"
+    if "\t" in s:
+        a, _, b = s.partition("\t")
+        return tr(a) + "\t" + tr(b)
+    if "\n" in s:
+        return "\n".join(tr(x) for x in s.split("\n"))
+    for sep in (" · ", " – ", ": "):
+        if sep in s:
+            return sep.join(tr(x) for x in s.split(sep))
+    return s
+
+
+def tr(s):
+    """Übersetzt einen sichtbaren Text, wenn die Sprache Englisch ist (sonst unverändert)."""
+    if LANG == "de" or not isinstance(s, str) or not s:
+        return s
+    r = _CACHE.get(s)
+    if r is None:
+        r = _translate(s) if len(s) < 4000 else s
+        for rx, rep in _KEYNAMES:
+            r = rx.sub(rep, r)
+        if len(_CACHE) < 5000:
+            _CACHE[s] = r
+    return r
+
+
+_HOOKED = False
+
+
+def install_language_hooks(app):
+    """Englisch: übersetzt Texte beim Setzen (Beschriftungen, Hinweise, Statuszeile, Dateidialoge) und beim Anzeigen
+    jedes Fensters/Dialogs/Menüs. Rein lokale Textersetzung, keine Netzwerk- oder Dateizugriffe."""
+    global _HOOKED
+    if _HOOKED or LANG == "de":
+        return
+    _HOOKED = True
+    from PySide6.QtCore import QObject, QEvent
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import (QAbstractButton, QFileDialog, QGroupBox, QLabel, QLineEdit, QPlainTextEdit,
+                                   QStatusBar, QTextEdit, QWidget)
+
+    def wrap(cls, name, idx=0):
+        orig = getattr(cls, name)
+
+        def f(self, *a, **k):
+            a = list(a)
+            if len(a) > idx and isinstance(a[idx], str):
+                a[idx] = tr(a[idx])
+            return orig(self, *a, **k)
+        setattr(cls, name, f)
+
+    for cls, names in ((QLabel, ("setText",)), (QAbstractButton, ("setText",)), (QAction, ("setText", "setToolTip",
+                        "setStatusTip")), (QWidget, ("setToolTip", "setWindowTitle")), (QGroupBox, ("setTitle",)),
+                       (QLineEdit, ("setPlaceholderText",)), (QTextEdit, ("setPlaceholderText",)),
+                       (QPlainTextEdit, ("setPlaceholderText",))):
+        for n in names:
+            wrap(cls, n)
+    wrap(QStatusBar, "showMessage")
+    for n in ("getOpenFileName", "getOpenFileNames", "getSaveFileName", "getExistingDirectory"):
+        orig = getattr(QFileDialog, n)
+
+        def g(parent=None, caption="", directory="", *a, __o=orig, **k):
+            if "filter" in k:
+                k["filter"] = tr(k["filter"])
+            elif a and isinstance(a[0], str):
+                a = (tr(a[0]),) + a[1:]
+            return __o(parent, tr(caption), directory, *a, **k)
+        setattr(QFileDialog, n, staticmethod(g))
+
+    class _Watcher(QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() == QEvent.Show and isinstance(obj, QWidget) and obj.isWindow():
+                retranslate(obj)
+            return False
+    app._lang_watcher = _Watcher(app)
+    app.installEventFilter(app._lang_watcher)
+
+
+def retranslate(root):
+    """Übersetzt alle sichtbaren Texte unterhalb von root (Fenster, Dialog oder Menü)."""
+    if LANG == "de" or root is None:
+        return
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import (QAbstractButton, QComboBox, QGroupBox, QLabel, QLineEdit, QListWidget, QMenu,
+                                   QPlainTextEdit, QTabBar, QTableWidget, QTextEdit, QToolBar, QWidget)
+
+    def setw(w, getter, setter):
+        old = getter()
+        if old:
+            new = tr(old)
+            if new != old:
+                setter(new)
+    widgets = [root] + root.findChildren(QWidget)
+    for w in widgets:
+        if w.isWindow() or isinstance(w, QToolBar):
+            setw(w, w.windowTitle, w.setWindowTitle)
+        setw(w, w.toolTip, w.setToolTip)
+        if isinstance(w, QLabel):
+            setw(w, w.text, w.setText)
+        elif isinstance(w, QAbstractButton):
+            setw(w, w.text, w.setText)
+        elif isinstance(w, QGroupBox):
+            setw(w, w.title, w.setTitle)
+        elif isinstance(w, (QLineEdit, QTextEdit, QPlainTextEdit)):
+            setw(w, w.placeholderText, w.setPlaceholderText)
+        elif isinstance(w, QTabBar):
+            for i in range(w.count()):
+                setw(w, lambda i=i: w.tabText(i), lambda t, i=i: w.setTabText(i, t))
+                setw(w, lambda i=i: w.tabToolTip(i), lambda t, i=i: w.setTabToolTip(i, t))
+        elif isinstance(w, QComboBox):
+            for i in range(w.count()):
+                setw(w, lambda i=i: w.itemText(i), lambda t, i=i: w.setItemText(i, t))
+        elif isinstance(w, QTableWidget):
+            for r in range(w.rowCount()):
+                for c in range(w.columnCount()):
+                    it = w.item(r, c)
+                    if it is not None:
+                        setw(it, it.text, it.setText)
+            for c in range(w.columnCount()):
+                it = w.horizontalHeaderItem(c)
+                if it is not None:
+                    setw(it, it.text, it.setText)
+        elif isinstance(w, QListWidget):
+            for i in range(w.count()):
+                it = w.item(i)
+                setw(it, it.text, it.setText)
+    for a in root.findChildren(QAction):
+        setw(a, a.text, a.setText)
+        setw(a, a.toolTip, a.setToolTip)
+        setw(a, a.statusTip, a.setStatusTip)
+    for m in ([root] if isinstance(root, QMenu) else []) + root.findChildren(QMenu):
+        setw(m, m.title, m.setTitle)
+
+
+EN = {
+    'Im Dokument suchen …': 'Search in document …',
+    'Befehl eingeben …': 'Type a command …',
+    'Befehl suchen': 'Find command',
+    'Suchen / Befehl': 'Search / command',
+    'Suchen oder Befehl eingeben …': 'Search or type a command …',
+    'Im Dokument suchen und Befehle': 'Search document and commands',
+    'Befehle': 'Commands',
+    'Im Dokument': 'In document',
+    'Treffer': 'Match',
+    'Keine Treffer': 'No matches',
+    'Suche läuft …': 'Searching …',
+    'Design der Oberfläche': 'Interface design',
+    'Sprache / Language:': 'Language:',
+    'Text auswählen': 'Select text',
+    'Stempel / Bild': 'Stamp / image',
+    'Einfügemarke': 'Insertion point',
+    'Lesen / Verschieben': 'Read / pan',
+    '✋ Lesen': '✋ Read',
+    'Lesen: Ziehen verschiebt die Seite, Strg+Mausrad zoomt. Textfelder/Bilder: Klick = auswählen, ziehen = verschieben, Doppelklick = bearbeiten, Entf = löschen.': 'Read: drag to pan the page, Ctrl+mouse wheel zooms. Text boxes/images: click = select, drag = move, double-click = edit, Del = delete.',
+    'Text auswählen & kopieren': 'Select & copy text',
+    '⌶ Auswahl': '⌶ Select',
+    'Text auswählen: Über den Text ziehen, dann Strg+C zum Kopieren.': 'Select text: drag over the text, then Ctrl+C to copy.',
+    'Text bearbeiten': 'Edit text',
+    '✎ Bearbeiten': '✎ Edit',
+    'Text bearbeiten: Auf einen Textblock klicken, um ihn zu ändern. Textfelder: Klick = auswählen, ziehen = verschieben, Rand/Ecke = Grösse, Doppelklick = bearbeiten.': 'Edit text: click a text block to change it. Text boxes: click = select, drag = move, edge/corner = resize, double-click = edit.',
+    'Text hinzufügen': 'Add text',
+    'T+ Text': 'T+ Text',
+    'Text hinzufügen: An die gewünschte Stelle klicken und direkt tippen (Enter = neue Zeile, Klick daneben oder Esc = fertig, Strg+B/I = fett/kursiv). Vorhandene Felder: Klick = auswählen, ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe, Strg+C/Strg+V = kopieren/einfügen.': 'Add text: click where you want it and just type (Enter = new line, click elsewhere or Esc = done, Ctrl+B/I = bold/italic). Existing boxes: click = select, drag = move, double-click = font/size/color, Ctrl+C/Ctrl+V = copy/paste.',
+    'Textfeld (mit Umbruch, Rahmen)': 'Text box (with wrapping, frame)',
+    '▭ Textfeld': '▭ Text box',
+    'Textfeld: Rechteck aufziehen (oder klicken) – Text wird umgebrochen. Vorhandene Felder: ziehen = verschieben, Rand/Ecke (ausgewählt) = Grösse, Doppelklick = bearbeiten.': 'Text box: drag a rectangle (or click) – text wraps. Existing boxes: drag = move, edge/corner (when selected) = resize, double-click = edit.',
+    '∑ Formel': '∑ Formula',
+    'Formel: An die gewünschte Stelle klicken (Brüche, Wurzeln, Hoch-/Tiefzahlen, Symbole). Vorhandene Formeln: ziehen = verschieben, Ecke = grösser/kleiner, Doppelklick = bearbeiten.': 'Formula: click where you want it (fractions, roots, superscripts/subscripts, symbols). Existing formulas: drag = move, corner = larger/smaller, double-click = edit.',
+    '🖍 Markieren': '🖍 Highlight',
+    'Markieren: Mit gedrückter Maustaste über den Text ziehen.': 'Highlight: drag over the text while holding the mouse button.',
+    'U̲ Unterstreichen': 'U̲ Underline',
+    'Unterstreichen: Über den Text ziehen.': 'Underline: drag over the text.',
+    'S̶ Durchstreichen': 'S̶ Strike out',
+    'Durchstreichen: Über den Text ziehen.': 'Strike out: drag over the text.',
+    'Notiz / Kommentar': 'Note / comment',
+    '💬 Notiz': '💬 Note',
+    'Notiz: An die gewünschte Stelle klicken.': 'Note: click where you want it.',
+    'Freihand zeichnen': 'Draw freehand',
+    '✒ Freihand': '✒ Freehand',
+    'Freihand: Mit gedrückter Maustaste zeichnen.': 'Freehand: draw while holding the mouse button.',
+    'Leuchtstift (Freihand)': 'Highlighter (freehand)',
+    '🖍 Leuchtstift': '🖍 Highlighter',
+    'Leuchtstift: Mit gedrückter Maustaste frei markieren (durchscheinend; Farbe und Breite oben wählbar).': 'Highlighter: mark freely while holding the mouse button (translucent; color and width selectable above).',
+    '▢ Rechteck': '▢ Rectangle',
+    'Rechteck: Aufziehen.': 'Rectangle: drag it out.',
+    'Ellipse / Kreis': 'Ellipse / circle',
+    '◯ Ellipse': '◯ Ellipse',
+    'Ellipse: Aufziehen.': 'Ellipse: drag it out.',
+    '╱ Linie': '╱ Line',
+    'Linie: Von Start- zu Endpunkt ziehen.': 'Line: drag from start to end point.',
+    '➜ Pfeil': '➜ Arrow',
+    'Pfeil: Von Start- zu Endpunkt ziehen.': 'Arrow: drag from start to end point.',
+    'Bild einfügen': 'Insert image',
+    '🖼 Bild': '🖼 Image',
+    'Bild: Klicken oder Rechteck aufziehen, um das Bild zu platzieren.': 'Image: click or drag a rectangle to place the image.',
+    '✍ Unterschrift': '✍ Signature',
+    'Unterschrift: Klicken oder Rechteck aufziehen, um die Unterschrift zu platzieren.': 'Signature: click or drag a rectangle to place the signature.',
+    '🔖 Stempel': '🔖 Stamp',
+    'Stempel: An die gewünschte Stelle klicken.': 'Stamp: click where you want it.',
+    'Text schwärzen': 'Redact text',
+    '⬛ Text schwärzen': '⬛ Redact text',
+    'Text schwärzen: Über den Text ziehen = genau diese Buchstaben zur Schwärzung MARKIEREN (auch Teile eines Wortes) (Vorschau, Inhalt noch unverändert). Endgültig entfernen: «⬛ Anwenden» bzw. Strg+Shift+Q.': 'Redact text: drag over the text = MARK exactly these letters for redaction (even parts of a word) (preview, content still unchanged). Remove permanently: «⬛ Apply» or Ctrl+Shift+Q.',
+    'Bereich schwärzen': 'Redact area',
+    '⬛ Bereich schwärzen': '⬛ Redact area',
+    'Bereich schwärzen: Bereich aufziehen = zur Schwärzung MARKIEREN (Vorschau, Inhalt noch unverändert). Endgültig entfernen: «⬛ Anwenden» bzw. Strg+Shift+Q.': 'Redact area: drag an area = MARK it for redaction (preview, content still unchanged). Remove permanently: «⬛ Apply» or Ctrl+Shift+Q.',
+    'Formularfeld erstellen': 'Create form field',
+    '☐ Formularfeld': '☐ Form field',
+    'Formularfeld: Rechteck für das Feld aufziehen.': 'Form field: drag a rectangle for the field.',
+    'Radierer (Anmerkung entfernen)': 'Eraser (remove annotation)',
+    '⌫ Radierer': '⌫ Eraser',
+    'Radierer: Auf eine Markierung, Notiz, Zeichnung, Stempel oder ein Formularfeld klicken.': 'Eraser: click a highlight, note, drawing, stamp or form field.',
+    'Grün': 'Green',
+    '⚠ X11: Eingaben/Bildschirm nicht geschützt': '⚠ X11: input/screen not protected',
+    'Direkt tippen · Enter = neue Zeile · Klick daneben oder Esc = fertig · Strg+B/I = fett/kursiv · x^2, a_n = hoch/tief · Doppelklick auf das Feld = Schrift, Grösse, Farbe': 'Just type · Enter = new line · click elsewhere or Esc = done · Ctrl+B/I = bold/italic · x^2, a_n = super/subscript · double-click the box = font, size, color',
+    'Befehl eingeben …': 'Type a command …',
+    'Seitenleiste ausklappen (F4)': 'Expand sidebar (F4)',
+    'PDF öffnen: Strg+O oder Datei ins Fenster ziehen.': 'Open PDF: Ctrl+O or drag a file into the window.',
+    'Bearbeitung aktivieren': 'Enable editing',
+    'Bearbeiten erlauben. Aktive Inhalte werden trotzdem nie ausgeführt, die PDF bleibt im isolierten PDF-Dienst.': 'Allow editing. Active content is still never executed; the PDF stays in the isolated PDF service.',
+    'Geschützte Ansicht: Bearbeiten ist gesperrt. Zum Bearbeiten in der gelben Leiste «Bearbeitung aktivieren» wählen.': 'Protected view: editing is locked. To edit, choose «Enable editing» in the yellow bar.',
+    'Bearbeitung aktiviert. Die PDF wird weiterhin nur im isolierten PDF-Dienst verarbeitet; aktive Inhalte werden nie ausgeführt.': 'Editing enabled. The PDF is still processed only in the isolated PDF service; active content is never executed.',
+    'Endgültig schwärzen…': 'Redact permanently…',
+    'Den markierten Inhalt nach Bestätigung dauerhaft aus dem Dokument entfernen (Strg+Shift+Q)': 'Permanently remove the marked content from the document after confirmation (Ctrl+Shift+Q)',
+    'Markierungen entfernen': 'Remove marks',
+    'Seitenleiste einklappen (F4)': 'Collapse sidebar (F4)',
+    'Neues leeres Dokument': 'New empty document',
+    'Öffnen…': 'Open…',
+    'PDF öffnen': 'Open PDF',
+    'In neuem Fenster öffnen…': 'Open in new window…',
+    'PDF in einem weiteren Fenster öffnen – das aktuelle bleibt offen': 'Open a PDF in another window – the current one stays open',
+    'Speichern unter…': 'Save as…',
+    'Verkleinert speichern…': 'Save reduced size…',
+    'Mit Passwort schützen…': 'Protect with password…',
+    'Passwortschutz entfernen': 'Remove password protection',
+    'Seiten als Bilder exportieren…': 'Export pages as images…',
+    'Datenschutz && gespeicherte Daten…': 'Privacy && stored data…',
+    'Dokument bereinigen (versteckte Daten && aktive Inhalte)…': 'Sanitize document (hidden data && active content)…',
+    'Drucken…': 'Print…',
+    'Rückgängig': 'Undo',
+    'Kopieren (Text oder ausgewähltes Textfeld)': 'Copy (text or selected text box)',
+    'Einfügen (Textfeld oder Bild)': 'Paste (text box or image)',
+    'Kopiertes Textfeld bzw. Bild aus der Zwischenablage einfügen': 'Paste the copied text box or image from the clipboard',
+    'Auswahl löschen': 'Delete selection',
+    'Ausgewähltes Textfeld/Bild löschen': 'Delete the selected text box/image',
+    'Ganz nach vorne': 'Bring to front',
+    'Ausgewähltes Objekt vor alles andere legen': 'Move the selected object in front of everything else',
+    'Eine Ebene nach vorne': 'Bring forward one layer',
+    'Eine Ebene nach hinten': 'Send backward one layer',
+    'Hinter den Text (ganz nach hinten)': 'Behind the text (send to back)',
+    'Ausgewähltes Objekt hinter den Seitentext legen': 'Move the selected object behind the page text',
+    'Vergrössern': 'Zoom in',
+    'An Breite anpassen': 'Fit width',
+    'Ganze Seite': 'Whole page',
+    'Alle Suchtreffer markieren': 'Mark all search results',
+    'Alle Suchtreffer schwärzen…': 'Redact all search results…',
+    'Markierte Bereiche endgültig schwärzen…': 'Permanently redact marked areas…',
+    'Markierte Bereiche endgültig schwärzen (Inhalt wird entfernt)': 'Permanently redact marked areas (content is removed)',
+    'Alle Schwärzungs-Markierungen entfernen': 'Remove all redaction marks',
+    'Wasserzeichen hinzufügen…': 'Add watermark…',
+    'Seitenzahlen / Kopf- und Fusszeile…': 'Page numbers / header and footer…',
+    'Seiten dunkel darstellen (Nachtmodus)': 'Dark pages (night mode)',
+    'Leere Seite danach einfügen': 'Insert blank page after',
+    'Leere Seite davor einfügen': 'Insert blank page before',
+    'PDF nach aktueller Seite einfügen…': 'Insert PDF after current page…',
+    'PDF anhängen…': 'Append PDF…',
+    'Bilder als Seiten einfügen…': 'Insert images as pages…',
+    'Seite nach oben': 'Move page up',
+    'Seite nach unten': 'Move page down',
+    'Links drehen': 'Rotate left',
+    'Rechts drehen': 'Rotate right',
+    'Seite duplizieren': 'Duplicate page',
+    'Seite löschen': 'Delete page',
+    'Ausgewählte Seiten als neue PDF speichern…': 'Save selected pages as new PDF…',
+    'Lesezeichen hinzufügen': 'Add bookmark',
+    'Lesezeichen umbenennen': 'Rename bookmark',
+    'Lesezeichen löschen': 'Delete bookmark',
+    'Einstellungen…': 'Settings…',
+    'Einstellungen (Design der Oberfläche)': 'Settings (interface design, language)',
+    'Befehl suchen…': 'Find command…',
+    'Alle Befehle durchsuchen': 'Search all commands',
+    '🔍 Im Dokument suchen…': '🔍 Search in document…',
+    'Vorheriger Treffer': 'Previous result',
+    'Nächster Treffer': 'Next result',
+    'Farbe für Markierungen, Zeichnungen und Formen': 'Color for highlights, drawings and shapes',
+    'Linienstärke für Freihand und Formen bzw. Breite des Leuchtstifts': 'Line width for freehand and shapes, or width of the highlighter',
+    '➕ Einfügen': '➕ Insert',
+    'Schützen': 'Protect',
+    'Farbe …': 'Color …',
+    ' Befehl suchen   Strg+K': ' Find command   Ctrl+K',
+    'Einfügen': 'Insert',
+    'Schwärzen': 'Redact',
+    'Mit Datum': 'With date',
+    'Mit Windows-Benutzername': 'With Windows user name',
+    'Zuletzt geöffnet': 'Recently opened',
+    'Anordnen (vor / hinter)': 'Arrange (front / back)',
+    '&Einfügen': '&Insert',
+    'Oberfläche': 'Interface',
+    'Alle PDFs in geschützter Ansicht öffnen': 'Open all PDFs in protected view',
+    'Seitenleiste anzeigen': 'Show sidebar',
+    'Das Bild': 'The image',
+    'Neues Dokument (A4). Speichern mit Strg+S.': 'New document (A4). Save with Ctrl+S.',
+    'PDF-Dateien (*.pdf);;Alle Dateien (*)': 'PDF files (*.pdf);;All files (*)',
+    'In diesem Fenster': 'In this window',
+    'In neuem Fenster': 'In new window',
+    'Sehr grosse PDF': 'Very large PDF',
+    'Prüfung unvollständig': 'Check incomplete',
+    'Entfernt:\n': 'Removed:\n',
+    'Dokument bereinigen': 'Sanitize document',
+    'Originalbild aus geschwärzter Fläche': 'Original image from redacted area',
+    'Schwärzungsbericht': 'Redaction report',
+    'PDF-Dateien (*.pdf)': 'PDF files (*.pdf)',
+    'Speichern unter': 'Save as',
+    'Stark (Bilder 96 dpi) – kleinste Datei': 'Strong (images 96 dpi) – smallest file',
+    'Mittel (Bilder 150 dpi) – empfohlen': 'Medium (images 150 dpi) – recommended',
+    'Leicht (Bilder 200 dpi) – beste Qualität': 'Light (images 200 dpi) – best quality',
+    'Verkleinert speichern': 'Save reduced size',
+    'Geschützte Kopie speichern': 'Save protected copy',
+    'Als Bilder exportieren': 'Export as images',
+    'Auflösung (dpi):': 'Resolution (dpi):',
+    'Zielordner wählen': 'Choose target folder',
+    'Exportiere Seiten…': 'Exporting pages…',
+    '%d Bild(er) gespeichert in %s': '%d image(s) saved in %s',
+    'Drucke…': 'Printing…',
+    'Bilder als Seiten einfügen': 'Insert images as pages',
+    'Bilder (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff)': 'Images (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff)',
+    'Seiten als PDF speichern': 'Save pages as PDF',
+    'Lesezeichen hinzugefügt.': 'Bookmark added.',
+    'Neuer Titel:': 'New title:',
+    'Lesezeichen gelöscht.': 'Bookmark deleted.',
+    'ganz nach vorne gelegt': 'moved to front',
+    'eine Ebene nach vorne gelegt': 'moved forward one layer',
+    'eine Ebene nach hinten gelegt': 'moved backward one layer',
+    'hinter den Text gelegt': 'moved behind the text',
+    'Leeres Textfeld entfernt (Strg+Z = rückgängig).': 'Empty text box removed (Ctrl+Z = undo).',
+    'Textblock bearbeiten': 'Edit text block',
+    'Direkt tippen – Enter = neue Zeile, Klick daneben oder Esc = fertig. Schrift/Grösse/Farbe: danach Doppelklick auf das Feld.': 'Just type – Enter = new line, click elsewhere or Esc = done. Font/size/color: double-click the box afterwards.',
+    'Eigener Stempel': 'Custom stamp',
+    '✓ Geprüft: kein Text (auch kein unsichtbarer), keine Originalbildpixel, keine Grafiken, Anmerkungen, Felder oder Links mehr in den Flächen': '✓ Checked: no text (not even invisible), no original image pixels, no graphics, annotations, fields or links left in the areas',
+    'Wichtig: Endgültig in der Datei wird die Schwärzung beim Speichern. Dabei wird die Datei vollständig neu geschrieben (ohne frühere Fassungen) und nochmals geprüft. Empfohlen: als neue Datei speichern – das Original bleibt unverändert.': 'Important: the redaction becomes final in the file when saving. The file is rewritten completely (without earlier revisions) and checked again. Recommended: save as a new file – the original stays unchanged.',
+    'Schwärzung angewendet': 'Redaction applied',
+    'Nicht angewendete Schwärzungen': 'Unapplied redactions',
+    'PDF-Dienst noch nicht gestartet (startet beim ersten Öffnen eines Dokuments).': 'PDF service not started yet (starts when the first document is opened).',
+    'Doppelklick = bearbeiten · ': 'Double-click = edit · ',
+    '📂 Öffnen': '📂 Open',
+    '💾 Speichern': '💾 Save',
+    '🖨 Drucken': '🖨 Print',
+    '⬛ Anwenden': '⬛ Apply',
+    'Seite löschen (Rechtsklick auf die Seite im Reiter «Seiten»)': 'Delete page (right-click the page in the «Pages» tab)',
+    'Wie Windows (automatisch)': 'Like Windows (automatic)',
+    ' Seite ': ' Page ',
+    'Arial (Standard)': 'Arial (default)',
+    'Serif (Times)': 'Serif (Times)',
+    'Mono (Courier)': 'Mono (Courier)',
+    'Stärke': 'Strength',
+    'Seite %d von %d': 'Page %d of %d',
+    'Kein Dokument': 'No document',
+    'Weitere Werkzeuge': 'More tools',
+    'Eigenschaften ausklappen': 'Expand properties',
+    'Eigenschaften einklappen': 'Collapse properties',
+    'Von Start- zu Endpunkt ziehen.': 'Drag from the start to the end point.',
+    'Über den Text ziehen.': 'Drag over the text.',
+    'Geprüft': 'Verified',
+    'GEPRÜFT': 'VERIFIED',
+    'gespeichert': 'saved',
+    'Radierer': 'Eraser',
+    'Radierer (E)': 'Eraser (E)',
+    '(keine)': '(none)',
+    'Aktiv': 'Active',
+    'Sicherheitszustand des Dokuments:': 'Security state of the document:',
+    'Nicht vollständig überprüft': 'Not fully checked',
+    'Aktive Inhalte erkannt (nicht ausgeführt)': 'Active content detected (not executed)',
+    'Eingebettete Dateien enthalten': 'Embedded files present',
+    'Erhöhte Ressourcenbelastung (erweiterte Grenzen)': 'Increased resource load (extended limits)',
+    'Abgelehnt': 'Rejected',
+    'PDF-Dienst beendet': 'PDF service stopped',
+    'Schwärzung verifiziert': 'Redaction verified',
+    'Schwärzung nicht verifizierbar': 'Redaction cannot be verified',
+    'Schwärzung mit bekannten Resten gespeichert': 'Redaction saved with known remnants',
+    'Bereinigung nicht bestätigt': 'Cleaning not confirmed',
+    'Geschützte Ansicht (nur lesen)': 'Protected view (read only)',
+    'Vorherige Seite': 'Previous page',
+    'Nächste Seite': 'Next page',
+    'Neues Dokument mit leerer Seite': 'New document with a blank page',
+    'Alle Markierungen der Seite entfernen': 'Remove all marks on the page',
+    'Originalgrösse (100 %)': 'Actual size (100 %)',
+    'Tastenkürzel…': 'Keyboard shortcuts…',
+    'Über…': 'About…',
+    'Der geschützte PDF-Dienst konnte nicht sicher gestartet werden.\n\n%s\n\nAus Sicherheitsgründen werden keine PDFs verarbeitet. Bitte das Programm neu starten; tritt der Fehler weiter auf, das Setup erneut ausführen (Dokumentation: «Sandbox-Diagnose»).': 'The protected PDF service could not be started safely.\n\n%s\n\nFor security reasons no PDFs are processed. Please restart the program; if the error persists, run the setup again (documentation: «Sandbox diagnosis»).',
+    '%s\n\nDer PDF-Dienst wurde neu gestartet. Die letzte Aktion wurde nicht ausgeführt; der vorherige Stand ist wiederhergestellt.': '%s\n\nThe PDF service was restarted. The last action was not performed; the previous state has been restored.',
+    'Die Vorschau ist nicht verfügbar.': 'The preview is not available.',
+    '«%s» öffnen – wo?': 'Open «%s» – where?',
+    'In diesem Fenster: «%s» wird geschlossen%s.\nIn neuem Fenster: beide PDFs bleiben offen.': 'In this window: «%s» will be closed%s.\nIn new window: both PDFs stay open.',
+    '«%s» überschreitet die Standardgrenzen:\n\n%s\n\nPrüfen und Bearbeiten brauchen deutlich mehr Zeit und Arbeitsspeicher. Die festen Höchstgrenzen, die Sandbox und alle Prüfungen bleiben unverändert aktiv.\n\nMit erweiterten Grenzen öffnen?': '«%s» exceeds the default limits:\n\n%s\n\nChecking and editing need considerably more time and memory. The fixed maximum limits, the sandbox and all checks remain active.\n\nOpen with extended limits?',
+    'Hinweis: Die Datei war beschädigt und wurde beim Öffnen repariert. Inhalt bitte prüfen.': 'Note: the file was damaged and was repaired when opened. Please check the content.',
+    'Sicherheitszustand des Dokuments:\n': 'Security state of the document:\n',
+    'Sicherheitshinweis: Diese PDF enthält %s. Der PDF Editor führt nichts davon aus. Entfernen: Datei → Dokument bereinigen…': 'Security note: this PDF contains %s. PDF Editor executes none of it. Remove: File → Sanitize document…',
+    'Folgende Inhalte konnten NICHT geprüft werden – ob sie geschwärzte Informationen enthalten, ist unbekannt:\n\n%s\n\nEmpfohlen: «Nein» und die Inhalte mit «Datei → Dokument bereinigen…» entfernen.\n\nTrotzdem %s?': 'The following content could NOT be checked – it is unknown whether it contains redacted information:\n\n%s\n\nRecommended: «No», and remove the content with «File → Sanitize document…».\n\nSave anyway %s?',
+    'Geschwärzte Inhalte': 'Redacted content',
+    'Schwärzung unvollständig': 'Redaction incomplete',
+    'Nicht gespeichert – nicht alle Inhalte konnten geprüft werden.': 'Not saved – not all content could be checked.',
+    'Das Dokument konnte nicht bereinigt werden. Es wurde nichts geändert.': 'The document could not be sanitized. Nothing was changed.',
+    'Entfernt versteckte Informationen und aktive Inhalte aus dem Dokument (wirksam nach dem Speichern, Strg+Z macht es bis dahin rückgängig).': 'Removes hidden information and active content from the document (effective after saving; Ctrl+Z undoes it until then).',
+    '\n\nNICHT bestätigt:\n': '\n\nNOT confirmed:\n',
+    '✓ Rückgängig-Verlauf gelöscht (enthielt den ungeschwärzten Inhalt)': '✓ Undo history cleared (it contained the unredacted content)',
+    'Geschwärztes Dokument speichern': 'Save redacted document',
+    'Gespeichert: %s': 'Saved: %s',
+    'Speichern nicht möglich – keine Schreibrechte oder die Datei ist in einem anderen Programm geöffnet.\nBitte «Speichern unter…» verwenden.': 'Cannot save – no write permission, or the file is open in another program.\nPlease use «Save as…».',
+    'Speichern abgebrochen: Der PDF-Dienst wurde beendet.': 'Saving cancelled: the PDF service was terminated.',
+    '\n\nDie vorhandene Datei wurde nicht verändert.': '\n\nThe existing file was not changed.',
+    'Bilder konnten nicht komprimiert werden.': 'Images could not be compressed.',
+    'Schriften konnten nicht reduziert werden.': 'Fonts could not be reduced.',
+    'Geschützte Kopie gespeichert: %s': 'Protected copy saved: %s',
+    'Alle Seiten (%d)': 'All pages (%d)',
+    'Ausgewählte Seite(n) (%d)': 'Selected page(s) (%d)',
+    ' – %d sehr grosse Seite(n) mit reduzierter Auflösung': ' – %d very large page(s) at reduced resolution',
+    ' – %d Seite(n) fehlerhaft, übersprungen': ' – %d page(s) faulty, skipped',
+    'Drucker konnte nicht gestartet werden.': 'The printer could not be started.',
+    '%d Seite(n) an den Drucker gesendet.': '%d page(s) sent to the printer.',
+    '«%s» enthält ungespeicherte Änderungen.\n\nVorher speichern?\n\nSpeichern = Änderungen sichern · Verwerfen = Änderungen gehen verloren · Abbrechen = zurück': '«%s» has unsaved changes.\n\nSave first?\n\nSave = keep changes · Discard = changes are lost · Cancel = go back',
+    'In neuem Fenster öffnen': 'Open in new window',
+    'Am Ende anhängen': 'Append at the end',
+    'In diesem Fenster öffnen': 'Open in this window',
+    'Leere Seite eingefügt.': 'Blank page inserted.',
+    'PDF anhängen': 'Append PDF',
+    'PDF einfügen': 'Insert PDF',
+    'Die Bilder sind zusammen zu gross.': 'The images together are too large.',
+    'Seitenreihenfolge geändert.': 'Page order changed.',
+    'Es muss mindestens eine Seite übrig bleiben.': 'At least one page must remain.',
+    'Seite %d': 'Page %d',
+    '%d Seiten': '%d pages',
+    '%d Seite(n) gespeichert: %s': '%d page(s) saved: %s',
+    'Titel für Seite %d:': 'Title for page %d:',
+    'Lesezeichen umbenannt.': 'Bookmark renamed.',
+    'Keine Kommentare oder Markierungen.': 'No comments or marks.',
+    'Zuerst ein Bild oder Textfeld anklicken.': 'Click an image or text box first.',
+    'Bild: ziehen = verschieben, Rand/Ecke = Grösse ändern, Entf = löschen.': 'Image: drag = move, edge/corner = resize, Del = delete.',
+    'Bild verschoben.': 'Image moved.',
+    '%d Zeichen ausgewählt – Strg+C zum Kopieren (Rechtsklick für mehr).': '%d characters selected – Ctrl+C to copy (right-click for more).',
+    'Text hinzugefügt – zum Verschieben einfach ziehen.': 'Text added – just drag to move it.',
+    'Text hinzugefügt – ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe.': 'Text added – drag = move, double-click = font/size/color.',
+    'Textfeld eingefügt (Schriftgrösse %.1f pt).': 'Text box inserted (font size %.1f pt).',
+    'Hinweis: Der Text ist länger als das Feld – das Feld wurde nach unten vergrössert.': 'Note: the text is longer than the box – the box was enlarged downwards.',
+    'Formel eingefügt – ziehen = verschieben, Doppelklick = bearbeiten.': 'Formula inserted – drag = move, double-click = edit.',
+    'Textfeld bearbeiten': 'Edit text box',
+    'Textfeld verschoben.': 'Text box moved.',
+    'Notiz hinzugefügt – im Lesemodus anklicken zum Öffnen.': 'Note added – click it in reading mode to open.',
+    'Die Zwischenablage enthält kein Bild (oder nur in einem Format, das nicht sicher übernommen werden kann).': 'The clipboard contains no image (or only in a format that cannot be accepted safely).',
+    'Eingefügt – ziehen = verschieben, Strg+V = noch einmal.': 'Pasted – drag = move, Ctrl+V = once more.',
+    'Stempel «%s»: An die gewünschte Stelle klicken.': 'Stamp «%s»: click where you want it.',
+    'Schwärzen geht in zwei Schritten:\n\n1. MARKIEREN – entweder «Text schwärzen» (über den Text ziehen wie beim Markieren) oder «Bereich schwärzen» (Rechteck aufziehen). Markiertes erscheint dunkel schraffiert mit rotem Rahmen – das ist nur eine Vorschau, der Inhalt ist noch vollständig vorhanden.\n\n2. «⬛ Anwenden» (Strg+Shift+Q) = endgültig schwärzen. Erst nach deiner Bestätigung wird der Inhalt tatsächlich entfernt – nicht nur überdeckt: Text (auch unsichtbarer), Bildpixel, Grafiken, Anmerkungen, Formularfelder und Links im Bereich.\n\nMarkierungen entfernen: Radierer oder Rechtsklick.': 'Redaction works in two steps:\n\n1. MARK – either «Redact text» (drag over the text like when highlighting) or «Redact area» (drag a rectangle). Marked content appears dark hatched with a red frame – this is only a preview, the content is still fully present.\n\n2. «⬛ Apply» (Ctrl+Shift+Q) = redact permanently. Only after your confirmation is the content actually removed – not just covered: text (even invisible), image pixels, graphics, annotations, form fields and links in the area.\n\nRemove marks: eraser or right-click.',
+    'Zur Schwärzung markiert – noch NICHT geschwärzt (%d Markierung(en)). Endgültig: «⬛ Anwenden» / Strg+Shift+Q.': 'Marked for redaction – NOT redacted yet (%d mark(s)). Permanently: «⬛ Apply» / Ctrl+Shift+Q.',
+    'Kein Text ausgewählt – über den Text ziehen. Für Bilder, Grafiken oder Scans «Bereich schwärzen» (Q) verwenden.': 'No text selected – drag over the text. For images, graphics or scans use «Redact area» (Q).',
+    'Schwärzungs-Markierung entfernt.': 'Redaction mark removed.',
+    'Keine Schwärzungs-Markierungen vorhanden. Zuerst mit dem Werkzeug «Text schwärzen» oder «Bereich schwärzen» markieren.': 'No redaction marks present. First mark with the «Redact text» or «Redact area» tool.',
+    'Nicht geschwärzt – die Markierungen bleiben bestehen.': 'Not redacted – the marks remain.',
+    '✓ %d Bereich(e) auf %d Seite(n) geschwärzt – Inhalt entfernt, nicht nur überdeckt': '✓ %d area(s) on %d page(s) redacted – content removed, not just covered',
+    '%d Bereich(e) geschwärzt und geprüft – noch nicht gespeichert.': '%d area(s) redacted and checked – not saved yet.',
+    'Es gibt %d markierte, noch NICHT angewendete Schwärzung(en).\nDer markierte Inhalt ist noch vollständig im Dokument!\n\nJa = jetzt endgültig schwärzen und dann speichern\nNein = speichern, die Markierungen bleiben nur Markierungen (Inhalt lesbar)\nAbbrechen = nicht speichern': 'There are %d marked, NOT yet applied redaction(s).\nThe marked content is still completely in the document!\n\nYes = redact permanently now and then save\nNo = save, the marks remain only marks (content readable)\nCancel = do not save',
+    'Keine Suchtreffer zum Schwärzen.': 'No search results to redact.',
+    'Hier gibt es nichts zu entfernen.': 'There is nothing to remove here.',
+    'Keine Treffer zum Markieren.': 'No results to mark.',
+    '%d Treffer markiert.': '%d results marked.',
+    'Alle gespeicherten Daten wurden gelöscht.': 'All stored data has been deleted.',
+    'Neues Dokument': 'New document',
+    'Strg+Z / Strg+Y': 'Ctrl+Z / Ctrl+Y',
+    'Rückgängig / Wiederholen': 'Undo / Redo',
+    'Ausgewähltes Textfeld/Formel bzw. ausgewählten Text kopieren': 'Copy the selected text box/formula or selected text',
+    'Kopiertes Textfeld/Formel bzw. Bild aus der Zwischenablage einfügen': 'Paste the copied text box/formula or image from the clipboard',
+    'Klick, dann tippen': 'Click, then type',
+    'Direkt auf der Seite schreiben (Esc/Klick daneben = fertig)': 'Write directly on the page (Esc/click elsewhere = done)',
+    'Strg+F, F3, Shift+F3': 'Ctrl+F, F3, Shift+F3',
+    'Suchen, nächster/vorheriger Treffer': 'Search, next/previous result',
+    'Auswählen': 'Select',
+    'Doppelklick, Enter': 'Double-click, Enter',
+    'Bearbeiten (Textfeld/Formel)': 'Edit (text box/formula)',
+    'Ausgewähltes Objekt löschen': 'Delete the selected object',
+    'Rand/Ecke ziehen': 'Drag edge/corner',
+    'Grösse ändern': 'Resize',
+    'Pfeiltasten (Shift = 10 pt)': 'Arrow keys (Shift = 10 pt)',
+    'Fein verschieben': 'Move precisely',
+    'Schrift bzw. Bild grösser/kleiner': 'Larger/smaller font or image',
+    'Auswahl aufheben': 'Clear selection',
+    'Strg+Pos1 / Strg+Ende': 'Ctrl+Home / Ctrl+End',
+    'Ganz nach vorne / hinter den Text': 'Bring to front / behind the text',
+    'Strg+Bild↑ / Strg+Bild↓': 'Ctrl+PgUp / Ctrl+PgDn',
+    'Eine Ebene nach vorne / hinten': 'Forward / backward one layer',
+    'Strg+B / Strg+I': 'Ctrl+B / Ctrl+I',
+    'Fett / Kursiv': 'Bold / italic',
+    'Strg+Shift+↑ / ↓': 'Ctrl+Shift+↑ / ↓',
+    'Hoch- / Tiefstellen': 'Superscript / subscript',
+    'Hoch-/Tiefstellen beim Tippen': 'Superscript/subscript while typing',
+    'Strg+L / Strg+R': 'Ctrl+L / Ctrl+R',
+    'Seite drehen': 'Rotate page',
+    'J, über Text ziehen': 'J, drag over text',
+    'Buchstaben zur Schwärzung markieren (zeichengenau, Vorschau)': 'Mark letters for redaction (character-exact, preview)',
+    'Q, Bereich aufziehen': 'Q, drag an area',
+    'Bereich zur Schwärzung markieren (Vorschau)': 'Mark area for redaction (preview)',
+    'Markierte Bereiche endgültig schwärzen': 'Permanently redact marked areas',
+    'Leere Seite einfügen': 'Insert blank page',
+    'Seite nach oben / unten': 'Move page up / down',
+    'Rechtsklick auf Seite (Reiter «Seiten»)': 'Right-click a page («Pages» tab)',
+    'Seite(n) löschen': 'Delete page(s)',
+    'Entf (in der Seitenübersicht)': 'Del (in the page overview)',
+    'Gewählte Seite(n) löschen (mit Rückfrage)': 'Delete selected page(s) (with confirmation)',
+    'Strg+Mausrad, Strg++ / Strg+−': 'Ctrl+mouse wheel, Ctrl++ / Ctrl+−',
+    'Strg+0 / Strg+9': 'Ctrl+0 / Ctrl+9',
+    'Breite / ganze Seite': 'Width / whole page',
+    'Seitenleiste ein/aus': 'Sidebar on/off',
+    'PyMuPDF %s / MuPDF %s (im isolierten PDF-Dienst%s)': 'PyMuPDF %s / MuPDF %s (in the isolated PDF service%s)',
+    'PDF Editor nicht gestartet – Verstösse der Positivliste:\n  ': 'PDF Editor not started – allow-list violations:\n  ',
+    'Der PDF Editor wurde nicht gestartet: Es ist eine nicht zugelassene oder veränderte Programmbibliothek geladen.\n\n%s\n\nBitte das Setup erneut ausführen. Ist die Datei Teil eines Sicherheitsprodukts, kann ein Administrator sie ausdrücklich zulassen (Dokumentation: «DLL-Positivliste»).': 'PDF Editor was not started: an unapproved or modified program library is loaded.\n\n%s\n\nPlease run the setup again. If the file is part of a security product, an administrator can explicitly allow it (documentation: «DLL allow-list»).',
+    'Hinweis (Entwicklung): DLL-Positivliste: %s': 'Hint (development): DLL allow-list: %s',
+    'Sicherheitswarnung: Die interne Netzwerksperre wirkt nicht vollständig (%s).\n\nDer PDF Editor sendet keine Daten; für eine garantierte Sperre bitte die Windows-Firewall-Regel aus der Dokumentation einrichten.': 'Security warning: the internal network block is not fully effective (%s).\n\nPDF Editor sends no data; for a guaranteed block please set up the Windows firewall rule from the documentation.',
+    'FEHLER: %s': 'ERROR: %s',
+    'Seite %d konnte nicht angezeigt werden (beschädigter Inhalt).': 'Page %d could not be displayed (damaged content).',
+    'Ziehen = Grösse ändern': 'Drag = resize',
+    '🛡 GESCHÜTZTE ANSICHT – nur lesen. Bearbeiten ist gesperrt, bis du es ausdrücklich aktivierst. Aktive Inhalte, Links und Anhänge werden nie ausgeführt oder geöffnet.\nGrund: ': '🛡 PROTECTED VIEW – read only. Editing is locked until you explicitly enable it. Active content, links and attachments are never executed or opened.\nReason: ',
+    'Suchen (Strg+F)': 'Search (Ctrl+F)',
+    '↔ Breite': '↔ Width',
+    '⤢ Seite': '⤢ Page',
+    'Aktiv: ': 'Active: ',
+    'geändert': 'modified',
+    '⬛ Anwenden (%d)': '⬛ Apply (%d)',
+    '⬛  %d Bereich(e) zur Schwärzung markiert – noch NICHT geschwärzt. Der markierte Inhalt ist noch vollständig im Dokument.': '⬛  %d area(s) marked for redaction – NOT redacted yet. The marked content is still completely in the document.',
+    '%s\n\nDer PDF-Dienst wurde beendet.': '%s\n\nThe PDF service was terminated.',
+    'Das Bild konnte nicht verarbeitet werden.': 'The image could not be processed.',
+    'Der PDF-Dienst ist nicht verfügbar.': 'The PDF service is not available.',
+    '«%s» ist geschützt. Passwort:': '«%s» is protected. Password:',
+    'Webadresse (Link)': 'Web address (link)',
+    'Gesamtprüfung (PDF-Dienst nicht verfügbar)': 'Final check (PDF service not available)',
+    'Bereinigung nicht bestätigt': 'Sanitizing not confirmed',
+    '… und %d weitere': '… and %d more',
+    'Geschwärzte Begriffe kommen noch vor:\n\n%s\n\nDort ebenfalls entfernen? (empfohlen)': 'Redacted terms still occur:\n\n%s\n\nRemove them there too? (recommended)',
+    'Das Dokument enthält Schwärzungen. Vor der Weitergabe sollten auch versteckte Daten entfernt werden:': 'The document contains redactions. Before sharing, hidden data should also be removed:',
+    'Die Schwärzung ist NICHT vollständig: geschwärzte Inhalte sind noch vorhanden:\n\n%s\n\nTrotzdem mit diesen Resten speichern?': 'The redaction is NOT complete: redacted content is still present:\n\n%s\n\nSave with these remnants anyway?',
+    'Nicht gespeichert – die Schwärzung ist unvollständig.': 'Not saved – the redaction is incomplete.',
+    'Abschlussprüfung (Ergebnis fehlt)': 'Final check (result missing)',
+    'Gespeichert: %s\n\n%s': 'Saved: %s\n\n%s',
+    '«%s» wurde seit dem Öffnen ausserhalb des PDF Editors geändert.\n\nTrotzdem überschreiben? (Mit «Nein» kannst du unter einem anderen Namen speichern.)': '«%s» was changed outside PDF Editor since it was opened.\n\nOverwrite anyway? (With «No» you can save under a different name.)',
+    'Das Dokument enthält Schwärzungen.\n\nEmpfohlen: als NEUE Datei speichern – das Original «%s» bleibt unverändert.\n\nJa = als neue Datei speichern…\nNein = Original überschreiben\nAbbrechen = nicht speichern': 'The document contains redactions.\n\nRecommended: save as a NEW file – the original «%s» stays unchanged.\n\nYes = save as new file…\nNo = overwrite original\nCancel = do not save',
+    'Speichern abgebrochen: %s': 'Saving cancelled: %s',
+    'Speichern abgebrochen: Der geschützte PDF-Dienst ist nicht verfügbar (%s).': 'Saving cancelled: the protected PDF service is not available (%s).',
+    'Speichern nicht möglich: %s': 'Cannot save: %s',
+    'Fehler beim Speichern (%s).': 'Error while saving (%s).',
+    'Passwortschutz beim nächsten Speichern entfernen?': 'Remove password protection on next save?',
+    'Was soll mit %s geschehen?': 'What should happen with %s?',
+    'Grosses Dokument: Es werden weniger Rückgängig-Schritte gespeichert, um Arbeitsspeicher zu sparen.': 'Large document: fewer undo steps are stored to save memory.',
+    '%d Seite(n) eingefügt.': '%d page(s) inserted.',
+    '%d Bild(er) als Seiten eingefügt.': '%d image(s) inserted as pages.',
+    '%d Seite(n) gedreht.': '%d page(s) rotated.',
+    '%d Seite(n) dupliziert.': '%d page(s) duplicated.',
+    '%s löschen?': 'Delete %s?',
+    '%s gelöscht.': '%s deleted.',
+    'Nichts ausgewählt. Seiten löschen: Rechtsklick auf die Seite im Reiter «Seiten» → löschen.': 'Nothing selected. Delete pages: right-click the page in the «Pages» tab → delete.',
+    '%s gelöscht (Strg+Z = rückgängig).': '%s deleted (Ctrl+Z = undo).',
+    'Bildgrösse: %.0f × %.0f pt': 'Image size: %.0f × %.0f pt',
+    'Schriftgrösse %.1f pt – Feld angepasst.': 'Font size %.1f pt – box adjusted.',
+    'Bilder lassen sich noch nicht mit Strg+C kopieren – nur Textfelder und Formeln.': 'Images cannot be copied with Ctrl+C yet – only text boxes and formulas.',
+    'Text kopiert (%d Zeichen).': 'Text copied (%d characters).',
+    'Formularfeld «%s» – klicken zum Ausfüllen': 'Form field «%s» – click to fill in',
+    'Dieser Feldtyp kann hier nicht ausgefüllt werden.': 'This field type cannot be filled in here.',
+    '%s – Kommentar': '%s – comment',
+    'Der Text dieser Seite überschreitet die Schutzgrenzen (extrem zerstückelt oder manipuliert) – Textblöcke sind hier nicht bearbeitbar. Textfelder können weiterhin hinzugefügt werden.': 'The text of this page exceeds the protection limits (extremely fragmented or manipulated) – text blocks cannot be edited here. Text boxes can still be added.',
+    'Textblock gelöscht.': 'Text block deleted.',
+    'Textblock geändert – er ist jetzt ein Textfeld und lässt sich verschieben.': 'Text block changed – it is now a text box and can be moved.',
+    'Textfeld gelöscht.': 'Text box deleted.',
+    'Textfeld geändert.': 'Text box changed.',
+    'Formel skaliert (Schriftgrösse %.1f pt).': 'Formula scaled (font size %.1f pt).',
+    'Bild eingefügt – ziehen = verschieben, Ecke = Grösse, Entf = löschen.': 'Image inserted – drag = move, corner = size, Del = delete.',
+    'Unterschrift eingefügt – ziehen = verschieben, Ecke = Grösse.': 'Signature inserted – drag = move, corner = size.',
+    'Stempel gesetzt – weiter klicken für mehr.': 'Stamp placed – keep clicking for more.',
+    'Alle %d Schwärzungs-Markierungen entfernen? (Es wurde noch nichts geschwärzt.)': 'Remove all %d redaction marks? (Nothing has been redacted yet.)',
+    'Schwärzungs-Markierungen entfernt.': 'Redaction marks removed.',
+    'Endgültig schwärzen': 'Redact permanently',
+    '✓ %d Anmerkung(en)/Formularfeld(er)/Link(s) entfernt': '✓ %d annotation(s)/form field(s)/link(s) removed',
+    '✓ %d Bild(er): Pixel im Bereich entfernt': '✓ %d image(s): pixels in the area removed',
+    '✓ %d Vektorgrafik(en) ragten über die Fläche hinaus und wurden ganz entfernt': '✓ %d vector graphic(s) extended beyond the area and were removed entirely',
+    '✓ %d Alternativtext(e)/versteckte Daten der Seiten entfernt': '✓ %d alternative text(s)/hidden page data removed',
+    '✓ Ausserhalb des Seiteninhalts entfernt: %s': '✓ Removed outside the page content: %s',
+    '⚠ %d Fundstelle(n) der Suchbegriffe sind noch im Seitentext – bitte prüfen!': '⚠ %d occurrence(s) of the search terms are still in the page text – please check!',
+    ' (inkl. %d Anmerkung(en)/Feld(er))': ' (incl. %d annotation(s)/field(s))',
+    'Bereich geschwärzt und geprüft%s.': 'Area redacted and checked%s.',
+    '%d Treffer für «%s» sind jetzt zur Schwärzung markiert (Vorschau, dunkel schraffiert).\n\nJetzt alle %d markierten Bereiche endgültig schwärzen? Der Inhalt wird entfernt – auch aus Metadaten, Lesezeichen, Kommentaren, Formularfeldern, Links und Anhängen.\n\nNein = Markierungen zuerst prüfen (später: «⬛ Anwenden»).': '%d results for «%s» are now marked for redaction (preview, dark hatched).\n\nRedact all %d marked areas permanently now? The content is removed – also from metadata, bookmarks, comments, form fields, links and attachments.\n\nNo = check the marks first (later: «⬛ Apply»).',
+    '%d Treffer markiert – noch NICHT geschwärzt. Endgültig: «⬛ Anwenden» / Strg+Shift+Q.': '%d results marked – NOT redacted yet. Permanently: «⬛ Apply» / Ctrl+Shift+Q.',
+    'Formularfeld «%s» erstellt – im Lesemodus anklicken zum Ausfüllen.': 'Form field «%s» created – click it in reading mode to fill it in.',
+    'Seite %d hat keine Markierungen.': 'Page %d has no marks.',
+    'Wasserzeichen auf %d Seite(n) eingefügt.': 'Watermark added to %d page(s).',
+    'Seitenzahlen auf %d Seite(n) eingefügt.': 'Page numbers added to %d page(s).',
+    '⤒ Ganz nach vorne (vor Text und Textfelder)\tStrg+Pos1': '⤒ Bring to front (above text and text boxes)\tCtrl+Home',
+    '↑ Eine Ebene nach vorne\tStrg+Bild↑': '↑ Forward one layer\tCtrl+PgUp',
+    '↓ Eine Ebene nach hinten\tStrg+Bild↓': '↓ Backward one layer\tCtrl+PgDn',
+    '⤓ Hinter den Text (ganz nach hinten)\tStrg+Ende': '⤓ Behind the text (send to back)\tCtrl+End',
+    'Ein unerwarteter Fehler ist aufgetreten (%s).\n\nDas Programm läuft weiter. Bitte speichere deine Arbeit unter einem neuen Namen.': 'An unexpected error occurred (%s).\n\nThe program keeps running. Please save your work under a new name.',
+    'Sicherheitswarnung: Der Programmordner des PDF Editors ist nicht schreibgeschützt (%s). Andere Programme dieses Benutzers könnten Programmdateien verändern. Bitte mit packaging/linux/install.sh nach /opt/pdf-editor installieren (root-eigen).': 'Security warning: the PDF Editor program folder is not write-protected (%s). Other programs of this user could modify program files. Please install with packaging/linux/install.sh to /opt/pdf-editor (root-owned).',
+    '⚠ Programmordner beschreibbar': '⚠ Program folder writable',
+    'Grösse: %.0f × %.0f pt': 'Size: %.0f × %.0f pt',
+    '%s: Klick = auswählen (Entf = löschen) · %sziehen = verschieben%s': '%s: click = select (Del = delete) · %sdrag = move%s',
+    '%s ausgewählt – Entf = löschen · %sziehen = verschieben · Rand/Ecke = Grösse · + / − = %s · Pfeiltasten = fein verschieben': '%s selected – Del = delete · %sdrag = move · edge/corner = size · + / − = %s · arrow keys = move precisely',
+    'Text einfügen': 'Insert text',
+    'Leere Seite': 'Blank page',
+    'Markierungen weg': 'Remove marks',
+    'Seite %d / %d': 'Page %d / %d',
+    '🖼 Bild…': '🖼 Image…',
+    '📋 Bild aus Zwischenablage (Strg+V)': '📋 Image from clipboard (Ctrl+V)',
+    '✍ Unterschrift…': '✍ Signature…',
+    'Eigener Text…': 'Custom text…',
+    'Eigene Farbe…': 'Custom color…',
+    '%s\n\nDer PDF-Dienst konnte nicht neu gestartet werden (%s). Das Dokument wurde geschlossen; die Datei auf der Festplatte ist unverändert.': '%s\n\nThe PDF service could not be restarted (%s). The document was closed; the file on disk is unchanged.',
+    ' (vorher Frage zum Speichern der Änderungen)': ' (asks first whether to save the changes)',
+    '«%s» kann nicht geöffnet werden.\n\n%s': '«%s» cannot be opened.\n\n%s',
+    'Liste leeren': 'Clear list',
+    'Prüfung der gespeicherten Datei: %s': 'Check of the saved file: %s',
+    'Die Prüfung der gespeicherten Datei ist nicht möglich (Sandbox: %s).': 'The check of the saved file is not possible (sandbox: %s).',
+    'Die gespeicherte Datei enthält noch Inhalte, die beim Bereinigen entfernt werden sollten:\n\n%s\n\nTrotzdem speichern? (Die Datei gilt dann NICHT als bereinigt.)': 'The saved file still contains content that should have been removed when sanitizing:\n\n%s\n\nSave anyway? (The file will then NOT count as sanitized.)',
+    'Die Bereinigung der gespeicherten Datei ist nicht bestätigt. Sie wurde NICHT gespeichert; die vorhandene Datei ist unverändert.': 'Sanitizing of the saved file is not confirmed. It was NOT saved; the existing file is unchanged.',
+    'Die gespeicherte Datei enthält noch geschwärzte Inhalte (%s). Sie wurde NICHT gespeichert; die vorhandene Datei ist unverändert.': 'The saved file still contains redacted content (%s). It was NOT saved; the existing file is unchanged.',
+    'Die gespeicherte Datei konnte nicht vollständig geprüft werden (%s). Sie wurde NICHT gespeichert; die vorhandene Datei ist unverändert.': 'The saved file could not be checked completely (%s). It was NOT saved; the existing file is unchanged.',
+    'Die Begriffe konnten nicht überall entfernt werden. Es wurde nichts geändert.': 'The terms could not be removed everywhere. Nothing was changed.',
+    'Speichern abgebrochen: %s\n\nDie vorhandene Datei wurde nicht verändert.': 'Saving cancelled: %s\n\nThe existing file was not changed.',
+    'Gespeichert: %s\n\nVorher: %.1f MB\nNachher: %.1f MB (%d %% kleiner)': 'Saved: %s\n\nBefore: %.1f MB\nAfter: %.1f MB (%d %% smaller)',
+    '%d Datei(en) existieren bereits im Zielordner (z. B. «%s»).\n\nÜberschreiben?': '%d file(s) already exist in the target folder (e.g. «%s»).\n\nOverwrite?',
+    'PDF hier einfügen…': 'Insert PDF here…',
+    '%s – Seite %d': '%s – page %d',
+    'Das ausgewählte %s ist nicht sichtbar (Seite %d) – nichts gelöscht.': 'The selected %s is not visible (page %d) – nothing deleted.',
+    '%s kopiert – Strg+V fügt es ein.': '%s copied – Ctrl+V pastes it.',
+    'Der Text dieser Seite konnte nicht ausgewertet werden – Textblöcke sind hier nicht bearbeitbar.': 'The text of this page could not be analyzed – text blocks cannot be edited here.',
+    'An dieser Stelle wurde kein bearbeitbarer Text gefunden. (Gescannte PDFs enthalten Bilder statt Text.)': 'No editable text was found here. (Scanned PDFs contain images instead of text.)',
+    'Hinweis: Die Schrift enthält nicht alle Zeichen (%s) – Doppelklick auf das Feld, um eine andere Schrift zu wählen.': 'Note: the font does not contain all characters (%s) – double-click the box to choose another font.',
+    'Feld angepasst – der Text braucht %.0f pt Höhe, das Feld wurde entsprechend verlängert.': 'Box adjusted – the text needs %.0f pt of height, the box was extended accordingly.',
+    'Feldgrösse geändert (%.0f × %.0f pt%s).': 'Box size changed (%.0f × %.0f pt%s).',
+    'Nicht markiert.\n\n%s': 'Not marked.\n\n%s',
+    '%d markierte(n) Bereich(e) auf %d Seite(n) endgültig schwärzen?\n\nDer Inhalt wird aus dem Dokument ENTFERNT – nicht nur überdeckt:\n• Text, auch unsichtbarer Text und Texterkennungs-Schichten\n• Bildpixel im Bereich\n• Vektorgrafiken im Bereich (ragen sie hinaus: ganz)\n• Kommentare, Anmerkungen, Formularfelder und Links, die den Bereich berühren\n• Alternativtexte, Vorschaubild und private Daten der betroffenen Seiten%s\n\nDanach wird jede Seite geprüft. In der Datei wird es beim Speichern endgültig (die Datei wird vollständig neu geschrieben und nochmals geprüft); bis dahin ist Strg+Z möglich.': 'Permanently redact %d marked area(s) on %d page(s)?\n\nThe content is REMOVED from the document – not just covered:\n• Text, including invisible text and OCR layers\n• Image pixels in the area\n• Vector graphics in the area (if they extend beyond: entirely)\n• Comments, annotations, form fields and links touching the area\n• Alternative texts, thumbnail and private data of the affected pages%s\n\nThen every page is checked. In the file it becomes final when saving (the file is rewritten completely and checked again); until then Ctrl+Z is possible.',
+    '📋 Bild aus Zwischenablage einfügen': '📋 Paste image from clipboard',
+    'Text hier hinzufügen…': 'Add text here…',
+    'Formel hier einfügen…': 'Insert formula here…',
+    'Notiz hier hinzufügen…': 'Add note here…',
+    ' 0 Treffer': ' 0 results',
+    ', ohne PDF-JavaScript': ', without PDF JavaScript',
+    ', MIT PDF-JavaScript – nur Entwicklung': ', WITH PDF JavaScript – development only',
+    'Geschwärzte Fläche': 'Redacted area',
+    'den %d PDFs': 'the %d PDFs',
+    '«%s» wird nicht eingefügt:\n%s': '«%s» is not inserted:\n%s',
+    '🗑 %s löschen': '🗑 Delete %s',
+    'Diese Schwärzungs-Markierung entfernen': 'Remove this redaction mark',
+    'Kommentar bearbeiten…': 'Edit comment…',
+    'Schrift grösser (+)': 'Larger font (+)',
+    'Schrift kleiner (−)': 'Smaller font (−)',
+    '🗑 Löschen (Entf)': '🗑 Delete (Del)',
+    'Diesen Textblock bearbeiten…': 'Edit this text block…',
+    'Sehr viele Treffer – nur die ersten %d werden angezeigt.': 'Very many results – only the first %d are shown.',
+    ' · Rand/Ecke = Grösse': ' · edge/corner = size',
+    'Schrift grösser/kleiner': 'Larger/smaller font',
+    'grösser/kleiner': 'larger/smaller',
+    '⬛ Markierte Bereiche endgültig schwärzen… (%d)': '⬛ Permanently redact marked areas… (%d)',
+    '✎ Textfeld bearbeiten…': '✎ Edit text box…',
+    '✎ Formel bearbeiten…': '✎ Edit formula…',
+    'Grösser (+)': 'Larger (+)',
+    'Kleiner (−)': 'Smaller (−)',
+    ', Schrift %.1f pt': ', font %.1f pt',
+    '\n• Begriff(e) %s auch in Metadaten, Lesezeichen, Kommentaren, Feldern, Links und Anhängen': '\n• Term(s) %s also in metadata, bookmarks, comments, fields, links and attachments',
+    'Hochzahl – beliebig: x^y, x^{n+1}, e^{-x}': 'Superscript – any: x^y, x^{n+1}, e^{-x}',
+    'Tiefzahl – beliebig: a_n, a_{ij}, x_{i+1}': 'Subscript – any: a_n, a_{ij}, x_{i+1}',
+    'Tief- und Hochzahl: x_i^2, x_{n}^{k}': 'Subscript and superscript: x_i^2, x_{n}^{k}',
+    'n-te Wurzel': 'nth root',
+    'kleiner gleich': 'less than or equal',
+    'grösser gleich': 'greater than or equal',
+    'ungefähr': 'approximately',
+    'Element von': 'element of',
+    'partielle Ableitung': 'partial derivative',
+    'normaler Text in der Formel': 'normal text in the formula',
+    'Matrix / Vektor (auch bmatrix, vmatrix, cases)': 'Matrix / vector (also bmatrix, vmatrix, cases)',
+    'Dach (auch \\bar, \\vec, \\tilde, \\dot)': 'Hat (also \\bar, \\vec, \\tilde, \\dot)',
+    'ZUR INFO': 'FOR INFORMATION',
+    'Alle Seiten': 'All pages',
+    'Aktuelle / ausgewählte Seite(n)': 'Current / selected page(s)',
+    'Unten mittig': 'Bottom center',
+    'Unten rechts': 'Bottom right',
+    'Unten links': 'Bottom left',
+    'Oben mittig': 'Top center',
+    'Oben rechts': 'Top right',
+    'Oben links': 'Top left',
+    'Mehrzeiliges Textfeld': 'Multi-line text box',
+    'Kontrollkästchen': 'Checkbox',
+    'Auswahlliste (Dropdown)': 'Selection list (dropdown)',
+    'Farbe wählen': 'Choose color',
+    'Fett (Strg+B)': 'Bold (Ctrl+B)',
+    'Kursiv (Strg+I)': 'Italic (Ctrl+I)',
+    'Hochgestellt – beliebiger Text (Strg+Shift+↑)\nText markieren + Knopf, oder Knopf + weiterschreiben': 'Superscript – any text (Ctrl+Shift+↑)\nSelect text + button, or button + keep typing',
+    'Tiefgestellt – beliebiger Text (Strg+Shift+↓)\nText markieren + Knopf, oder Knopf + weiterschreiben': 'Subscript – any text (Ctrl+Shift+↓)\nSelect text + button, or button + keep typing',
+    'Schnelleingabe mit ^ und _': 'Quick input with ^ and _',
+    'Direkt im Text tippen:\n  x^y   x^12   e^-x   →  hochgestellt bis zum Leerzeichen\n  a_n   a_i2         →  tiefgestellt bis zum Leerzeichen\n  x^{a + b}   a_{n+1}  →  bis zur Klammer } (auch mit Leerzeichen)\n  ^^ bzw. __         →  das Zeichen selbst\nGilt auch beim Einfügen von Text wie x^{2} oder a_{ij}.': 'Direct typing in the text:\n  x^y   x^12   e^-x   →  superscript up to the space\n  a_n   a_i2         →  subscript up to the space\n  x^{a + b}   a_{n+1}  →  up to the closing brace } (spaces allowed)\n  ^^ or __         →  the character itself\nAlso applies when pasting text like x^{2} or a_{ij}.',
+    'Beliebiger Text – alle Sprachen und Sonderzeichen möglich (z. B. € ✓ → 中文 العربية Ελληνικά 😀).\nHoch-/Tiefstellen beliebig: x^y  x^{n+1}  a_n  a_{i,j}  e^-x  (Leerzeichen beendet)': 'Any text – all languages and special characters possible (e.g. € ✓ → 中文 العربية Ελληνικά 😀).\nAny superscript/subscript: x^y  x^{n+1}  a_n  a_{i,j}  e^-x  (a space ends it)',
+    'Grösse:': 'Size:',
+    'Danach mit der Maus: Klick = auswählen, ziehen = verschieben, Rand/Ecke = breiter/länger, Doppelklick = wieder bearbeiten, Entf = löschen.': 'Afterwards with the mouse: click = select, drag = move, edge/corner = wider/longer, double-click = edit again, Del = delete.',
+    'Beispiel:  s = \\frac{4.08 - 2.24}{4.08} \\approx 0.45     oder     \\mu_1 = (3, 0)     oder     a^2 + b^2 = c^2': 'Example:  s = \\frac{4.08 - 2.24}{4.08} \\approx 0.45     or     \\mu_1 = (3, 0)     or     a^2 + b^2 = c^2',
+    'Hochzahl  x^y  x^{n+1}   ·   Tiefzahl  a_n  a_{ij}   ·   Bruch  \\frac{a}{b}   ·   Wurzel  \\sqrt{x}   ·   Klammern  \\left( … \\right)   ·   Text  \\text{…}   ·   neue Zeile  \\\\   ·   Abstand  \\,  \\quad  (Leerzeichen setzt die Formel selbst)': 'Superscript  x^y  x^{n+1}   ·   Subscript  a_n  a_{ij}   ·   Fraction  \\frac{a}{b}   ·   Root  \\sqrt{x}   ·   Brackets  \\left( … \\right)   ·   Text  \\text{…}   ·   new line  \\\\   ·   Spacing  \\,  \\quad  (the formula sets spaces itself)',
+    'Kommentar eingeben…': 'Enter comment…',
+    'Hier unterschreiben (mit Maus, Stift oder Touch)': 'Sign here (with mouse, pen or touch)',
+    'Löschen': 'Clear',
+    'Bild laden…': 'Load image…',
+    'Für später speichern (verschlüsselt)': 'Save for later (encrypted)',
+    'Unterschrift als Bild': 'Signature as image',
+    'Bilder (*.png *.jpg *.jpeg *.bmp *.gif)': 'Images (*.png *.jpg *.jpeg *.bmp *.gif)',
+    'Wasserzeichen hinzufügen': 'Add watermark',
+    ' % Deckkraft': ' % opacity',
+    'Hinter dem Seiteninhalt (Text bleibt gut lesbar)': 'Behind the page content (text stays readable)',
+    'Hinzufügen': 'Add',
+    'Seitenzahlen / Kopf- und Fusszeile': 'Page numbers / header and footer',
+    'Seite {n} von {total}': 'Page {n} of {total}',
+    '{n} = Seitenzahl, {total} = Gesamtzahl, {datum} = heutiges Datum, {datei} = Dateiname': "{n} = page number, {total} = total count, {datum} = today's date, {datei} = file name",
+    ' pt Rand': ' pt margin',
+    'Erste Seite auslassen (z. B. Deckblatt)': 'Skip first page (e.g. cover page)',
+    'Zählung:': 'Numbering:',
+    'Mit Passwort schützen': 'Protect with password',
+    'Passwort zum Öffnen:': 'Password to open:',
+    'optional – nötig, damit Einschränkungen wirken': 'optional – required for restrictions to take effect',
+    'Drucken erlauben': 'Allow printing',
+    'Text kopieren erlauben': 'Allow copying text',
+    'Bearbeiten und Kommentieren erlauben': 'Allow editing and commenting',
+    'Geschützte Kopie speichern…': 'Save protected copy…',
+    'Formularfeld hinzufügen': 'Add form field',
+    'Optionen mit ; trennen, z. B. Ja;Nein;Vielleicht': 'Separate options with ;, e.g. Yes;No;Maybe',
+    'Schriftgrösse:': 'Font size:',
+    'Datenschutz & gespeicherte Daten': 'Privacy & stored data',
+    'Der PDF Editor arbeitet vollständig offline: Er sendet keine Daten, hat keine Telemetrie und prüft nicht automatisch auf Updates.\n\nLokal gespeichert wird nur Folgendes:': 'PDF Editor works completely offline: it sends no data, has no telemetry and does not check for updates automatically.\n\nOnly the following is stored locally:',
+    'Verlauf löschen': 'Clear history',
+    'Zuletzt geöffnete Dateien:': 'Recently opened files:',
+    'Verlauf führen': 'Keep history',
+    'Unterschrift löschen': 'Delete signature',
+    'Alles löschen und zurücksetzen': 'Delete everything and reset',
+    '0 Einträge': '0 entries',
+    'Tastenkürzel': 'Keyboard shortcuts',
+    '🔍 Suchen, z. B. «Seite» oder «Strg+S»…': '🔍 Search, e.g. «Page» or «Ctrl+S»…',
+    'Dokumenteigenschaften und XMP-Metadaten': 'Document properties and XMP metadata',
+    'Titel, Autor, Stichwörter, Programm, Erstellungsdaten …': 'Title, author, keywords, program, creation dates …',
+    'JavaScript und automatische Aktionen': 'JavaScript and automatic actions',
+    'Aktionen beim Öffnen, Programmstart, Formular-Übermittlung, Sprünge in andere Dateien': 'Actions on open, program start, form submission, jumps to other files',
+    'Eingebettete Dateien und Dateianhänge': 'Embedded files and attachments',
+    'Angehängte Dateien werden vom PDF Editor nie geöffnet; ihr Inhalt kann nicht geprüft werden': 'Attached files are never opened by PDF Editor; their content cannot be checked',
+    'Gespeicherte Miniaturansichten der Seiten (können alten Inhalt zeigen)': 'Stored page thumbnails (may show old content)',
+    'Alle Links': 'All links',
+    'Webadressen und Sprünge – nur wählen, wenn Links nicht gebraucht werden': 'Web addresses and jumps – only choose if links are not needed',
+    'Unsichtbarer Text': 'Invisible text',
+    'z. B. Texterkennung (OCR) bei gescannten Seiten – danach ist der Scan nicht mehr durchsuchbar': 'e.g. text recognition (OCR) on scanned pages – afterwards the scan is no longer searchable',
+    'Nicht bereinigen': 'Do not sanitize',
+    '  Farbe:': '  Color:',
+    'Schrift automatisch verkleinern, wenn der Text nicht ins Feld passt': 'Shrink text automatically if it does not fit in the box',
+    'Text löschen': 'Delete text',
+    'Der Text ist zu lang (höchstens %d Zeichen).': 'The text is too long (at most %d characters).',
+    'Vorschau erscheint hier': 'Preview appears here',
+    '(keine Vorschau)': '(no preview)',
+    'Gespeicherte Unterschrift verwenden': 'Use saved signature',
+    'Für später speichern (im Schlüsselbund)': 'Save for later (in the keychain)',
+    'Wird im Schlüsselbund deines Benutzerkontos gespeichert (KWallet, GNOME-Schlüsselbund …) und kann unter Datei → Datenschutz gelöscht werden.': 'Stored in the keychain of your user account (KWallet, GNOME Keyring …) and can be deleted under File → Privacy.',
+    'Bitte zuerst unterschreiben oder ein Bild laden.': 'Please sign first or load an image.',
+    'Platzhalter: {n}  {total}  {datum}  {datei}': 'Placeholders: {n}  {total}  {datum}  {datei}',
+    'Beginnen mit:': 'Start with:',
+    'Verschlüsselung: AES-256. Das Passwort kann nicht wiederhergestellt werden!': 'Encryption: AES-256. The password cannot be recovered!',
+    'Bitte ein Passwort eingeben.': 'Please enter a password.',
+    'Die Passwörter stimmen nicht überein.': 'The passwords do not match.',
+    '%d Einträge': '%d entries',
+    'Design, Farben, Linienstärke': 'Design, colors, line width',
+    'Verlauf, gespeicherte Unterschrift und alle Einstellungen löschen?': 'Delete history, saved signature and all settings?',
+    '   Hintergrund:': '   Background:',
+    'Die Formel kann nicht gesetzt werden.': 'The formula cannot be set.',
+    '…oder neu unterschreiben:': '…or sign anew:',
+    'Nicht verfügbar: Unter Linux braucht das Speichern einen Schlüsselbund (Secret Service) und das Programm «secret-tool» (Paket libsecret-tools bzw. libsecret). Ohne Schlüsselbund wird nichts gespeichert.': 'Not available: on Linux, saving needs a keychain (Secret Service) and the program «secret-tool» (package libsecret-tools or libsecret). Without a keychain nothing is saved.',
+    'Wird verschlüsselt nur für dein Windows-Konto gespeichert und kann unter Datei → Datenschutz gelöscht werden.': 'Stored encrypted for your Windows account only and can be deleted under File → Privacy.',
+    'gespeichert (Schlüsselbund)': 'saved (keychain)',
+    'gespeichert (verschlüsselt)': 'saved (encrypted)',
+    'Speicherorte:\n• Einstellungen: Registry HKEY_CURRENT_USER\\Software\\Timo\\PDF Editor\n• Dateien: %s': 'Storage locations:\n• Settings: registry HKEY_CURRENT_USER\\Software\\Timo\\PDF Editor\n• Files: %s',
+    'Speicherorte:\n• Einstellungen: %s\n• Dateien: %s\n• Unterschrift: Schlüsselbund (Secret Service), sofern verfügbar': 'Storage locations:\n• Settings: %s\n• Files: %s\n• Signature: keychain (Secret Service), if available',
+    'Gefunden: ': 'Found: ',
+    'Weitere Farben…': 'More colors…',
+    'Diese Zeichen kann keine installierte Schrift darstellen: ': 'No installed font can display these characters: ',
+    'Die Unterschrift konnte nicht verschlüsselt gespeichert werden und wird deshalb nicht gespeichert.': 'The signature could not be stored encrypted and is therefore not saved.',
+    'Notiz löschen': 'Delete note',
+    '\n\nUnter Linux: Ist der Schlüsselbund gesperrt oder nicht vorhanden? (KWallet, GNOME-Schlüsselbund)': '\n\nOn Linux: is the keychain locked or missing? (KWallet, GNOME Keyring)',
+    'Eine Klammer «{» wird nicht geschlossen.': 'A bracket «{» is not closed.',
+    'Die Formel ist zu tief verschachtelt.': 'The formula is nested too deeply.',
+    'Nach \\text wird «{» erwartet.': '«{» is expected after \\text.',
+    'Nach \\left bzw. \\right fehlt die Klammer.': 'The bracket after \\left or \\right is missing.',
+    '\\end ohne passendes \\begin.': '\\end without matching \\begin.',
+    '\\right ohne passendes \\left.': '\\right without matching \\left.',
+    'Unbekannter Befehl «\\%s».': 'Unknown command «\\%s».',
+    'Unerwartetes Zeichen «%s» (Position %d).': 'Unexpected character «%s» (position %d).',
+    'Die Formel ist zu lang (höchstens %d Zeichen).': 'The formula is too long (at most %d characters).',
+    'Hier wird «{» erwartet (Position %d).': '«{» is expected here (position %d).',
+    'Unbekannte Umgebung «%s» (erlaubt: %s).': 'Unknown environment «%s» (allowed: %s).',
+    'Zu viele schliessende Klammern «}» (Position %d).': 'Too many closing braces «}» (position %d).',
+    'Nach «%s» fehlt etwas.': 'Something is missing after «%s».',
+    'Die Matrix ist zu gross (höchstens %d Zeilen, %d Spalten).': 'The matrix is too large (at most %d rows, %d columns).',
+    '«[» bei \\sqrt wird nicht geschlossen.': '«[» after \\sqrt is not closed.',
+    'Nach \\%s fehlt das Zeichen.': 'The character after \\%s is missing.',
+    'Nach \\%s fehlt der Inhalt.': 'The content after \\%s is missing.',
+    'Zu \\left fehlt das passende \\right.': 'The matching \\right for \\left is missing.',
+    'Nach «%s» fehlt etwas (Position %d).': 'Something is missing after «%s» (position %d).',
+    'Doppelte Hochzahl – mit {…} gruppieren, z. B. x^{ab}.': 'Double superscript – group with {…}, e.g. x^{ab}.',
+    'Doppelte Tiefzahl – mit {…} gruppieren, z. B. x_{ab}.': 'Double subscript – group with {…}, e.g. x_{ab}.',
+    'Zu \\begin{%s} fehlt das \\end{%s}.': 'The \\end{%s} for \\begin{%s} is missing.',
+    '\\begin{%s} wird nicht mit \\end{%s} geschlossen.': '\\begin{%s} is not closed with \\end{%s}.',
+    'Klassisch (bisherige Oberfläche)': 'Classic (previous interface)',
+    'Zwei Werkzeugleisten oben, Seitenleiste links.': 'Two toolbars at the top, sidebar on the left.',
+    'Zwei Werkzeugleisten oben (Seitenleiste links)': 'Two toolbars at the top (sidebar on the left)',
+    'Die bisherige Oberfläche: Menü, Werkzeugleisten, Seitenleiste.': 'The previous interface: menu, toolbars, sidebar.',
+    'Büro-Leiste mit Reitern': 'Office ribbon with tabs',
+    'Reiter Lesen · Bearbeiten · Kommentieren · Seiten · Schützen, grosse Knöpfe.': 'Tabs Read · Edit · Comment · Pages · Protect, large buttons.',
+    'Werkzeugleiste links + Eigenschaften': 'Toolbar on the left + properties',
+    'Senkrechte Werkzeugleiste und rechts ein Eigenschaften-Bereich.': 'Vertical toolbar and a properties panel on the right.',
+    'Kompakt mit Befehlssuche': 'Compact with command search',
+    'Kompakte Leiste mit Tastenbuchstaben, Befehlssuche mit Strg+K.': 'Compact bar with key letters, command search with Ctrl+K.',
+    'Pillen – Limette': 'Pills – Lime',
+    'Runde, schwebende Leisten in Limette; Betriebsarten unten.': 'Round, floating bars in lime; modes at the bottom.',
+    'Pillen – Rosa': 'Pills – Pink',
+    'Runde, schwebende Leisten in Rosa und Lila.': 'Round, floating bars in pink and purple.',
+    'Markierung': 'Highlight',
+    'Unterstrichen': 'Underlined',
+    'Durchgestrichen': 'Struck out',
+    'Wellenlinie': 'Squiggly',
+    'Notiz': 'Note',
+    'Textkommentar': 'Text comment',
+    'Freihand': 'Freehand',
+    'Rechteck': 'Rectangle',
+    'Ellipse': 'Ellipse',
+    'Linie': 'Line',
+    'Polygon': 'Polygon',
+    'Polylinie': 'Polyline',
+    'Dateianhang': 'File attachment',
+    'Formel': 'Formula',
+    'Markieren': 'Highlight',
+    'Unterstreichen': 'Underline',
+    'Durchstreichen': 'Strike out',
+    'Pfeil': 'Arrow',
+    'Unterschrift': 'Signature',
+    'Stempel': 'Stamp',
+    'Gelb': 'Yellow',
+    'Blau': 'Blue',
+    'Orange': 'Orange',
+    'Rot': 'Red',
+    'Schwarz': 'Black',
+    'Violett': 'Purple',
+    'Bild': 'Image',
+    'Textfeld': 'Text box',
+    'Seiten': 'Pages',
+    'Lesezeichen': 'Bookmarks',
+    'Kommentare': 'Comments',
+    'Neu': 'New',
+    'Speichern': 'Save',
+    'Wiederholen': 'Redo',
+    'Verkleinern': 'Zoom out',
+    'Suchen': 'Search',
+    'Datei': 'File',
+    'Werkzeuge': 'Tools',
+    'Lesen': 'Read',
+    'Bearbeiten': 'Edit',
+    'Kommentieren': 'Comment',
+    'Text': 'Text',
+    'Auswahl': 'Select',
+    'Textfarbe': 'Text color',
+    'Zeichnen': 'Draw',
+    '&Datei': '&File',
+    '&Bearbeiten': '&Edit',
+    '&Seiten': '&Pages',
+    '&Werkzeuge': '&Tools',
+    '&Ansicht': '&View',
+    'Design': 'Design',
+    '&Hilfe': '&Help',
+    'Farbe': 'Color',
+    'Abbrechen': 'Cancel',
+    'Komprimierung:': 'Compression:',
+    'Seiten:': 'Pages:',
+    'Stempeltext:': 'Stamp text:',
+    'Feld': 'Field',
+    'Hell': 'Light',
+    'Dunkel': 'Dark',
+    'Schrift': 'Font',
+    'Unbenannt': 'Untitled',
+    'Beenden': 'Exit',
+    'Kommentarliste': 'Comment list',
+    'Markierungsfarbe': 'Highlight color',
+    'Stiftfarbe': 'Pen color',
+    'Passwort': 'Password',
+    'Dokument': 'Document',
+    'Formular': 'Form',
+    'Entfernt.': 'Removed.',
+    'Öffnen': 'Open',
+    'Drucken': 'Print',
+    'Klick': 'Click',
+    'Entf': 'Del',
+    'Ziehen': 'Drag',
+    'Verschieben': 'Move',
+    'Ansicht': 'View',
+    'Zoomen': 'Zoom',
+    'Seite': 'Page',
+    'Formen': 'Shapes',
+    'Drehen': 'Rotate',
+    'Wasserzeichen': 'Watermark',
+    'Seitenzahlen': 'Page numbers',
+    'Anwenden': 'Apply',
+    'Bereinigen': 'Sanitize',
+    'Anmerkung': 'Annotation',
+    'Originalbild': 'Original image',
+    'Kopieren': 'Copy',
+    'Entfernen': 'Remove',
+    'Seitentext': 'Page text',
+    'Bruch': 'Fraction',
+    'Wurzel': 'Root',
+    'Summe': 'Sum',
+    'Integral': 'Integral',
+    'Produkt': 'Product',
+    'Grenzwert': 'Limit',
+    'Malpunkt': 'Multiplication dot',
+    'Grad': 'Degree',
+    'Dunkelgrau': 'Dark gray',
+    'Weiss': 'White',
+    'Hellblau': 'Light blue',
+    'Hellgelb': 'Light yellow',
+    'Schrift:': 'Font:',
+    'Ausrichtung:': 'Alignment:',
+    'Übernehmen': 'Apply',
+    'Platzieren': 'Place',
+    'Text:': 'Text:',
+    'Aussehen:': 'Appearance:',
+    'Position:': 'Position:',
+    'Wiederholen:': 'Repeat:',
+    'Berechtigungs-Passwort:': 'Permissions password:',
+    'Typ:': 'Type:',
+    'Feldname:': 'Field name:',
+    'Vorgabewert:': 'Default value:',
+    'Optionen:': 'Options:',
+    'Unterschrift:': 'Signature:',
+    'Einstellungen:': 'Settings:',
+    'Schliessen': 'Close',
+    'Vorschaubilder': 'Thumbnails',
+    'Einstellungen': 'Settings',
+    'Keine': 'None',
+    'Links': 'Left',
+    'Zentriert': 'Centered',
+    'Rechts': 'Right',
+    'Feld:': 'Field:',
+    'Farbe:': 'Color:',
+    'Winkel:': 'Angle:',
+    'Bereich': 'Area',
+    'Taste': 'Key',
+    'Funktion': 'Function',
+    'Farbmodus:': 'Color mode:',
+    'Rahmen:': 'Frame:',
+    'Klassisch': 'Classic',
+    'Reiter': 'Tabs',
+    'Seitenleiste': 'Sidebar',
+    'Befehlssuche': 'Command search',
+    'Pillen': 'Pills',
+    'Hell und dunkel': 'Light and dark',
+    'Sprache': 'Language',
+    'Deutsch': 'German',
+    'English': 'English',
+}
+
+
+def _elide_words(fm, text, width):
+    """Text auf die Breite kürzen, aber nur an Wortgrenzen (mit «…»), nie mitten im Wort."""
+    if fm.horizontalAdvance(text) <= width:
+        return text
+    words = text.split(" ")
+    while len(words) > 1:
+        words.pop()
+        s = " ".join(words).rstrip(" /-·,") + " …"
+        if fm.horizontalAdvance(s) <= width:
+            return s
+    return fm.elidedText(text, Qt.ElideRight, width)
+
+
+class SuggestDelegate(QStyledItemDelegate):
+    """Zeile wie ein Suchvorschlag: Titel (markiert fett) · muted Zusatz, optional rechts ein Kurzbefehl.
+    Rollen: UserRole+1 Titel, +2 Zusatz, +3 Kurzbefehl.  two_line=True: Zusatz in einer zweiten Zeile."""
+
+    def __init__(self, parent, two_line=False, sync=None):
+        super().__init__(parent)
+        self.two_line = two_line
+        self.sync = sync              # Befehlsliste: () -> (Schrift des Suchfelds, Höhe des Suchfelds); sonst None
+
+    def _row_h(self):
+        return (self.sync()[1] + 4) if self.sync else (58 if self.two_line else 44)
+
+    def sizeHint(self, opt, index):
+        if index.data(Qt.UserRole + 4) == "h":
+            return QSize(opt.rect.width(), 30)
+        return QSize(opt.rect.width(), self._row_h())
+
+    def paint(self, p, opt, index):
+        c = COLORS or LIGHT
+        if index.data(Qt.UserRole + 4) == "h":                 # Gruppenkopf («Befehle», «Im Dokument»)
+            p.save()
+            f = QFont(opt.font)
+            f.setBold(True)
+            f.setPointSizeF(f.pointSizeF() * 0.9)
+            p.setFont(f)
+            p.setPen(QColor(c["muted"]))
+            p.drawText(opt.rect.adjusted(18, 6, 0, 0), Qt.AlignVCenter | Qt.AlignLeft,
+                       str(index.data(Qt.UserRole + 1)).upper())
+            p.restore()
+            return
+        sel = bool(opt.state & QStyle.State_Selected)
+        r = opt.rect.adjusted(2, 2, -2, -2)
+        rad = r.height() / 2 if self.sync else 14      # Befehlsliste: so rund wie das Suchfeld
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if sel:
+            p.setBrush(QColor(c["checked_bg"]))
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(r, rad, rad)
+        elif opt.state & QStyle.State_MouseOver:
+            p.setBrush(QColor(c["panel"]))
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(r, rad, rad)
+        title, meta, key = (index.data(Qt.UserRole + k) or "" for k in (1, 2, 3))
+        on = bool(opt.state & QStyle.State_Enabled)
+        fg = QColor(c["checked_text"] if sel else (c["text"] if on else c["disabled"]))
+        mu = QColor(c["checked_text"] if sel else c["muted"])
+        f = QFont(self.sync()[0] if self.sync else opt.font)      # Befehlsliste: Schrift wie im Suchfeld
+        if not self.sync:
+            f.setPointSizeF(f.pointSizeF() * 1.1)
+        f.setBold(sel)
+        x = r.x() + 16
+        right = r.right() - 14
+        if key:
+            kf = QFont(self.sync()[0] if self.sync else opt.font)
+            p.setFont(kf)
+            kw = p.fontMetrics().horizontalAdvance(key)
+            p.setPen(mu)
+            p.drawText(QRect(right - kw, r.y(), kw, r.height()), Qt.AlignVCenter | Qt.AlignRight, key)
+            right -= kw + 14
+        p.setFont(f)
+        fm = p.fontMetrics()
+        if self.two_line:
+            p.setPen(fg)
+            p.drawText(QRect(x, r.y() + 6, right - x, 24), Qt.AlignVCenter | Qt.AlignLeft,
+                       fm.elidedText(title, Qt.ElideRight, right - x))
+            f.setBold(False)
+            f.setPointSizeF(opt.font.pointSizeF())
+            p.setFont(f)
+            p.setPen(mu)
+            p.drawText(QRect(x, r.y() + 28, right - x, 22), Qt.AlignVCenter | Qt.AlignLeft,
+                       p.fontMetrics().elidedText(meta, Qt.ElideRight, right - x))
+        else:
+            # Der Befehlsname bekommt den Platz (nie mitten im Wort gekürzt); der Menüpfad kommt kleiner dahinter
+            room = right - x
+            title = _elide_words(fm, title, room)
+            tw = min(fm.horizontalAdvance(title), room)
+            p.setPen(fg)
+            p.drawText(QRect(x, r.y(), tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft, title)
+            if meta and room - tw > 40:
+                f.setBold(False)
+                f.setPointSizeF(max(6.0, f.pointSizeF() * 0.85))
+                p.setFont(f)
+                p.setPen(mu)
+                m = "  ·  " + meta
+                p.drawText(QRect(x + tw, r.y(), room - tw, r.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                           p.fontMetrics().elidedText(m, Qt.ElideRight, room - tw))
+        p.restore()
