@@ -36,6 +36,22 @@ DESIGNS = [
     ("pink", "Pillen – Rosa", "Runde, schwebende Leisten in Rosa und Lila."),
 ]
 DESIGN_KEYS = tuple(d[0] for d in DESIGNS)
+# Gespeicherte Namen (Text, kein Index): Registry-Wert «oberflaeche»
+DESIGN_NAMES = {"classic": "klassisch", "ribbon": "bueroleiste", "sidebar": "werkzeugleiste", "palette": "kompakt",
+                "lime": "limette", "pink": "rosa"}
+
+
+def design_from_setting(settings):
+    """Zuletzt gespeicherte Oberfläche (Wert «oberflaeche»); älterer Wert «design» wird übernommen.
+    Unbekannt oder fehlend -> klassisch."""
+    by_name = {v: k for k, v in DESIGN_NAMES.items()}
+    val = str(settings.value("oberflaeche", "") or "").strip().lower()
+    if val in by_name:
+        return by_name[val]
+    old = str(settings.value("design", "") or "").strip()
+    if old == "lime_dark":
+        return "lime"
+    return old if old in DESIGN_KEYS else "classic"
 PILL_DESIGNS = ("lime", "pink")
 # Farbfamilien der Pillen-Designs (je hell und dunkel; Hell/Dunkel/System wählt die Einstellung)
 PILL_COLORS = {

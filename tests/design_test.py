@@ -38,7 +38,7 @@ if shots:
 
 for key, _, _ in theme.DESIGNS:
     w.set_design(key); QTest.qWait(150)
-    ok = w.design == key and w.settings.value("design") == key
+    ok = w.design == key and w.settings.value("oberflaeche") == theme.DESIGN_NAMES[key]
     shared = w.search_edit.parent() is not None
     check("Design %s: aufgebaut, gespeichert" % key, ok and shared)
     w.choose_tool(pe.T_HIGHLIGHT); QTest.qWait(30)

@@ -1969,13 +1969,9 @@ class MainWindow(QMainWindow):
         cv.addLayout(self.bottom_lay)
         self.setCentralWidget(central)
         self._chrome_tbs, self._chrome_widgets, self._chrome_sb, self.cw = [], [], [], {}
-        self.design = self.settings.value("design", "classic")
-        if self.design == "lime_dark":                  # frühere Fassung: «Limette dunkel» = Limette + Dunkel
-            self.design = "lime"
+        self.design = theme.design_from_setting(self.settings)
+        if str(self.settings.value("design", "")) == "lime_dark":      # frühere Fassung: «Limette dunkel»
             self.settings.setValue("theme", "dark")
-            self.settings.setValue("design", "lime")
-        if self.design not in DESIGN_KEYS:
-            self.design = "classic"
         self.theme_mode = "system"
 
         self._thumb_timer = QTimer(self)
@@ -2740,16 +2736,13 @@ class MainWindow(QMainWindow):
         l.setSpacing(4)
         for a in (self.a_open, self.a_save, self.a_undo, self.a_redo):
             l.addWidget(self._abtn(a, "icon", "iconBtn", size=20))
-        sep = QFrame()
-        sep.setFixedSize(1, 24)
-        sep.setStyleSheet("background:%s;" % self.colors["border"])
-        l.addStretch(1)                                   # alles ab hier sitzt rechtsbündig in einer Reihe
-        l.addWidget(sep)
+        l.addSpacing(12)                                  # feste Lücke Dateigruppe | Werkzeuge: 16 px (gemessen)
         for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, T_HIGHLIGHT, T_NOTE, T_INK, T_RECT,
                   T_REDACT, T_ERASE):
             key = next(x[3] for x in TOOLS if x[0] == t)
             l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
-        l.addWidget(h(self.color_btn))                    # gleicher Abstand (4 px) wie zwischen allen Werkzeug-Knöpfen
+        l.addWidget(h(self.color_btn))
+        l.addStretch(1)                                   # freier Platz nach rechts, nie in die Lücken
         l.addWidget(h(self.width_spin))
         l.addWidget(h(self.search_edit))
         l.addSpacing(0)                                   # Gruppenabstand Zoom | Suche: 8 px (2 × Spacing)
@@ -3173,8 +3166,10 @@ class MainWindow(QMainWindow):
     def set_design(self, key):
         key = key if key in DESIGN_KEYS else "classic"
         self.design = key
-        if self.settings.value("design") != key:
-            self.settings.setValue("design", key)
+        if self.settings.value("oberflaeche") != theme.DESIGN_NAMES[key]:
+            self.settings.setValue("oberflaeche", theme.DESIGN_NAMES[key])      # sofort gespeichert, als Text
+        if self.settings.contains("design"):
+            self.settings.remove("design")                                       # alter Schlüssel (Migration)
         if key in self.design_actions:
             self.design_actions[key].setChecked(True)
         if hasattr(self, "theme_mode"):

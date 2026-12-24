@@ -134,10 +134,18 @@ for width in (1920, 1389, 1000):
     q_e = rect(keys[-1])[0] - rect(keys[-2])[1]
     e_dd = rect(w.color_btn)[0] - rect(keys[-1])[1]
     dd_z = rect(w.width_spin)[0] - rect(w.color_btn)[1]
-    print("MESS palette %d: Q-E=%d px, E-Dropdown=%d px, Dropdown-Zoom=%d px" % (width, q_e, e_dd, dd_z))
-    check("palette %d: Abstand E-Dropdown = Q-E = 4 px" % width, q_e == 4 and e_dd == 4 and dd_z <= 12)
-    check("palette %d: Werkzeuge rechtsbündig (Rand rechts 18 px)" % width,
-          w.width() - rect(w.cmd_field)[1] == 18, str(w.width() - rect(w.cmd_field)[1]))
+    da = lambda b: getattr(b, "_a", None)
+    redo = next(b for b in row if da(b) is w.a_redo)
+    lesen = next(b for b in row if da(b) is w.tool_actions[pe.T_VIEW])
+    r_l = rect(lesen)[0] - rect(redo)[1]
+    others = [rect(keys[k + 1])[0] - rect(keys[k])[1] for k in range(len(keys) - 1)]
+    print("MESS palette %d: Wiederholen-Lesen=%d px, Werkzeuge=%s px, E-Dropdown=%d px, Dropdown-Zoom=%d px" % (
+        width, r_l, sorted(set(others)), e_dd, dd_z))
+    check("palette %d: Wiederholen -> Lesen exakt 16 px" % width, r_l == 16, str(r_l))
+    check("palette %d: alle Werkzeug-Abstände 4 px, E-Dropdown = Q-E" % width,
+          set(others) == {4} and e_dd == 4 and q_e == 4, str(others))
+    check("palette %d: freier Platz rechts (Lücke Dropdown-Zoom >= 8), Rand rechts 18 px" % width,
+          dd_z >= 8 and w.width() - rect(w.cmd_field)[1] == 18, "%d / %d" % (dd_z, w.width() - rect(w.cmd_field)[1]))
 cb = w.color_btn
 img = cb.grab().toImage()
 bg = QColor(img.pixel(1, 1))
