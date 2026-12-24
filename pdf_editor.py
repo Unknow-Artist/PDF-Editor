@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect)
+                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect, QLayout)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -1497,6 +1497,35 @@ class ElidedStatusBar(QStatusBar):
         self._show_elided()
 
 
+class ElidedLabel(QLabel):
+    """Beschriftung, die zu langen Text mit «…» kürzt (nie ohne Zeichen abgeschnitten); der volle Text steht im Tooltip."""
+
+    def __init__(self, text=""):
+        super().__init__("")
+        self._full = ""
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setText(text)
+
+    def setText(self, text):
+        super().setText(text)
+        self._full = super().text()
+        self._elide()
+
+    def fullText(self):
+        return self._full
+
+    def _elide(self):
+        w = max(0, self.width() - 1)
+        shown = self.fontMetrics().elidedText(self._full, Qt.ElideRight, w) if w else self._full
+        if shown != super().text():
+            super().setText(shown)
+        self.setToolTip(self._full if shown != self._full else "")
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._elide()
+
+
 class CmdOpen(QFrame):
     """Aufgeklapptes Befehls-/Suchfeld: liegt als Kindwidget (kein Fenster) über der Kopfzeile am Platz des Feldes,
     rechtsbündig mit ihm; die Fensterbreite ändert sich dadurch nie. Rahmen rundum geschlossen, «Esc» mit 14 px Rand."""
@@ -2457,6 +2486,10 @@ class MainWindow(QMainWindow):
         self._chrome_widgets = []
         self.cw = {}
         self._floats = []
+        self._narrow = False
+        rl = self.view.parentWidget().layout() if self.view.parentWidget() is not None else None
+        if rl is not None:
+            rl.setContentsMargins(0, 0, 0, 0)               # Rand links nur in den Pillen-Designs bei schmalem Fenster
         if getattr(self, "_sidebar_was_visible", None) is not None:
             self.sidebar.setVisible(self._sidebar_was_visible)
             self._sidebar_was_visible = None
@@ -2466,6 +2499,8 @@ class MainWindow(QMainWindow):
 
     def _build_chrome(self):
         self.cmd_field.deactivate()                         # offene Suche schliessen, ausgeblendete Elemente zurück
+        self.setMinimumHeight(0)                            # Mindesthöhe der Pillen-Designs zurücksetzen
+        self._zc_up, self._floats_need, self._sub_pages, self._min_h_key = False, None, [], None
         self._clear_chrome()
         builder = {"ribbon": self._chrome_ribbon, "sidebar": self._chrome_sidebar,
                    "palette": self._chrome_palette}.get(self.design)
@@ -2858,6 +2893,67 @@ class MainWindow(QMainWindow):
         w.raise_()
         return w
 
+    FLOAT_M = 12                  # Mindestrand der schwebenden Leisten zum Fensterrand
+    FLOAT_GAP = 12                # Zoom/Farbe weichen nach oben, wenn der Abstand zur Betriebsarten-Leiste kleiner wird
+    FLOAT_HYST = 24               # Hysterese gegen Flackern
+
+    def _fit_sub(self, avail):
+        """Werkzeug-Leiste (weiss, über den Betriebsarten): bei genug Platz so breit wie die breiteste Betriebsart; sonst
+        höchstens «avail» breit – zuerst durch kleinere Innenabstände, dann wandern die letzten Werkzeuge in das Menü «⋯»
+        (das aktive Werkzeug bleibt sichtbar)."""
+        sub = self.cw["f_sub"]
+        sl = sub.layout()
+        pages = getattr(self, "_sub_pages", [])
+
+        def width(page, fm):
+            page.layout().invalidate()
+            return page.layout().sizeHint().width() + 2 * fm
+
+        def reset(page, items, more, level):
+            lay = page.layout()
+            lay.setContentsMargins(*((8, 6, 8, 6) if level == 0 else (2, 6, 2, 6)))
+            lay.setSpacing(4 if level == 0 else 0)
+            for it in items:
+                it.setVisible(True)
+            more.setVisible(False)
+        fm = 10
+        for page, items, more in pages:
+            reset(page, items, more, 0)
+        compact = any(width(p, 10) > avail for p, _, _ in pages)
+        fm = 4 if compact else 10
+        sl.setContentsMargins(fm, 4, fm, 4)
+        for page, items, more in pages:
+            reset(page, items, more, 1 if compact else 0)
+            if width(page, fm) <= avail:
+                continue
+            menu = more.menu()
+            menu.clear()
+            more.setVisible(True)
+            hidden = []
+            for last in (False, True):                  # zuerst Knöpfe, zuletzt Dropdown «Einfügen» und Seitenfeld
+                for it in reversed(items):
+                    if width(page, fm) <= avail:
+                        break
+                    if it in hidden or it.isHidden():
+                        continue
+                    if (isinstance(it, ActionButton) and not it.isChecked() and not last)                             or (last and getattr(it, "_more", None)):
+                        it.setVisible(False)
+                        hidden.append(it)
+            order = {id(it): n for n, it in enumerate(items)}
+            for it in sorted(hidden, key=lambda x: order[id(x)]):
+                kind = getattr(it, "_more", None)
+                if kind == "insert":
+                    menu.addMenu(self.insert_menu).setText(theme.tr("➕ Einfügen"))
+                elif kind == "page":
+                    menu.addAction(theme.tr("Vorherige Seite")).triggered.connect(lambda _=False: self._step_page(-1))
+                    menu.addAction(theme.tr("Nächste Seite")).triggered.connect(lambda _=False: self._step_page(1))
+                else:
+                    menu.addAction(it._a)
+            if not hidden:
+                more.setVisible(False)
+        sl.invalidate()
+        sub.resize(max(width(p, fm) for p, _, _ in pages) if pages else 100, sl.sizeHint().height())
+
     def _place_floats(self):
         if not getattr(self, "_floats", None) or "pagepill" not in self.cw:
             return
@@ -2867,18 +2963,59 @@ class MainWindow(QMainWindow):
             vis = scr.availableGeometry().bottom() + 1 - self.right_host.mapToGlobal(QPoint(0, 0)).y()
             H = max(200, min(H, vis))
         cw = self.cw
+        M = self.FLOAT_M
         sub, modes, zoom, colr, pages = cw["f_sub"], cw["f_modes"], cw["f_zoom"], cw["f_color"], cw["pagepill"]
-        for w in (sub, modes, zoom, colr, pages):
+        for w in (modes, zoom, colr):
             w.adjustSize()
-        modes.move((W - modes.width()) // 2, H - modes.height() - 24)
-        sub.move((W - sub.width()) // 2, modes.y() - sub.height() - 10)
-        zoom.move(W - zoom.width() - 24, H - zoom.height() - 28)
-        colr.move(24, H - colr.height() - 28)
+        self._fit_sub(max(100, W - 2 * M))
+        modes.move(max(M, (W - modes.width()) // 2), H - modes.height() - 24)
+        sub.move(max(M, (W - sub.width()) // 2), modes.y() - sub.height() - 10)
+        # Zoom links/rechts neben den Betriebsarten; wird der Abstand zu klein, rutschen Zoom UND Farbe gemeinsam nach
+        # oben über die Werkzeug-Leiste. Berechnet aus den echten Breiten (nicht aus festen Pixelgrenzen).
+        gap = min(modes.x() - (24 + colr.width()), (W - 24 - zoom.width()) - (modes.x() + modes.width()))
+        up = getattr(self, "_zc_up", False)
+        up = gap < self.FLOAT_GAP + self.FLOAT_HYST if up else gap < self.FLOAT_GAP
+        self._zc_up, self._zc_gap = up, gap
+        if up:
+            zoom.move(W - zoom.width() - 24, sub.y() - 10 - zoom.height())
+            colr.move(24, sub.y() - 10 - colr.height())
+        else:
+            zoom.move(W - zoom.width() - 24, H - zoom.height() - 28)
+            colr.move(24, H - colr.height() - 28)
         want = len(getattr(self, "_page_tiles", [])) * 116 + 48 + 12 + 36
-        pages.setFixedHeight(max(150, min(want, H - 190)))
+        room = (colr.y() - 8 - 16) if up else min(H - 190, sub.y() - 8 - 16)
+        pages.setFixedHeight(max(150, min(want, room)))
         pages.move(24, 16)
+        # Schmales Fenster: die Seiten-Leiste liegt nicht mehr über dem Dokument (Hysterese 30 px)
+        nar = getattr(self, "_narrow", False)
+        nar = W < 1030 if nar else W < 1000
+        self._narrow = nar
+        want_m = pages.x() + pages.width() + 12 if nar else 0
+        rl = self.view.parentWidget().layout() if self.view.parentWidget() is not None else None
+        if rl is not None and rl.contentsMargins().left() != want_m:
+            rl.setContentsMargins(want_m, 0, 0, 0)
         for w in self._floats:
             w.raise_()
+        # Platzbedarf von unten nach oben: Betriebsarten, Werkzeuge, Zoom/Farbe, kleinste Seiten-Leiste
+        self._floats_need = (16 + 150 + 8 + max(zoom.height(), colr.height()) + 10 + sub.height() + 10
+                             + modes.height() + 24)
+        self._apply_min_height()
+
+    def _apply_min_height(self):
+        """Pillen-Designs: Mindesthöhe, damit Menü, Kopfzeile, Seiten-Leiste (kleinste Höhe), Zoom/Farbe, Werkzeug- und
+        Betriebsarten-Leiste untereinander ohne Überlappung passen. Nie höher als der Bildschirm."""
+        need_f = getattr(self, "_floats_need", None)
+        if self.design not in PILL_DESIGNS or need_f is None or "pagepill" not in self.cw:
+            return
+        need = self.height() - self.right_host.height() + need_f
+        scr = self.screen()
+        if scr is not None and self.CAP_TO_SCREEN:
+            need = min(need, scr.availableGeometry().height())
+        if getattr(self, "_min_h_key", None) != need or self.minimumHeight() == 0:
+            self._min_h_key = need
+            if self.layout() is not None:
+                need = max(need, self.layout().totalMinimumSize().height())
+            self.setMinimumHeight(need)
 
     def _fit_sidebar_min(self):
         """Mindestbreite = alle Tabs + Einklappen-Knopf, ohne Lücke."""
@@ -2965,19 +3102,18 @@ class MainWindow(QMainWindow):
         dot.setObjectName("dot")
         dot.setFixedSize(14, 14)
         nl.addWidget(dot)
-        lab = QLabel("")
+        lab = ElidedLabel("")
         f = lab.font()
         f.setBold(True)
         lab.setFont(f)
         st = QLabel("")
         st.setObjectName("muted")
         lab.setMinimumWidth(40)
-        lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # lange Namen kürzen statt Speichern abschneiden
-        nl.addWidget(lab, 1)
+        nl.addWidget(lab, 1)                            # lange Namen mit «…» kürzen, voller Name im Tooltip
         nl.addWidget(st)
         self.cw["name"], self.cw["name_state"] = lab, st
         name.setMaximumWidth(420)
-        l.addWidget(name, 1)
+        l.addWidget(name, 1000)                         # der Name bekommt freien Platz zuerst (bis 420 px), dann die Lücke
         for a in (self.a_open, self.a_undo, self.a_redo):
             pill = QFrame()
             pill.setObjectName("lightPill")
@@ -3044,18 +3180,34 @@ class MainWindow(QMainWindow):
         swl.setContentsMargins(10, 4, 10, 4)
         subs = QStackedWidget()
         swl.addWidget(subs)
+        pg_holder = h(QLabel("Seite"), self.page_spin, self.page_count)
+        pg_holder._more = "page"
+        ins_holder = h(self.insert_btn)
+        ins_holder._more = "insert"
         lesen = [self._abtn(ta[T_VIEW], "text"), self._abtn(ta[T_SELECT], "text"),
-                 h(QLabel("Seite"), self.page_spin, self.page_count),
+                 pg_holder,
                  self._abtn(self.a_fit, "text", label="↔ Breite"), self._abtn(self.a_fitpage, "text", label="⤢ Seite")]
-        extra = {4: [h(self.insert_btn), self._abtn(self.a_watermark, "text", label="Wasserzeichen"),
+        extra = {4: [ins_holder, self._abtn(self.a_watermark, "text", label="Wasserzeichen"),
                      self._abtn(self.a_pagenums, "text", label="Seitenzahlen"),
                      self._abtn(self.a_blank_after, "text", label="Leere Seite"),
                      self._abtn(self.a_append_pdf, "text", label="PDF anhängen")],
                  5: [self._abtn(self.a_apply_marks, "text"),
                      self._abtn(self.a_clear_marks, "text", label="Markierungen weg")]}
+        self._sub_pages = []
         for i, (mname, tools) in enumerate(self.PILL_MODES):
             items = lesen if i == 0 else [self._abtn(ta[t], "text") for t in tools] + extra.get(i, [])
-            subs.addWidget(self._page_of(items, 4))
+            page = self._page_of(items, 4)
+            more = QToolButton()                          # «⋯»: Werkzeuge, die in der schmalen Leiste keinen Platz haben
+            more.setText("⋯")
+            more.setToolTip("Weitere Werkzeuge")
+            more.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
+            more.setFocusPolicy(Qt.NoFocus)
+            more.setPopupMode(QToolButton.InstantPopup)
+            more.setMenu(QMenu(more))
+            more.setVisible(False)
+            page.layout().insertWidget(page.layout().count() - 1, more)
+            self._sub_pages.append((page, items, more))
+            subs.addWidget(page)
         self.cw["subs"] = subs
         self.cw["f_sub"] = self._float(subw)
         # Betriebsarten
@@ -3131,8 +3283,8 @@ class MainWindow(QMainWindow):
             add.setObjectName("pageAdd")
             add.setFixedSize(76, 48)
             add.setFocusPolicy(Qt.NoFocus)
-            add.setToolTip("Leere Seite danach einfügen")
-            add.clicked.connect(lambda _=False: self.a_blank_after.trigger())
+            add.setToolTip("Leere Seite danach einfügen" if total else "Neues Dokument mit leerer Seite")
+            add.clicked.connect(lambda _=False: self._pill_add_page())
             lay.addWidget(add)
             lay.addStretch(1)
             self._pagepill_n = total
@@ -3143,6 +3295,17 @@ class MainWindow(QMainWindow):
                 b.style().unpolish(b)
                 b.style().polish(b)
         QTimer.singleShot(0, self._place_floats)
+
+    def _step_page(self, d):
+        if self.doc:
+            self.view.goto_page(max(0, min(self.doc.page_count - 1, self.page_spin.value() - 1 + d)))
+
+    def _pill_add_page(self):
+        """«+» in der Seiten-Leiste: leere Seite danach einfügen; ohne Dokument ein neues Dokument mit einer leeren Seite."""
+        if self.doc is None:
+            self.new_document()
+        else:
+            self.a_blank_after.trigger()
 
     def _pill_mode_clicked(self, i):
         self.cw["subs"].setCurrentIndex(i)
@@ -3170,6 +3333,7 @@ class MainWindow(QMainWindow):
                 cw[key].setText(txt)
         if "pagepill" in cw:
             self._rebuild_pagepill(total, self.page_spin.value() - 1)
+            QTimer.singleShot(0, self._place_floats)          # aktives Werkzeug bleibt in der schmalen Leiste sichtbar
         if "grp_text" in cw:
             cw["grp_text"].setVisible(tool in BOX_TOOLS)
             cw["grp_draw"].setVisible(tool not in BOX_TOOLS + REDACT_TOOLS)      # Farbe/Stärke immer erreichbar
@@ -3247,10 +3411,25 @@ class MainWindow(QMainWindow):
             if tb.layout() is not None:
                 tb.layout().invalidate()
                 tb.layout().activate()
+        top = getattr(self, "_top_bar", None)
+        if top is not None:                                  # Kopfzeile: Masse nie veraltet (Feldbreite hat sich geändert)
+            for wd in reversed(top.findChildren(QWidget)):        # von innen nach aussen (Zwischenspeicher der Layouts leeren)
+                wd.updateGeometry()
+                if wd.layout() is not None:
+                    wd.layout().invalidate()
+            top.layout().invalidate()
+            top.layout().activate()
         if cw.layout() is not None:
             cw.layout().invalidate()
             cw.layout().activate()
         need = cw.minimumSizeHint().width()
+        if top is not None:                                  # immer aus der kleinsten Stufe (Lupe) berechnen, nie aus der aktuellen
+            delta = max(0, self.cmd_field.maximumWidth() - self.cmd_field.wc) if self.cmd_field.maximumWidth() < 5000 else 0
+            if top.minimumSizeHint().width() >= need:
+                need -= delta
+        if self.design in PILL_DESIGNS and "f_modes" in self.cw:       # Betriebsarten-Leiste mit 12 px Rand links und rechts
+            extra = self.width() - self.right_host.width()
+            need = max(need, self.cw["f_modes"].sizeHint().width() + 2 * self.FLOAT_M + extra)
         if self.design in ("classic", "twobar"):
             need = max(need, 1040)
         scr = self.screen()
@@ -3259,6 +3438,7 @@ class MainWindow(QMainWindow):
         if self.minimumWidth() != need:
             self.setMinimumWidth(need)
         self._update_cmd_mode()                              # Stufe mit den neuen Massen erneut prüfen (nie veraltet)
+        self._apply_min_height()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

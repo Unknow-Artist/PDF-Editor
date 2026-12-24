@@ -200,7 +200,7 @@ for key in ("classic", "ribbon", "palette", "lime", "pink"):
 
 # --- Kompakt: Abstände der Werkzeug-Knöpfe, Dropdown-Pfeil
 w.set_design("palette"); QTest.qWait(300)
-for width in (1920, 1389, 1000):
+for width in (1920, 1389, 1036, 1000):
     settle(width)
     row = row_buttons(w.color_btn)
     i = row.index(w.color_btn)
@@ -218,8 +218,11 @@ for width in (1920, 1389, 1000):
     check("palette %d: Wiederholen -> Lesen exakt 16 px" % width, r_l == 16, str(r_l))
     check("palette %d: alle Werkzeug-Abstände 4 px, E-Dropdown = Q-E" % width,
           set(others) == {4} and e_dd == 4 and q_e == 4, str(others))
-    check("palette %d: freier Platz rechts (Lücke Dropdown-Zoom >= 8), Rand rechts 18 px" % width,
-          dd_z >= 8 and w.width() - rect(w.cmd_field)[1] == 18, "%d / %d" % (dd_z, w.width() - rect(w.cmd_field)[1]))
+    # Mit freiem Platz: Lücke >= 8 px. Genau an der Mindestbreite gibt es keinen freien Platz mehr: dann bleibt der
+    # Abstand von 4 px der Leiste (nie überlappend). Früher blieb das Fenster am Stufenwechsel bei 1232 px stehen.
+    need_gap = 8 if w.width() > w.minimumWidth() + 4 else 4
+    check("palette %d: freier Platz rechts (Lücke Dropdown-Zoom >= %d), Rand rechts 18 px" % (width, need_gap),
+          dd_z >= need_gap and w.width() - rect(w.cmd_field)[1] == 18, "%d / %d" % (dd_z, w.width() - rect(w.cmd_field)[1]))
 cb = w.color_btn
 img = cb.grab().toImage()
 bg = QColor(img.pixel(1, 1))
