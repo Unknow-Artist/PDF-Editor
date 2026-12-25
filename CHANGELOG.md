@@ -3,29 +3,43 @@
 Ältere Versionen: `docs/AENDERUNGEN_*.md`.
 
 
-## Unveröffentlicht (nach 2.2.0)
+## 2.2.0 – Vorabversion, Stand 24.12.2026 (NICHT FREIGEGEBEN)
 
-- Sprache: Deutsch oder Englisch (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise und Dialoge; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`.
-- Design «Befehlssuche»: Linienstärke, Suchfeld und Befehlssuche gleich gross und im selben Stil; die Befehlsliste klappt direkt darunter auf.
-- Seitenleiste: Auswahl umrahmt nur die Seite, einklappbar (Knopf, Streifen, F4); Mindestbreite passt sich den Tabs an.
-- Programm startet maximiert.
-- Test: `tests/language_test.py`.
-
-## 2.2.0 – 23.12.2026 (NICHT FREIGEGEBEN)
-
-Neue Funktionen auf dem Stand von 2.1.2; die Sicherheitsnachweise von 2.1.2 gelten für diese Version nicht automatisch (siehe `RELEASE_CHECKLIST.md`).
+**Vorabversion:** Setup nicht signiert, Sicherheitsfreigabe offen (siehe `docs/RELEASE_NOTES_2.2.0.md` und `RELEASE_CHECKLIST.md`). Neue Funktionen auf dem Stand von 2.1.2; die Sicherheitsnachweise von 2.1.2 gelten für diese Version nicht automatisch.
 
 ### Oberfläche
-- **Design-Auswahl** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Kompakt mit Befehlssuche (Strg+K), Pillen – Limette, Pillen – Rosa. Jedes Design gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel). Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
-- Strichsymbole der Designs werden mit QPainter gezeichnet (kein SVG-Leser, Qt SVG bleibt ausgeschlossen).
-- Seitenleiste: Mindestbreite 270 px, nicht auf 0 px ziehbar, Tabs mit Überlauf-Pfeilen, Anzeigen/F4 stellt die Breite wieder her. Werkzeugleiste links scrollt bei niedrigen Fenstern. Das Fenster wird beim Start auf den nutzbaren Bildschirm begrenzt.
+- **Sieben Oberflächen** (Ansicht → Oberfläche, oder Einstellungen mit Strg+,): Klassisch (bisher), Zwei Werkzeugleisten oben, Büro-Leiste mit Reitern, Werkzeugleiste links + Eigenschaften, Kompakt mit Befehlssuche (Strg+K), Pillen – Limette, Pillen – Rosa. Jede gibt es hell und dunkel (Farbmodus: Wie Windows / Hell / Dunkel). Die Wahl wird gespeichert; «Alle Daten löschen» setzt auf Klassisch zurück.
+- **Suche in der Leiste:** Das Suchfeld öffnet an Ort und Stelle (es deckt das geschlossene Feld ab, Elemente darunter werden ausgeblendet); die Trefferliste hat die Breite des Feldes. Nach Klick, Enter oder Esc auf einen Treffer geht der Fokus ins Dokument, nicht in das Feld «Linienstärke».
+- **Verkleinern des Fensters:** Die Pillen-Designs weichen aus (Zoom und Farbe rücken zusammen hoch, die Seiten-Leiste liegt nicht über dem Dokument, der Dateiname wird mit «…» gekürzt). Die Werkzeugleisten von Klassisch, Zwei Werkzeugleisten und den Pillen legen Werkzeuge, die nicht mehr passen, in ein gut sichtbares Menü «⋯» am rechten Ende; das aktive Werkzeug bleibt sichtbar. Mindestbreite und Mindesthöhe werden aus dem Inhalt berechnet.
+- **Werkzeugleiste links + Eigenschaften:** Das Dokument ist immer mindestens 400 px breit. Reicht der Platz nicht, klappen zuerst die Eigenschaften (rechts), dann die Seitenleiste automatisch ein; ein sichtbarer Pfeil holt sie zurück, und bei genug Platz kommen sie von selbst wieder. Vom Benutzer ausgeblendete Bereiche bleiben aus; das automatische Einklappen wird nicht gespeichert.
+- Strichsymbole der Designs werden mit QPainter gezeichnet (kein SVG-Leser, Qt SVG bleibt ausgeschlossen). Das Fenster wird beim Start auf den nutzbaren Bildschirm begrenzt.
+- Seitenleiste: Mindestbreite 270 px, nicht auf 0 px ziehbar, Tabs mit Überlauf-Pfeilen, Anzeigen/F4 stellt die Breite wieder her; die Auswahl umrahmt nur die Seite. Ein «+» in der Seiten-Pille ohne Dokument legt eine leere Seite an. Die Statusleiste kürzt lange Hinweise immer mit «…».
 - **Neues Programm-Logo** (Fenster, `icon.ico`, Linux-Symbol); als PNG eingebettet, gelesen mit dem eingebauten PNG-Leser von Qt (keine Bildformat-Plugins).
+- Programm startet maximiert.
+
+### Sprache
+- **Deutsch oder Englisch** (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise, Dialoge, die Sicherheitsanzeige und der Schwärzungsbericht; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`. In allen sieben Oberflächen steht auf Englisch kein deutsches Wort mehr (`tests/english_test.py`).
+
+### Korrekturen (Vorabversion)
+- **Werkzeugleiste links, Mindestbreite:** Im Eigenschaften-Bereich stand nur «Page 1 /». Seite und Gesamtzahl («Seite 1 / 2», «Seite 120 / 250») sind jetzt immer ganz sichtbar.
+- **Schwärzungsbericht auf Englisch:** Alle Zeilen sind englisch, auch die mit Zahlen und die Warnfälle («Nicht geprüft», gefundene Reste, Meldungen des PDF-Dienstes). Der deutsche Text ist unverändert.
+- **Statusleiste «Geprüft» / «Verified» und Warnfarben:** Kontrast mindestens 4,5:1 zum Untergrund, hell und dunkel, in allen sieben Oberflächen (im dunklen Modus ein helleres Grün).
+- **Seitenleiste:** Nach dem Wechsel der Oberfläche ist die aktive Seite sofort markiert. Beim Scrollen wird die Fläche ganz neu gezeichnet, die Markierung wird nicht mehr unten abgeschnitten.
+- **Englisch «Untitled»:** Die Titelleiste und die Meldungen zum Speichern zeigen «Untitled» statt «Unbenannt».
+- **Direkt eingegebener Text** springt beim Beenden der Eingabe nicht mehr (vorher um 3 pt mal Zoom nach rechts unten); Abweichung höchstens 1 px bei 100 % und 200 % Zoom.
+- **Englische Oberfläche:** In der Schriftliste steht «Sans serif (Arial)» (deutsch «Serifenlos (Arial)»), die Knöpfe heißen B und I (deutsch F und K), der Dateivorschlag beim Speichern ist «Document.pdf» (deutsch «Dokument.pdf»). Übersetzt wird nur die Anzeige; gespeichert wird weiterhin der gleiche Schriftname (`sans`, `serif`, `mono`). Auch der Name des Druckauftrags ist übersetzt.
+- **Text bearbeiten – einzeiliger Text wächst mit:** Wird ein einzeiliger Text (Textblock oder Textfeld) beim Bearbeiten länger, wächst das Feld nach rechts, höchstens bis zum Seitenrand (6 pt Abstand) oder bis 4 pt vor dem nächsten Inhalt in derselben Zeile (Text, Bild, Anmerkung); erst dann wird umbrochen. Mehrzeilige Absätze behalten ihre Breite. Linien und Rahmen zählen nicht als Inhalt.
+- **«Text einfügen» (N), Text ohne Umbruch:** Neu geschriebener Text (Dialog und direktes Tippen) und im Dialog bearbeiteter Text läuft nicht mehr über Bilder, anderen Text oder den rechten Seitenrand hinaus. Er wächst nach rechts bis zum nächsten Inhalt oder Seitenrand und bricht dann um (mindestens etwa 6 Zeichen breit). Selbst gesetzte Zeilenumbrüche bleiben erhalten. Passt der Text, bleibt er ein Feld ohne Umbruch. Gilt auch auf gedrehten Seiten. Die Vorschau beim Tippen läuft weiter in einer Zeile; umbrochen wird beim Beenden der Eingabe. Dazu bekommen die Dienstbefehle `box_create` und `box_replace` das optionale Feld `grow`.
+- **Datenverlust behoben – Bild schwärzen, dann «Dokument bereinigen»:** Wurde ein eingefügtes Bild teilweise geschwärzt und danach das Dokument bereinigt (Standardoptionen), verschwand das ganze Bild, auch in der gespeicherten Datei. Ursache (an der Engine MuPDF 1.28.7 nachgewiesen): `drop_null_keys()` in `engine.py` schrieb Objekte mit «null»-Schlüssel (das Formular-Objekt des Bildes trägt `/PDFEditorBox null`) mit `update_object()` neu; bei einem Objekt mit Datenstrom, das aus der Datei geladen wurde (so ist jedes Objekt nach dem Zwischenspeichern der Bearbeitung), verwirft MuPDF dabei den Datenstrom – der Zeichenbefehl des Bildes war weg. Jetzt bleibt der Datenstrom erhalten; geht er doch verloren, bricht die Bereinigung ab und der letzte Stand bleibt (kein stiller Verlust). Geprüft für eingefügtes Bild, normales PDF-Bild, Scan mit Texterkennungs-Schicht und Bild mit Transparenz: Pixel ausserhalb der geschwärzten Fläche unverändert, in der Fläche schwarz.
+- **Fehlalarm der Vorprüfung vor dem Speichern:** Die Prüfung «Originalbild aus geschwärzter Fläche noch in der Datei» (`op_audit`) meldete das Originalbild als Rest, obwohl das Objekt nicht mehr verwendet wird und beim Speichern wegfällt. Sie prüft jetzt eine so geschriebene Kopie (alle Objekte neu geschrieben, nicht verwendete entfernt, wie beim Speichern eines geschwärzten Dokuments). Wird das Original noch anderswo verwendet (z. B. auf einer anderen Seite), bleibt die Warnung. Die Endprüfung der gespeicherten Datei ist unverändert (nicht abgeschwächt).
+- **Englisch – Rückfragen und Bereinigungsmeldung:** In den Rückfragen vor dem Speichern («Textfeld-Daten», «Originalbild aus geschwärzter Fläche», «Objekt 7», «Seitentext») und in der ganzen Meldung nach «Dokument bereinigen» («Entfernt: …», «NICHT bestätigt: …») stand noch Deutsch. Übersetzt wird mit `theme.tr_report()`; die geschwärzten Begriffe selbst (Dokumentinhalt) bleiben unverändert, «Links» (Verknüpfungen) bleibt «Links». Deutsch ist unverändert.
+- `pill_test` unter Windows mit 150 % Skalierung: Der Test vermischte logische Punkte und Bildpunkte und schlug nur dort fehl; die Messung ist jetzt skalierungsfest. Am Programm war nichts zu ändern (Abstand oben = unten auch bei Schrift 16 pt).
 
 ### Formeln
 - Matrizen (`\begin{pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix|cases}` mit `&` und `\\`), Akzente (`\hat`, `\bar`, `\vec`, `\tilde`, `\dot`), Fett (`\mathbf`, `\boldsymbol`, `\bm`) und `\mathbb`. Matrizen auf 30 Zeilen und 20 Spalten begrenzt; Matrix-Klammern als dünne gezeichnete Linien.
 
 ### Tests
-- Neu: `tests/design_test.py`, `tests/design_function_test.py`; erweitert: `tests/boxes_test.py`.
+- Neu: `tests/design_test.py`, `tests/design_function_test.py`, `tests/language_test.py`, `tests/english_test.py`, `tests/pill_resize_test.py`, `tests/fuenf_test.py`, `tests/vorabversion_test.py`, `tests/schrift_textfeld_test.py`, `tests/ntext_umbruch_test.py`, `tests/bild_bereinigen_test.py`; erweitert: `tests/boxes_test.py`, `tests/header_test.py`; `tests/testsupport.py` misst Abstände skalierungsfest.
 
 ## 2.1.2 – 22.12.2026 (NICHT FREIGEGEBEN)
 

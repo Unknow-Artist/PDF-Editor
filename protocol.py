@@ -207,9 +207,10 @@ _OPS = [
     _mut("page_numbers", Dict({"items": List(Tuple(PNO, Str(2000)), MAX_PAGES, min_len=1), "size": Num(2, 200),
                                "color": COLOR, "margin": Num(0, 1000), "pos": Int(0, 5)}), timeout=300),
     # --- Ändern: Textfelder, Formeln, Bilder ---
-    _mut("box_create", Dict({"pno": PNO, "tl": POINT, "data": BOXDATA}),
+    _mut("box_create", Dict({"pno": PNO, "tl": POINT, "data": BOXDATA}, {"grow": Bool()}),
          Dict({"name": NAME, "w": Num(0, 1e7), "h": Num(0, 1e7), "size": Num(0, 1000)})),
-    _mut("box_replace", Dict({"pno": PNO, "name": NAME, "tl": Opt(POINT), "data": Opt(BOXDATA)}),
+    _mut("box_replace", Dict({"pno": PNO, "name": NAME, "tl": Opt(POINT), "data": Opt(BOXDATA)},
+                              {"grow": Bool()}),
          Dict({"name": Opt(NAME)})),
     _mut("box_move", Dict({"pno": PNO, "name": NAME, "dx": Num(-1e5, 1e5), "dy": Num(-1e5, 1e5)}),
          Dict({"name": NAME})),

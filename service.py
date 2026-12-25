@@ -572,7 +572,7 @@ class Service:
 
     IMAGE_KEY = "Originalbild aus geschwärzter Fläche"
 
-    def full_check(self, doc, regions, full_terms, hidden_terms, raw=None, digests=()):
+    def full_check(self, doc, regions, full_terms, hidden_terms, raw=None, digests=(), image_doc=None):
         """Gesamtprüfung wie bis 1.9.4 (_full_check): Flächen, Begriffe in allen bekannten Bereichen,
         Anhänge, alle PDF-Objekte/Datenströme und – bei der gespeicherten Datei – die Rohdaten. Ab 2.0.1 zusätzlich:
         Originalbilder aus geschwärzten Flächen dürfen NIRGENDS mehr in der Datei vorkommen (alle Bildobjekte)."""
@@ -580,7 +580,7 @@ class Service:
         full, hidden = sorted(set(full_terms)), sorted(set(hidden_terms))
         found, unchecked = engine.redaction_audit(doc, regions, full, hidden)
         if digests:
-            left, unc = engine.original_images_left(doc, digests)
+            left, unc = engine.original_images_left(image_doc if image_doc is not None else doc, digests)
             for msg in left:
                 found.setdefault(self.IMAGE_KEY, {})[msg.split("(")[-1].rstrip(")")] = 1
             unchecked += unc
@@ -599,10 +599,26 @@ class Service:
         idx = {doc[i].xref: i for i in range(doc.page_count)}
         return [(idx[x], self.fz.Rect(r)) for x, r in regions_xref if x in idx]
 
+    def _as_saved(self, doc):
+        """Kopie des Dokuments so, wie sie beim Speichern entsteht (alle Objekte neu geschrieben, nicht mehr
+        verwendete Objekte entfernt – wie nach einer Schwärzung, garbage=4). None bei einem Fehler."""
+        try:
+            copy = self.engine.reopen(doc.tobytes())          # wie op_export: erst eine Kopie, das Arbeitsdokument bleibt
+            return self.engine.reopen(copy.tobytes(garbage=4, deflate=False, clean=True))
+        except Exception:
+            return None
+
     def op_audit(self, a, _p):
         try:
-            found, unchecked = self.full_check(self.need_doc(), self.regions_now(a["regions"]), a["full_terms"],
-                                               a["hidden_terms"], digests=a.get("digests") or ())
+            doc = self.need_doc()
+            digests = a.get("digests") or ()
+            # ab 2.2.0: Die Originalbild-Prüfung gilt dem, was GESPEICHERT wird. Im Arbeitsstand liegt das Originalbild nach
+            # dem Schwärzen oft noch als unbenutztes Objekt (z. B. auf der gelöschten Hilfsseite) – das fällt beim Speichern
+            # weg und war ein Fehlalarm. Wird es noch irgendwo verwendet, bleibt es auch in der Kopie und wird gemeldet.
+            # Die Endprüfung der gespeicherten Datei (op_verify_saved) bleibt unverändert.
+            image_doc = self._as_saved(doc) if digests else None
+            found, unchecked = self.full_check(doc, self.regions_now(a["regions"]), a["full_terms"],
+                                               a["hidden_terms"], digests=digests, image_doc=image_doc)
         except Exception as ex:
             found, unchecked = {}, ["Gesamtprüfung (%s)" % type(ex).__name__]
         return {"found": self.found_list(found), "unchecked": [T(u, 4000) for u in unchecked]}, b""
@@ -867,22 +883,108 @@ class Service:
 
     def op_box_create(self, a, _p):
         bx = self.bx
-        name = bx.create(self.need_doc(), a["pno"], self.fz.Point(a["tl"]), a["data"])
-        clean = bx.clean_data(dict(a["data"], prect=[0, 0, 0, 0]))
+        data = a["data"]
+        if a.get("grow"):
+            data = self._limit_unwrapped(self.page(a["pno"]), self.fz.Point(a["tl"]), data)
+        name = bx.create(self.need_doc(), a["pno"], self.fz.Point(a["tl"]), data)
+        clean = bx.clean_data(dict(data, prect=[0, 0, 0, 0]))
         w, h, size, _ = bx.box_size(clean)
         self.needs_subset = True
         return {"name": name, "w": float(w), "h": float(h), "size": float(size)}, [a["pno"]], ()
+
+    # ------------------------------------------------------------------
+    # Einzeiliger Text wächst nach rechts (ab 2.2.0)
+    # ------------------------------------------------------------------
+    EDGE_MARGIN = 6.0          # Abstand zum Seitenrand (pt)
+    NEXT_GAP = 4.0             # Abstand zum nächsten Inhalt (pt)
+
+    def _natural_width(self, data):
+        """Breite des Feldes, wenn der Text ohne Umbruch (nur auf eigenen Zeilen) steht; None bei ungültigen Daten."""
+        if data.get("kind") != "text":
+            return None
+        clean = self.bx.clean_data(dict(data, wrap=False, prect=[0, 0, 0, 0]))
+        if clean is None:
+            return None
+        return float(self.bx.box_size(clean)[0])
+
+    def _free_right(self, page, vrect):
+        """Rechte Grenze (Ansichtskoordinate), bis zu der ein Feld in der Zeilenhöhe von `vrect` wachsen darf: Seitenrand
+        oder linke Kante des nächsten Inhalts (Text, Bild, Anmerkung) rechts davon in derselben Zeile."""
+        fz, te = self.fz, self.te
+        limit = float(page.rect.width) - self.EDGE_MARGIN
+        try:
+            band = fz.Rect(vrect.x1, vrect.y0, page.rect.width, vrect.y1)
+            if band.is_empty:
+                return max(limit, vrect.x1)
+
+            def consider(r):
+                nonlocal limit
+                if r.x0 >= vrect.x1 - 0.5 and r.y0 < vrect.y1 - 1 and r.y1 > vrect.y0 + 1:
+                    limit = min(limit, r.x0 - self.NEXT_GAP)
+            for w in page.get_text("words", clip=te.view_rect_to_page(page, band))[:5000]:
+                consider(te.page_rect_to_view(page, fz.Rect(w[:4])))
+            for im in page.get_image_info()[:500]:
+                consider(te.page_rect_to_view(page, fz.Rect(im["bbox"])))
+            for n, an in enumerate(page.annots() or []):
+                if n >= 500:
+                    break
+                consider(te.page_rect_to_view(page, an.rect))
+        except Exception:                      # im Zweifel: nur der Seitenrand
+            pass
+        return max(limit, vrect.x1)
+
+    def _grown_width(self, page, vrect, data, left, cur_w):
+        """Neue Feldbreite für einzeiligen Text: so breit wie der Text, höchstens bis zum Seitenrand oder zum nächsten
+        Inhalt; mindestens die bisherige Breite. `left` = linke Kante des Feldes (Ansicht), `vrect` = Zeile (Ansicht)."""
+        nat = self._natural_width(data)
+        if nat is None or nat <= cur_w:
+            return cur_w
+        avail = self._free_right(page, vrect) - left
+        return max(cur_w, min(nat + 2.0, avail))
+
+    def _limit_unwrapped(self, page, tl, data):
+        """Text ohne Umbruch (ab 2.2.0 korrigiert): Ist er breiter als der Platz bis zum Seitenrand oder zum nächsten
+        Inhalt rechts davon (Text, Bild, Anmerkung), wird das Feld so breit wie der freie Platz und bricht dort um.
+        Selbst gesetzte Zeilenumbrüche bleiben. Passt der Text, bleibt alles unverändert."""
+        if data.get("kind") != "text" or data.get("wrap"):
+            return data
+        clean = self.bx.clean_data(dict(data, prect=[0, 0, 0, 0]))
+        if clean is None:
+            return data
+        w, h = (float(v) for v in self.bx.box_size(clean)[:2])
+        band = self.fz.Rect(tl.x, tl.y, tl.x + 1, tl.y + h)
+        avail = self._free_right(page, band) - tl.x
+        # kleinster Platz: ein paar Zeichen breit (nie schmaler als die Seite hergibt)
+        avail = max(avail, min(6 * float(clean["size"]) + 2 * self.bx.PAD, float(page.rect.width) - tl.x))
+        if w <= avail + 0.5 or avail < 8:
+            return data
+        return dict(data, wrap=True, w=avail, h=1, autofit=False)
 
     def op_box_replace(self, a, _p):
         fz, te = self.fz, self.te
         pno = a["pno"]
         page = self.page(pno)
         box = self._box(pno, a["name"])
-        tl = fz.Point(a["tl"]) if a["tl"] is not None else te.page_rect_to_view(page, box.rect).tl
+        old_view = te.page_rect_to_view(page, box.rect)
+        tl = fz.Point(a["tl"]) if a["tl"] is not None else old_view.tl
+        data = a["data"]
+        grow = False
+        if a.get("grow") and data is not None and a["tl"] is None and data.get("wrap") and data.get("kind") == "text":
+            od = box.data if isinstance(getattr(box, "data", None), dict) else {}
+            old_nat = self._natural_width(od) if od.get("kind") == "text" and od.get("wrap") else None
+            old_text = "".join(sg[0] for sg in od.get("segs", []))
+            # nur ein bisher einzeiliger Text (kein Zeilenumbruch, passte in die Breite) wächst mit
+            grow = old_nat is not None and "\n" not in old_text and old_nat <= float(od.get("w", 0)) + 0.5
         self.bx.remove(self.need_doc(), pno, a["name"])
         new = None
-        if a["data"] is not None:
-            new = self.bx.create(self.need_doc(), pno, tl, a["data"])
+        if data is not None:
+            if grow:
+                data = dict(data)
+                band = fz.Rect(old_view.x0, old_view.y0, old_view.x1, old_view.y1)
+                data["w"] = self._grown_width(page, band, data, tl.x, float(data["w"]))
+            elif a.get("grow") and a["tl"] is None:
+                data = self._limit_unwrapped(page, tl, data)
+            new = self.bx.create(self.need_doc(), pno, tl, data)
             self.needs_subset = True
         return {"name": new}, [pno], ()
 
@@ -904,6 +1006,15 @@ class Service:
             raise OpError("notfound", "Das Objekt wurde nicht gefunden.")
         return {"name": name}, [pno], ()
 
+    @staticmethod
+    def _one_line(span_rects, block_rect):
+        """War der Textblock eine einzige Zeile? (alle Stücke auf gleicher Höhe, Block nicht höher als etwa eine Zeile)"""
+        if not span_rects:
+            return False
+        h = max(r.height for r in span_rects)
+        top = min(r.y0 for r in span_rects)
+        return max(r.y0 for r in span_rects) - top < 0.5 * h and block_rect.height <= 1.5 * h
+
     def op_edit_block(self, a, _p):
         fz, te, engine = self.fz, self.te, self.engine
         pno = a["pno"]
@@ -924,6 +1035,10 @@ class Service:
             data = dict(a["data"])
             pad = self.bx.PAD
             data["w"] = vrect.width * 1.05 + 2 * pad + 2
+            if self._one_line([fz.Rect(r) for r in a["span_rects"]], vrect):
+                # ab 2.2.0: einzeiliger Text wird länger -> Feld wächst nach rechts (bis Seitenrand/nächster Inhalt),
+                # erst danach Umbruch. Mehrzeilige Absätze behalten ihre Breite.
+                data["w"] = self._grown_width(page, vrect, data, vrect.x0 - pad, data["w"])
             self.bx.create(self.need_doc(), pno, vrect.tl - (pad, pad), data)
             self.needs_subset = True
         return {}, [pno], ()

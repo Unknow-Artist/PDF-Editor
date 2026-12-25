@@ -297,7 +297,7 @@ class InlineTextEdit(RichEdit):
         f.setPixelSize(max(1, int(round(self.size * self.win.view.zoom))))
         return f
 
-    MARGIN = 3              # Abstand Text–Rahmen (Pixel); der Text beginnt trotzdem genau an der Klickstelle
+    MARGIN = 3              # Abstand Rahmen–Klickstelle (Pixel)
     FRAME = QColor("#1a73e8")
 
     def _fit(self):
@@ -361,6 +361,7 @@ class InlineTextEdit(RichEdit):
             return
         self.setFont(self.qfont())
         self.document().setDefaultFont(self.qfont())
+        self.document().setDocumentMargin(self.MARGIN + BOX_PAD * v.zoom)
         self.sync_tab_stops(self.size * v.zoom)          # gleiche Tabstopps wie im PDF (fonts.TAB_EM)
         p = v.mapFromScene(v.pt_to_scene(self.pno, self.pt))
         self.move(p.x() - self.MARGIN, p.y() - self.MARGIN)
@@ -1281,6 +1282,12 @@ class ThumbList(QListWidget):
         self.sel_border = QColor("#4a7cdc")
         self.hover_color = QColor("#e8eefc")
         self.setItemDelegate(ThumbDelegate(self))
+
+    def scrollContentsBy(self, dx, dy):
+        """Beim Scrollen die ganze Fläche neu zeichnen: sonst bleibt der Auswahlrahmen einer Kachel unten abgeschnitten
+        (Qt verschiebt nur das alte Bild und zeichnet bloss den neu sichtbaren Streifen)."""
+        super().scrollContentsBy(dx, dy)
+        self.viewport().update()
 
     @staticmethod
     def _pdf_paths(e):
@@ -2856,6 +2863,12 @@ class MainWindow(QMainWindow):
             sb.addPermanentWidget(b)
             self._chrome_sb.append(b)
 
+    @staticmethod
+    def _page_label_width(label):
+        """Breite für «Seite 9999 / 9999» in der längeren der beiden Sprachen (Vorrang: nie abgeschnitten)."""
+        fm = label.fontMetrics()
+        return max(fm.horizontalAdvance(t) for t in ("Seite 9999 / 9999", "Page 9999 / 9999")) + 4
+
     def _chrome_sidebar(self):
         """Design «Fokus»: Werkzeugleiste links, Seiten, Eigenschaften rechts."""
         ta, h = self.tool_actions, self._hold
@@ -2989,7 +3002,9 @@ class MainWindow(QMainWindow):
         pl.addStretch(1)
         foot = QHBoxLayout()
         pg = QLabel("")
+        pg.setObjectName("propsPage")
         self.cw["ppage"] = pg
+        pg.setMinimumWidth(self._page_label_width(pg))          # «Seite 120 / 250» immer ganz sichtbar
         foot.addWidget(pg)
         foot.addStretch(1)
         foot.addWidget(self._abtn(self.a_zout, "icon", size=16))
@@ -3557,7 +3572,7 @@ class MainWindow(QMainWindow):
         total = self.doc.page_count if has else 0
         page = "Seite %d von %d" % (self.page_spin.value(), total) if has else ""
         zoom = "%d %%" % round(self.view.zoom * 100)
-        base = os.path.basename(self.path) if self.path else ("Unbenannt" if has else "Kein Dokument")
+        base = os.path.basename(self.path) if self.path else (theme.tr("Unbenannt") if has else theme.tr("Kein Dokument"))
         for key, txt in (("sb_tool", "Aktiv: " + tname), ("sb_page", page), ("sb_zoom", zoom),
                          ("sb_name", base), ("ppage", "Seite %d / %d" % (self.page_spin.value(), total) if has else ""),
                          ("name", base),
@@ -3863,6 +3878,7 @@ class MainWindow(QMainWindow):
         if self.doc:
             self._build_thumbs()
         self._update_color_btn()
+        self._update_security_state()                   # Farben der Anzeige passen zum neuen Untergrund
         theme.retranslate(self)
 
     def toggle_night(self, on):
@@ -3875,7 +3891,7 @@ class MainWindow(QMainWindow):
     # Status / Titel
     # ======================================================================
     def _update_title(self):
-        name = os.path.basename(self.path) if self.path else ("Unbenannt" if self.doc else "Kein Dokument")
+        name = os.path.basename(self.path) if self.path else (theme.tr("Unbenannt") if self.doc else theme.tr("Kein Dokument"))
         lock = " 🔒" if self.open_password else ""
         self.setWindowTitle("%s%s%s – %s" % ("● " if self.modified else "", name, lock, APP_NAME))
         self._chrome_refresh()
@@ -4183,7 +4199,7 @@ class MainWindow(QMainWindow):
         box.setText("«%s» öffnen – wo?" % os.path.basename(path))
         box.setInformativeText("In diesem Fenster: «%s» wird geschlossen%s.\n"
                                "In neuem Fenster: beide PDFs bleiben offen."
-                               % (plain(os.path.basename(self.path or "Unbenannt")),
+                               % (plain(os.path.basename(self.path or theme.tr("Unbenannt"))),
                                   " (vorher Frage zum Speichern der Änderungen)" if self.modified else ""))
         b_here = box.addButton("In diesem Fenster", QMessageBox.AcceptRole)
         b_new = box.addButton("In neuem Fenster", QMessageBox.ActionRole)
@@ -4380,7 +4396,8 @@ class MainWindow(QMainWindow):
                     protected=bool(getattr(self, "protected", None)))
         states = secstate.document_states(info)
         text, tone = secstate.summary(states)
-        color = {"ok": "#1b7f3b", "info": "#555", "warn": "#9a6700", "bad": "#b42318"}[tone]
+        base = {"ok": "#1b7f3b", "info": "#555555", "warn": "#9a6700", "bad": "#b42318"}[tone]
+        color = theme.readable_color(base, self.colors["bg"])          # ab 2.2.0: Kontrast >= 4,5:1 zum Untergrund
         lab.setText("🛡 " + text)
         lab.setStyleSheet("color:%s; padding:0 6px;" % color)
         lab.setToolTip("Sicherheitszustand des Dokuments:\n" + "\n".join("• " + st[1] for st in states))
@@ -4534,10 +4551,14 @@ class MainWindow(QMainWindow):
         return res
 
     def _format_found(self, found):
-        lines = ["• «%s»: %s" % (t, ", ".join("%s (%d)" % kv for kv in p.items()))
+        # Fundorte («Textfeld-Daten», «Objekt 7») und die Bezeichnungen des Programms («Originalbild aus geschwärzter
+        # Fläche») werden übersetzt; die geschwärzten Begriffe selbst sind Dokumentinhalt und bleiben unverändert.
+        def name(t):
+            return theme.tr_report(t) if t.startswith(("Originalbild", "Geschwärzte Fläche")) else t
+        lines = ["• «%s»: %s" % (name(t), ", ".join("%s (%d)" % (theme.tr_report(k), n) for k, n in p.items()))
                  for t, p in list(sorted(found.items()))[:12]]
         if len(found) > 12:
-            lines.append("… und %d weitere" % (len(found) - 12))
+            lines.append(theme.tr("… und %d weitere") % (len(found) - 12))
         return plain("\n".join(lines))
 
     def _active_content(self):
@@ -4617,10 +4638,10 @@ class MainWindow(QMainWindow):
         report = self._run_sanitize(dlg.options())
         if report is None:
             return
-        msg = "Entfernt:\n" + "\n".join("✓ " + x for x in report["entfernt"])
+        msg = theme.tr("Entfernt:\n") + "\n".join("✓ " + theme.tr_report(x) for x in report["entfernt"])
         if report["rest"]:
-            msg += "\n\nNICHT bestätigt:\n" + "\n".join("⚠ " + x for x in report["rest"])
-        QMessageBox.information(self, "Dokument bereinigen", plain(msg))
+            msg += theme.tr("\n\nNICHT bestätigt:\n") + "\n".join("⚠ " + theme.tr_report(x) for x in report["rest"])
+        QMessageBox.information(self, theme.tr("Dokument bereinigen"), plain(msg))
 
     def _after_redacted_save(self, path):
         """Bericht nach dem Speichern eines geschwärzten Dokuments; Rückgängig-Daten mit Originalinhalt löschen."""
@@ -4714,7 +4735,7 @@ class MainWindow(QMainWindow):
         return False
 
     def _ask_save_path(self, title, suffix="", default_name=None):
-        base = os.path.splitext(self.path)[0] if self.path else os.path.join(os.path.expanduser("~"), "Dokument")
+        base = os.path.splitext(self.path)[0] if self.path else os.path.join(os.path.expanduser("~"), theme.tr("Dokument"))
         suggestion = default_name or (base + suffix + ".pdf")
         path, _ = QFileDialog.getSaveFileName(self, title, suggestion, "PDF-Dateien (*.pdf)")
         if path and not path.lower().endswith(".pdf"):
@@ -4824,7 +4845,7 @@ class MainWindow(QMainWindow):
                                                   os.path.dirname(self.path) if self.path else os.path.expanduser("~"))
         if not folder:
             return
-        base = os.path.splitext(os.path.basename(self.path or "Dokument.pdf"))[0]
+        base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
         targets = [(p, os.path.join(folder, "%s_Seite_%03d.png" % (base, p + 1))) for p in pages]
         existing = [t for _, t in targets if os.path.exists(t)]
         if existing and QMessageBox.question(
@@ -4869,7 +4890,7 @@ class MainWindow(QMainWindow):
             return
         from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter
         printer = QPrinter(QPrinter.HighResolution)
-        printer.setDocName(os.path.basename(self.path or "Dokument"))
+        printer.setDocName(os.path.basename(self.path or theme.tr("Dokument")))
         n = self.doc.page_count
         dlg = QPrintDialog(printer, self)
         dlg.setMinMax(1, n)
@@ -4927,7 +4948,7 @@ class MainWindow(QMainWindow):
         r = QMessageBox.question(
             self, APP_NAME, "«%s» enthält ungespeicherte Änderungen.\n\nVorher speichern?\n\n"
             "Speichern = Änderungen sichern · Verwerfen = Änderungen gehen verloren · Abbrechen = zurück"
-            % plain(os.path.basename(self.path or "Unbenannt")),
+            % plain(os.path.basename(self.path or theme.tr("Unbenannt"))),
             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if r == QMessageBox.Save:
             return self.save()
@@ -5013,6 +5034,16 @@ class MainWindow(QMainWindow):
             self.thumbs.addItem(it)
         self._thumb_queue = list(range(self.doc.page_count))
         self._thumb_timer.start(5)
+        self._mark_current_thumb()
+
+    def _mark_current_thumb(self):
+        """Aktive Seite in der Seitenleiste sofort markieren (auch nach Wechsel der Oberfläche/Farbe)."""
+        cur = self.page_spin.value() - 1
+        if 0 <= cur < self.thumbs.count():
+            self.thumbs.blockSignals(True)
+            self.thumbs.setCurrentRow(cur, QItemSelectionModel.ClearAndSelect)
+            self.thumbs.scrollToItem(self.thumbs.item(cur))
+            self.thumbs.blockSignals(False)
 
     def _render_next_thumb(self):
         if not self._thumb_queue or not self.doc:
@@ -5278,7 +5309,7 @@ class MainWindow(QMainWindow):
         if not self._resolve_pending_marks():
             return
         rows = self.selected_pages()
-        base = os.path.splitext(os.path.basename(self.path or "Dokument.pdf"))[0]
+        base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
         folder = os.path.dirname(self.path) if self.path else os.path.expanduser("~")
         path = self._ask_save_path("Seiten als PDF speichern", default_name=os.path.join(
             folder, "%s_Seiten_%s.pdf" % (base, "-".join(str(r + 1) for r in rows[:6]))))
@@ -5877,10 +5908,11 @@ class MainWindow(QMainWindow):
                 "border_width": v.get("border_width", 1), "fill": list(v["fill"]) if v.get("fill") else None,
                 "w": w or 100, "h": h or 1}
 
-    def _create_box(self, pno, top_left_view, data, msg=None):
+    def _create_box(self, pno, top_left_view, data, msg=None, grow=False):
         self._ensure_font(data.get("font"))
+        extra = {"grow": True} if grow else {}           # ab 2.2.0: Text ohne Umbruch bricht am Seitenrand/nächsten Inhalt um
         return self.mutate("box_create", msg=msg, pno=pno, tl=list(geom.Point(top_left_view)),
-                           data=box_data_for_service(data))
+                           data=box_data_for_service(data), **extra)
 
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
@@ -5926,7 +5958,7 @@ class MainWindow(QMainWindow):
         if v is None or not v["text"].strip():
             return
         self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(v),
-                         msg="Text hinzugefügt – zum Verschieben einfach ziehen.")
+                         msg="Text hinzugefügt – zum Verschieben einfach ziehen.", grow=True)
 
     def start_inline_text(self, pno, pt):
         """«T+ Text»: Eingabefeld direkt an der Klickstelle (ab 2.0.2, kein Dialog)."""
@@ -5955,7 +5987,8 @@ class MainWindow(QMainWindow):
         if not commit or not text.strip() or not self.doc or pno >= self.doc.page_count:
             return None
         res = self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(data),
-                               msg="Text hinzugefügt – ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe.")
+                               msg="Text hinzugefügt – ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe.",
+                               grow=True)
         if res is not None:
             self._select_after(pno, "box", res["name"])      # gleich ausgewählt: Strg+C kopiert es sofort
             missing = self._missing_chars(data["font"], text)
@@ -6041,8 +6074,9 @@ class MainWindow(QMainWindow):
                     new["tabs"] = [t * f for t in d["tabs"]]
         if new is not None:
             self._ensure_font(new.get("font"))
-        res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,
-                          data=box_data_for_service(new) if new is not None else None)
+        extra = {"grow": True} if new is not None and new.get("kind") == "text" else {}
+        res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,           # ab 2.2.0: einzeiliger Text wächst mit
+                          data=box_data_for_service(new) if new is not None else None, **extra)
         if res is not None:
             if res["name"]:
                 self._select_after(pno, "box", res["name"])
@@ -6594,7 +6628,7 @@ class MainWindow(QMainWindow):
             return
         total = len(pages)
         datum = datetime.date.today().strftime("%d.%m.%Y")
-        datei = os.path.basename(self.path or "Unbenannt.pdf")
+        datei = os.path.basename(self.path or theme.tr("Unbenannt") + ".pdf")
         items = []
         for i, p in enumerate(pages):
             text = v["fmt"].replace("{n}", str(v["start"] + i)).replace("{total}", str(total + v["start"] - 1)) \

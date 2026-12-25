@@ -6,6 +6,8 @@ Grundregel: Eine «grüne»/bestätigende Aussage gibt es nur, wenn die zugehör
 Wurde etwas übersprungen, ist der Zustand höchstens «nicht vollständig überprüft» – nie «geprüft».
 """
 
+import sys
+
 # Zustände (Schlüssel, Anzeigetext, Ton). Ton: "ok" (grün), "info", "warn", "bad"
 CHECKED = ("geprueft", "Geprüft", "ok")
 INCOMPLETE = ("unvollstaendig", "Nicht vollständig überprüft", "warn")
@@ -84,6 +86,13 @@ def redaction_verdict(found, unchecked, problems=()):
     return "ok"
 
 
+def _t(text):
+    """Übersetzt einen Berichtstext, wenn die Oberfläche Englisch ist. Nur im Programm mit Oberfläche (dort ist
+    «theme» schon geladen); im PDF-Dienst und in Tests ohne Oberfläche bleibt der deutsche Text unverändert."""
+    th = sys.modules.get("theme")
+    return th.tr(text) if th is not None else text
+
+
 def redaction_report_lines(found, unchecked, n_regions, full_terms, n_image_digests, image_key):
     """
     Zeilen des Schwärzungsberichts nach dem Speichern. Bestätigungen (✓) nur für vollständig geprüfte Teile:
@@ -95,49 +104,50 @@ def redaction_report_lines(found, unchecked, n_regions, full_terms, n_image_dige
     verdict = redaction_verdict(found, unchecked)
     unc_text = " ".join(unchecked)
     if verdict == "ok":
-        lines.append("✓ SCHWÄRZUNG VERIFIZIERT: Alle Prüfungen der gespeicherten Datei vollständig ohne Fund.")
+        lines.append(_t("✓ SCHWÄRZUNG VERIFIZIERT: Alle Prüfungen der gespeicherten Datei vollständig ohne Fund."))
     elif verdict == "unverified":
-        lines.append("⚠ SCHWÄRZUNG NICHT VERIFIZIERBAR: Einzelne Inhalte konnten nicht geprüft werden (siehe unten). "
-                     "Für diese Inhalte gibt es keine Aussage.")
+        lines.append(_t("⚠ SCHWÄRZUNG NICHT VERIFIZIERBAR: Einzelne Inhalte konnten nicht geprüft werden (siehe unten). "
+                        "Für diese Inhalte gibt es keine Aussage."))
     else:
-        lines.append("⚠ SCHWÄRZUNG MIT BEKANNTEN RESTEN GESPEICHERT (siehe unten).")
-    lines.append("✓ Prüfung unabhängig in einem frischen, isolierten PDF-Dienst an der zurückgelesenen Datei")
-    lines.append("✓ Datei vollständig neu geschrieben: eine Fassung, keine früheren Revisionen, keine nicht "
-                 "referenzierten Objekte (geprüft)")
+        lines.append(_t("⚠ SCHWÄRZUNG MIT BEKANNTEN RESTEN GESPEICHERT (siehe unten)."))
+    lines.append(_t("✓ Prüfung unabhängig in einem frischen, isolierten PDF-Dienst an der zurückgelesenen Datei"))
+    lines.append(_t("✓ Datei vollständig neu geschrieben: eine Fassung, keine früheren Revisionen, keine nicht "
+                    "referenzierten Objekte (geprüft)"))
     if n_regions:
         area_open = any(k.startswith("Geschwärzte Fläche") for k in found) or "Fläche auf Seite" in unc_text
         if area_open:
-            lines.append("⚠ %d geschwärzte Fläche(n): nicht alle bestätigt (siehe unten)" % n_regions)
+            lines.append(_t("⚠ %d geschwärzte Fläche(n): nicht alle bestätigt (siehe unten)") % n_regions)
         else:
-            lines.append("✓ %d geschwärzte Fläche(n): kein Text mehr vorhanden" % n_regions)
+            lines.append(_t("✓ %d geschwärzte Fläche(n): kein Text mehr vorhanden") % n_regions)
     if full_terms:
         hit = [t for t in full_terms if t in found]
         streams_open = "Datenströme" in unc_text or "Anhang" in unc_text or "Eingebettete" in unc_text \
             or "Dateianhang" in unc_text or "Bildinhalte" in unc_text            # 2.0.2: Bilder ohne OCR
         if hit:
-            lines.append("⚠ Begriff(e) noch vorhanden: %s" % ", ".join("«%s»" % t for t in hit[:5]))
+            lines.append(_t("⚠ Begriff(e) noch vorhanden: %s") % ", ".join("«%s»" % t for t in hit[:5]))
         elif streams_open:
-            lines.append("⚠ Begriff(e) %s: in allen geprüften Bereichen nicht gefunden – einzelne Datenströme/"
-                         "Anhänge/Bildinhalte waren NICHT prüfbar" % ", ".join("«%s»" % t for t in sorted(full_terms)[:5]))
+            lines.append(_t("⚠ Begriff(e) %s: in allen geprüften Bereichen nicht gefunden – einzelne Datenströme/"
+                            "Anhänge/Bildinhalte waren NICHT prüfbar")
+                         % ", ".join("«%s»" % t for t in sorted(full_terms)[:5]))
         else:
-            lines.append("✓ Begriff(e) %s: nicht mehr im Seitentext, in Metadaten, Lesezeichen, Kommentaren, Feldern, "
-                         "Links, Textfeld-Daten, Anhängen, Datenströmen und Rohdaten"
+            lines.append(_t("✓ Begriff(e) %s: nicht mehr im Seitentext, in Metadaten, Lesezeichen, Kommentaren, Feldern, "
+                            "Links, Textfeld-Daten, Anhängen, Datenströmen und Rohdaten")
                          % ", ".join("«%s»" % t for t in sorted(full_terms)[:5]))
     if n_image_digests:
         if image_key in found:
-            lines.append("⚠ Originalbild(er) aus geschwärzten Flächen noch in der Datei (bewusst so gespeichert)")
+            lines.append(_t("⚠ Originalbild(er) aus geschwärzten Flächen noch in der Datei (bewusst so gespeichert)"))
         elif "Bildobjekt" in unc_text:
-            lines.append("⚠ Originalbilder: nicht alle Bildobjekte konnten abgeglichen werden")
+            lines.append(_t("⚠ Originalbilder: nicht alle Bildobjekte konnten abgeglichen werden"))
         else:
-            lines.append("✓ Originalbilder aus den geschwärzten Flächen in keinem Bildobjekt der Datei mehr vorhanden")
-    lines.append("ℹ Nicht per Textsuche prüfbar: Inhalte IN Bildern (z. B. eingescannter Text) und Schriftprogramme. "
-                 "Bilder werden nur in den geschwärzten Flächen verändert.")
+            lines.append(_t("✓ Originalbilder aus den geschwärzten Flächen in keinem Bildobjekt der Datei mehr vorhanden"))
+    lines.append(_t("ℹ Nicht per Textsuche prüfbar: Inhalte IN Bildern (z. B. eingescannter Text) und Schriftprogramme. "
+                    "Bilder werden nur in den geschwärzten Flächen verändert."))
     if found:
         lines.append("")
-        lines.append("GEFUNDENE RESTE (bewusst so gespeichert):")
-        lines += ["⚠ %s: %s" % (k, ", ".join(sorted(v))) for k, v in sorted(found.items())]
+        lines.append(_t("GEFUNDENE RESTE (bewusst so gespeichert):"))
+        lines += ["⚠ %s: %s" % (_t(k), ", ".join(_t(x) for x in sorted(v))) for k, v in sorted(found.items())]
     if unchecked:
         lines.append("")
-        lines.append("NICHT GEPRÜFT (bewusst akzeptiert):")
-        lines += ["⚠ %s" % u for u in unchecked]
+        lines.append(_t("NICHT GEPRÜFT (bewusst akzeptiert):"))
+        lines += ["⚠ %s" % _t(u) for u in unchecked]
     return verdict, lines
