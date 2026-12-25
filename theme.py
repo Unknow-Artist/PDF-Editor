@@ -778,6 +778,36 @@ def _translate(s):
     return s
 
 
+# Wörter der Prüf- und Bereinigungsberichte, die im Rest der Oberfläche etwas anderes bedeuten (z. B. «Links» = Verknüpfungen,
+# sonst «Left») oder nur dort vorkommen: gelten nur in tr_report().
+_REPORT_WORDS = {"Links": "Links", "Ton": "Sound", "Film": "Movie", "Medienwiedergabe": "Media playback",
+                 "Programmstart (Launch)": "Program launch (Launch)", "Formular-Übermittlung": "Form submission",
+                 "Daten-Import": "Data import", "Sprung in andere Datei": "Jump to another file",
+                 "Sprung in eingebettete Datei": "Jump to embedded file",
+                 "Unbekannte Aktion (nicht vollständig überprüfbar)": "Unknown action (cannot be fully checked)",
+                 "XFA-Formular (Skripte möglich, nicht unterstützt)": "XFA form (scripts possible, not supported)"}
+_REPORT_COUNT = re.compile(r"^(.*) \((\d+)\)$")
+
+
+def tr_report(s):
+    """Eine Zeile oder ein Fundort eines Prüf-/Bereinigungsberichts übersetzen (Englisch). «✓ »/«⚠ » vorn bleiben,
+    «Aktive Inhalte: A (2), B (1)» wird je Eintrag übersetzt, «Links» bleibt «Links». Deutsch: unverändert."""
+    if LANG == "de" or not isinstance(s, str) or not s:
+        return s
+    if s in _REPORT_WORDS:
+        return _REPORT_WORDS[s]
+    for pre in ("✓ ", "⚠ "):
+        if s.startswith(pre):
+            return pre + tr_report(s[len(pre):])
+    if s.startswith("Aktive Inhalte: "):
+        out = []
+        for part in s[len("Aktive Inhalte: "):].split(", "):
+            m = _REPORT_COUNT.match(part)
+            out.append("%s (%s)" % (tr_report(m.group(1)), m.group(2)) if m else tr_report(part))
+        return "Active content: " + ", ".join(out)
+    return tr(s)
+
+
 def tr_letter(letter):
     """Kurzbeschriftung eines Knopfes: Fett = F (de) / B (en), Kursiv = K (de) / I (en); andere Buchstaben unverändert."""
     return {"F": "B", "K": "I"}.get(letter, letter) if LANG != "de" else letter
@@ -1079,6 +1109,15 @@ EN = {
     'Prüfung unvollständig': 'Check incomplete',
     'Entfernt:\n': 'Removed:\n',
     'Dokument bereinigen': 'Sanitize document',
+    'JavaScript und automatische/riskante Aktionen (%d Einträge)': 'JavaScript and automatic/risky actions (%d item(s))',
+    '%d eingebettete Datei(en), %d Dateianhang/-anhänge': '%d embedded file(s), %d attachment(s)',
+    'unsichtbarer Text': 'invisible text',
+    'unsichtbarer Text (%s)': 'invisible text (%s)',
+    'Metadaten (%s)': 'Metadata (%s)',
+    'Eingebettete Dateien/Anhänge': 'Embedded files/attachments',
+    'Objekt %d': 'Object %d',
+    'PDF-Objekte/Rohdaten': 'PDF objects/raw data',
+    'Weitere PDF-Objekte': 'Other PDF objects',
     'Originalbild aus geschwärzter Fläche': 'Original image from redacted area',
     'Schwärzungsbericht': 'Redaction report',
     'PDF-Dateien (*.pdf)': 'PDF files (*.pdf)',

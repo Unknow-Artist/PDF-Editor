@@ -1806,7 +1806,17 @@ def drop_null_keys(doc):
             continue
         new = _NULL_KEY.sub("", src)
         if new != src:
+            stream_len = None
+            if doc.xref_is_stream(x):
+                # ab 2.2.0 (Datenverlust-Korrektur): update_object() verwirft bei einem Objekt MIT Datenstrom, das aus der
+                # Datei geladen wurde (so ist jedes Objekt nach dem Zwischenspeichern der Bearbeitung), den Datenstrom
+                # (MuPDF 1.28.7) – eingefügte Bilder (Formular-Objekt mit «/PDFEditorBox null») verschwanden. Erst
+                # einen Schlüssel setzen: das legt einen eigenen Eintrag an, der den Datenstrom behält.
+                stream_len = len(doc.xref_stream_raw(x))
+                doc.xref_set_key(x, _NULL_KEY.search(src).group(0).split()[0].lstrip("/"), "null")
             doc.update_object(x, new)
+            if stream_len is not None and (not doc.xref_is_stream(x) or len(doc.xref_stream_raw(x)) != stream_len):
+                raise SecurityError("Bereinigung nicht vollständig möglich (Objekt %d: Datenstrom ginge verloren)." % x)
     cat = doc.pdf_catalog()
     if doc.embfile_count() == 0 and doc.xref_get_key(cat, "Names/EmbeddedFiles")[0] != "null":
         doc.xref_set_key(cat, "Names/EmbeddedFiles", "null")

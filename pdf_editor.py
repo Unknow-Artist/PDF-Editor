@@ -4551,10 +4551,14 @@ class MainWindow(QMainWindow):
         return res
 
     def _format_found(self, found):
-        lines = ["• «%s»: %s" % (t, ", ".join("%s (%d)" % kv for kv in p.items()))
+        # Fundorte («Textfeld-Daten», «Objekt 7») und die Bezeichnungen des Programms («Originalbild aus geschwärzter
+        # Fläche») werden übersetzt; die geschwärzten Begriffe selbst sind Dokumentinhalt und bleiben unverändert.
+        def name(t):
+            return theme.tr_report(t) if t.startswith(("Originalbild", "Geschwärzte Fläche")) else t
+        lines = ["• «%s»: %s" % (name(t), ", ".join("%s (%d)" % (theme.tr_report(k), n) for k, n in p.items()))
                  for t, p in list(sorted(found.items()))[:12]]
         if len(found) > 12:
-            lines.append("… und %d weitere" % (len(found) - 12))
+            lines.append(theme.tr("… und %d weitere") % (len(found) - 12))
         return plain("\n".join(lines))
 
     def _active_content(self):
@@ -4634,10 +4638,10 @@ class MainWindow(QMainWindow):
         report = self._run_sanitize(dlg.options())
         if report is None:
             return
-        msg = "Entfernt:\n" + "\n".join("✓ " + x for x in report["entfernt"])
+        msg = theme.tr("Entfernt:\n") + "\n".join("✓ " + theme.tr_report(x) for x in report["entfernt"])
         if report["rest"]:
-            msg += "\n\nNICHT bestätigt:\n" + "\n".join("⚠ " + x for x in report["rest"])
-        QMessageBox.information(self, "Dokument bereinigen", plain(msg))
+            msg += theme.tr("\n\nNICHT bestätigt:\n") + "\n".join("⚠ " + theme.tr_report(x) for x in report["rest"])
+        QMessageBox.information(self, theme.tr("Dokument bereinigen"), plain(msg))
 
     def _after_redacted_save(self, path):
         """Bericht nach dem Speichern eines geschwärzten Dokuments; Rückgängig-Daten mit Originalinhalt löschen."""
@@ -5904,10 +5908,11 @@ class MainWindow(QMainWindow):
                 "border_width": v.get("border_width", 1), "fill": list(v["fill"]) if v.get("fill") else None,
                 "w": w or 100, "h": h or 1}
 
-    def _create_box(self, pno, top_left_view, data, msg=None):
+    def _create_box(self, pno, top_left_view, data, msg=None, grow=False):
         self._ensure_font(data.get("font"))
+        extra = {"grow": True} if grow else {}           # ab 2.2.0: Text ohne Umbruch bricht am Seitenrand/nächsten Inhalt um
         return self.mutate("box_create", msg=msg, pno=pno, tl=list(geom.Point(top_left_view)),
-                           data=box_data_for_service(data))
+                           data=box_data_for_service(data), **extra)
 
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
@@ -5953,7 +5958,7 @@ class MainWindow(QMainWindow):
         if v is None or not v["text"].strip():
             return
         self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(v),
-                         msg="Text hinzugefügt – zum Verschieben einfach ziehen.")
+                         msg="Text hinzugefügt – zum Verschieben einfach ziehen.", grow=True)
 
     def start_inline_text(self, pno, pt):
         """«T+ Text»: Eingabefeld direkt an der Klickstelle (ab 2.0.2, kein Dialog)."""
@@ -5982,7 +5987,8 @@ class MainWindow(QMainWindow):
         if not commit or not text.strip() or not self.doc or pno >= self.doc.page_count:
             return None
         res = self._create_box(pno, geom.Point(pt) * self.doc[pno].rotation_matrix, self._box_data(data),
-                               msg="Text hinzugefügt – ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe.")
+                               msg="Text hinzugefügt – ziehen = verschieben, Doppelklick = Schrift/Grösse/Farbe.",
+                               grow=True)
         if res is not None:
             self._select_after(pno, "box", res["name"])      # gleich ausgewählt: Strg+C kopiert es sofort
             missing = self._missing_chars(data["font"], text)
@@ -6068,7 +6074,7 @@ class MainWindow(QMainWindow):
                     new["tabs"] = [t * f for t in d["tabs"]]
         if new is not None:
             self._ensure_font(new.get("font"))
-        extra = {"grow": True} if new is not None and new.get("kind") == "text" and new.get("wrap") else {}
+        extra = {"grow": True} if new is not None and new.get("kind") == "text" else {}
         res = self.mutate("box_replace", pno=pno, name=box.name, tl=None,           # ab 2.2.0: einzeiliger Text wächst mit
                           data=box_data_for_service(new) if new is not None else None, **extra)
         if res is not None:

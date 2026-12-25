@@ -572,7 +572,7 @@ class Service:
 
     IMAGE_KEY = "Originalbild aus geschwärzter Fläche"
 
-    def full_check(self, doc, regions, full_terms, hidden_terms, raw=None, digests=()):
+    def full_check(self, doc, regions, full_terms, hidden_terms, raw=None, digests=(), image_doc=None):
         """Gesamtprüfung wie bis 1.9.4 (_full_check): Flächen, Begriffe in allen bekannten Bereichen,
         Anhänge, alle PDF-Objekte/Datenströme und – bei der gespeicherten Datei – die Rohdaten. Ab 2.0.1 zusätzlich:
         Originalbilder aus geschwärzten Flächen dürfen NIRGENDS mehr in der Datei vorkommen (alle Bildobjekte)."""
@@ -580,7 +580,7 @@ class Service:
         full, hidden = sorted(set(full_terms)), sorted(set(hidden_terms))
         found, unchecked = engine.redaction_audit(doc, regions, full, hidden)
         if digests:
-            left, unc = engine.original_images_left(doc, digests)
+            left, unc = engine.original_images_left(image_doc if image_doc is not None else doc, digests)
             for msg in left:
                 found.setdefault(self.IMAGE_KEY, {})[msg.split("(")[-1].rstrip(")")] = 1
             unchecked += unc
@@ -599,10 +599,26 @@ class Service:
         idx = {doc[i].xref: i for i in range(doc.page_count)}
         return [(idx[x], self.fz.Rect(r)) for x, r in regions_xref if x in idx]
 
+    def _as_saved(self, doc):
+        """Kopie des Dokuments so, wie sie beim Speichern entsteht (alle Objekte neu geschrieben, nicht mehr
+        verwendete Objekte entfernt – wie nach einer Schwärzung, garbage=4). None bei einem Fehler."""
+        try:
+            copy = self.engine.reopen(doc.tobytes())          # wie op_export: erst eine Kopie, das Arbeitsdokument bleibt
+            return self.engine.reopen(copy.tobytes(garbage=4, deflate=False, clean=True))
+        except Exception:
+            return None
+
     def op_audit(self, a, _p):
         try:
-            found, unchecked = self.full_check(self.need_doc(), self.regions_now(a["regions"]), a["full_terms"],
-                                               a["hidden_terms"], digests=a.get("digests") or ())
+            doc = self.need_doc()
+            digests = a.get("digests") or ()
+            # ab 2.2.0: Die Originalbild-Prüfung gilt dem, was GESPEICHERT wird. Im Arbeitsstand liegt das Originalbild nach
+            # dem Schwärzen oft noch als unbenutztes Objekt (z. B. auf der gelöschten Hilfsseite) – das fällt beim Speichern
+            # weg und war ein Fehlalarm. Wird es noch irgendwo verwendet, bleibt es auch in der Kopie und wird gemeldet.
+            # Die Endprüfung der gespeicherten Datei (op_verify_saved) bleibt unverändert.
+            image_doc = self._as_saved(doc) if digests else None
+            found, unchecked = self.full_check(doc, self.regions_now(a["regions"]), a["full_terms"],
+                                               a["hidden_terms"], digests=digests, image_doc=image_doc)
         except Exception as ex:
             found, unchecked = {}, ["Gesamtprüfung (%s)" % type(ex).__name__]
         return {"found": self.found_list(found), "unchecked": [T(u, 4000) for u in unchecked]}, b""
@@ -867,8 +883,11 @@ class Service:
 
     def op_box_create(self, a, _p):
         bx = self.bx
-        name = bx.create(self.need_doc(), a["pno"], self.fz.Point(a["tl"]), a["data"])
-        clean = bx.clean_data(dict(a["data"], prect=[0, 0, 0, 0]))
+        data = a["data"]
+        if a.get("grow"):
+            data = self._limit_unwrapped(self.page(a["pno"]), self.fz.Point(a["tl"]), data)
+        name = bx.create(self.need_doc(), a["pno"], self.fz.Point(a["tl"]), data)
+        clean = bx.clean_data(dict(data, prect=[0, 0, 0, 0]))
         w, h, size, _ = bx.box_size(clean)
         self.needs_subset = True
         return {"name": name, "w": float(w), "h": float(h), "size": float(size)}, [a["pno"]], ()
@@ -923,6 +942,24 @@ class Service:
         avail = self._free_right(page, vrect) - left
         return max(cur_w, min(nat + 2.0, avail))
 
+    def _limit_unwrapped(self, page, tl, data):
+        """Text ohne Umbruch (ab 2.2.0 korrigiert): Ist er breiter als der Platz bis zum Seitenrand oder zum nächsten
+        Inhalt rechts davon (Text, Bild, Anmerkung), wird das Feld so breit wie der freie Platz und bricht dort um.
+        Selbst gesetzte Zeilenumbrüche bleiben. Passt der Text, bleibt alles unverändert."""
+        if data.get("kind") != "text" or data.get("wrap"):
+            return data
+        clean = self.bx.clean_data(dict(data, prect=[0, 0, 0, 0]))
+        if clean is None:
+            return data
+        w, h = (float(v) for v in self.bx.box_size(clean)[:2])
+        band = self.fz.Rect(tl.x, tl.y, tl.x + 1, tl.y + h)
+        avail = self._free_right(page, band) - tl.x
+        # kleinster Platz: ein paar Zeichen breit (nie schmaler als die Seite hergibt)
+        avail = max(avail, min(6 * float(clean["size"]) + 2 * self.bx.PAD, float(page.rect.width) - tl.x))
+        if w <= avail + 0.5 or avail < 8:
+            return data
+        return dict(data, wrap=True, w=avail, h=1, autofit=False)
+
     def op_box_replace(self, a, _p):
         fz, te = self.fz, self.te
         pno = a["pno"]
@@ -945,6 +982,8 @@ class Service:
                 data = dict(data)
                 band = fz.Rect(old_view.x0, old_view.y0, old_view.x1, old_view.y1)
                 data["w"] = self._grown_width(page, band, data, tl.x, float(data["w"]))
+            elif a.get("grow") and a["tl"] is None:
+                data = self._limit_unwrapped(page, tl, data)
             new = self.bx.create(self.need_doc(), pno, tl, data)
             self.needs_subset = True
         return {"name": new}, [pno], ()
