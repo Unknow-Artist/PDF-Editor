@@ -171,6 +171,13 @@ def _setting_color(settings, key, default):
     return v if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
 
 
+def dark_page_color(c):
+    """Farbe, wie sie auf der dunkel dargestellten Seite erscheint (Helligkeit umgekehrt, Farbton bleibt)."""
+    c = QColor(c)
+    h, s, l, _a = c.getHslF()
+    return QColor.fromHslF(max(h, 0.0), s, (0x1b + (1.0 - l) * (0xe6 - 0x1b)) / 255.0)
+
+
 def qcolor_to_pdf(c):
     c = QColor(c)
     return (c.redF(), c.greenF(), c.blueF())
@@ -280,16 +287,24 @@ class InlineTextEdit(RichEdit):
         self.setAcceptRichText(False)
         self.document().setDocumentMargin(self.MARGIN)
         self._own_tabs = True                  # Tabstopps folgen Schriftgrösse und Zoom (reposition)
-        r, g, b = (int(round(c * 255)) for c in self.color[:3])
         # ab 2.1.0: Rahmen selbst gezeichnet (paintEvent) – gleichmässige Punkte, eckig, pixelgenau; der
         # Stylesheet-Rahmen «dashed» wurde unter Windows unsauber und mit runden Ecken gezeichnet
-        self.setStyleSheet("QTextEdit { background: rgba(255,255,255,140); color: rgb(%d,%d,%d); "
-                           "border: none; padding: 0px; margin: 0px; }" % (r, g, b))
+        self.apply_colors()
         self.setToolTip("Direkt tippen · Enter = neue Zeile · Klick daneben oder Esc = fertig · "
                         "Strg+B/I = fett/kursiv · x^2, a_n = hoch/tief · Doppelklick auf das Feld = Schrift, "
                         "Grösse, Farbe")
         self.document().contentsChanged.connect(self._fit)
         self.reposition()
+
+    def apply_colors(self):
+        """Schreibfeld passend zur Seite: auf dunkel dargestellter Seite dunkler Grund und umgerechnete Schrift.
+        Gespeichert wird immer die gewählte Farbe (self.color)."""
+        color = QColor(*(int(round(c * 255)) for c in self.color[:3]))
+        back = "rgba(255,255,255,140)"
+        if self.win.night_pages:
+            color, back = dark_page_color(color), "rgba(30,30,30,230)"
+        self.setStyleSheet("QTextEdit { background: %s; color: %s; border: none; padding: 0px; margin: 0px; }"
+                           % (back, color.name()))
 
     def qfont(self):
         fam = STD_QT_FAMILIES.get(self.font_spec.get("family"), self.font_spec.get("name") or "Arial")
@@ -654,7 +669,7 @@ class PdfView(QGraphicsView):
             r = QRectF(x, y, w, h)
             sh = sc.addRect(r.translated(3, 3), QPen(Qt.NoPen), QBrush(QColor(0, 0, 0, 80)))
             sh.setZValue(-2)
-            bk = sc.addRect(r, QPen(Qt.NoPen), QBrush(QColor("#2b2b2b") if self.win.night_pages else Qt.white))
+            bk = sc.addRect(r, QPen(Qt.NoPen), QBrush(QColor("#1e1e1e") if self.win.night_pages else Qt.white))
             bk.setZValue(-1)
             item = QGraphicsPixmapItem()
             item.setPos(x, y)
@@ -827,6 +842,8 @@ class PdfView(QGraphicsView):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        if getattr(self.win, "night_overlay", None) is not None:
+            self.win._update_night_hint()
         self.schedule_render()
 
     # ---------- Overlays ----------
@@ -1262,6 +1279,7 @@ class ThumbList(QListWidget):
     orderChanged = Signal()
     filesDropped = Signal(list, int)
     THUMB_W, THUMB_H = 118, 150
+    night = False                      # Seiten dunkel: auch der Platzhalter ist dunkel (kein weisses Aufblitzen)
 
     def __init__(self):
         super().__init__()
@@ -1338,7 +1356,7 @@ class ThumbList(QListWidget):
             p.setPen(QPen(QColor("#9aa0a6"), 1))
             p.drawRect(x, y, sc.width() - 1, sc.height() - 1)
         else:
-            p.fillRect(14, 6, W - 28, H - 12, QColor("#f7f7f7"))
+            p.fillRect(14, 6, W - 28, H - 12, QColor("#1e1e1e" if self.night else "#f7f7f7"))
         f = QFont()
         f.setPointSize(9)
         p.setFont(f)
@@ -2438,7 +2456,7 @@ class MainWindow(QMainWindow):
         self.addAction(self.a_apply_marks)
         self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark)
         self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers)
-        self.a_night = A("Seiten dunkel darstellen (Nachtmodus)", self.toggle_night, checkable=True)
+        self.a_night = A("Seiten dunkel darstellen (Nachtmodus)", None, checkable=True)
         self.a_night.setChecked(self.night_pages)
         for a in (self.a_find, self.a_copy, self.a_paste, self.a_delete, self.a_front, self.a_forward,
                   self.a_backward, self.a_back):
@@ -2504,6 +2522,16 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _=False, k=key: self.apply_theme(k))
             self.theme_group.addAction(a)
             self.theme_actions[key] = a
+        # «PDF-Seiten» (unabhängig vom Farbmodus): derselbe Zustand wie «Ansicht → Seiten dunkel darstellen»
+        self.pages_group = QActionGroup(self)
+        self.pages_actions = {}
+        for on, label in ((False, "Original"), (True, "Dunkel")):
+            a = A(label, None, checkable=True)
+            a.triggered.connect(lambda _=False, v=on: self.a_night.setChecked(v))
+            self.pages_group.addAction(a)
+            self.pages_actions[on] = a
+        self.pages_actions[self.night_pages].setChecked(True)
+        self.a_night.toggled.connect(self._night_changed)
 
     def _make_widgets(self):
         """Gemeinsame Bedienelemente (einmal erzeugt; die Designs setzen sie nur um)."""
@@ -3835,6 +3863,11 @@ class MainWindow(QMainWindow):
         tm = m.addMenu("Design")
         for a in self.theme_actions.values():
             tm.addAction(a)
+        tm.addSeparator()
+        head = tm.addAction("PDF-Seiten")            # Überschrift (addSection zeigt mit Stylesheet keinen Text)
+        head.setEnabled(False)
+        for a in self.pages_actions.values():
+            tm.addAction(a)
         dm = m.addMenu("Oberfläche")
         for a in self.design_actions.values():
             dm.addAction(a)
@@ -3879,13 +3912,52 @@ class MainWindow(QMainWindow):
             self._build_thumbs()
         self._update_color_btn()
         self._update_security_state()                   # Farben der Anzeige passen zum neuen Untergrund
+        self.thumbs.night = self.night_pages
+        self._update_night_hint()
         theme.retranslate(self)
 
     def toggle_night(self, on):
+        """Nur die Anzeige: Dokument, Speichern, Drucken und Export bleiben unberührt."""
         self.night_pages = on
+        self.a_night.setChecked(on)
         self.settings.setValue("night_pages", "true" if on else "false")
+        self.thumbs.night = on
         if self.doc:
+            for i in range(self.thumbs.count()):
+                self.thumbs.item(i).setIcon(self.thumbs.make_icon(None, i + 1))
+            self._thumb_queue = list(range(self.thumbs.count()))
+            self._thumb_timer.start(5)
             self.view.rebuild()
+        if getattr(self, "inline_edit", None) is not None:
+            self.inline_edit.apply_colors()
+        self._update_night_hint()
+
+    def _night_changed(self, on):
+        """Menüeinträge gleich halten; wurde der Haken ohne Klick gesetzt, auch umschalten."""
+        self.pages_actions[on].setChecked(True)
+        if on != self.night_pages:
+            self.toggle_night(on)
+
+    def _update_night_hint(self):
+        """Hinweis «nur Anzeige»: in der Statusleiste, in den Pillen-Designs (ohne Statusleiste) über der Seite."""
+        text = theme.tr("PDF-Seiten dunkel – nur Anzeige")
+        lab = getattr(self, "night_label", None)
+        if lab is None:
+            lab = self.night_label = QLabel()
+            self.statusBar().addPermanentWidget(lab)
+            over = self.night_overlay = QLabel(self.view)   # nicht am Viewport: dort wandert es beim Blättern mit
+            over.setAttribute(Qt.WA_TransparentForMouseEvents)
+            over.setStyleSheet("background: rgba(30,30,30,210); color: #e8eaed; border-radius: 9px; "
+                               "padding: 4px 10px;")
+        pills = self.design in PILL_DESIGNS
+        lab.setText(text)
+        lab.setVisible(self.night_pages and not pills)
+        over = self.night_overlay
+        over.setText(text)
+        over.adjustSize()
+        over.move(max(0, self.view.viewport().width() - over.width() - 12), 8)
+        over.setVisible(self.night_pages and pills)
+        over.raise_()
 
     # ======================================================================
     # Status / Titel
@@ -5060,7 +5132,7 @@ class MainWindow(QMainWindow):
         if r.width < 1 or r.height < 1:
             return
         z = 2 * min(ThumbList.THUMB_W / r.width, ThumbList.THUMB_H / r.height)
-        img, _sc = self.render_image(pno, z, max_pixels=1_000_000, annots=False)
+        img, _sc = self.render_image(pno, z, max_pixels=1_000_000, annots=False, invert=self.night_pages)
         if img is not None and pno < self.thumbs.count():
             self.thumbs.item(pno).setIcon(self.thumbs.make_icon(img, pno + 1))
 

@@ -304,10 +304,10 @@ class Service:
         if sc <= 0:
             return {"w": 0, "h": 0, "stride": 0, "scale": 0.0}, b""
         pix = page.get_pixmap(matrix=fz.Matrix(sc, sc), alpha=False, annots=a["annots"])
-        if a["invert"]:
-            pix.invert_irect(pix.irect)
         if pix.n != 3 or pix.stride != pix.width * 3:
             pix = fz.Pixmap(fz.csRGB, pix, 0)
+        if a["invert"]:                                     # dunkle Darstellung (nur Anzeige)
+            pix = self.engine.dark_view(page, pix, sc)
         return {"w": pix.width, "h": pix.height, "stride": pix.stride, "scale": float(sc)}, bytes(pix.samples)
 
     def op_export_png(self, a, _p):
