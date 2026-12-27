@@ -109,8 +109,8 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--selftest
 
 import html                                                # noqa: E402
 from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRect, QRectF,  # noqa: E402
-                            QEvent, QSettings, QSize, QTimer, QTranslator, Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QIcon, QImage,  # noqa: E402
+                            QEvent, QMimeData, QObject, QSettings, QSize, QTimer, QTranslator, Signal)
+from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QDrag, QFont, QIcon, QImage,  # noqa: E402
                            QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
                            QTextCharFormat, QTransform, QGuiApplication)
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,  # noqa: E402
@@ -1278,6 +1278,23 @@ class PageTile(QPushButton):
         self.setFocusPolicy(Qt.NoFocus)
         self.setAccessibleName(str(number))
 
+    def mousePressEvent(self, e):
+        self._press = e.position().toPoint() if e.button() == Qt.LeftButton else None
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        start = getattr(self, "_press", None)
+        if start is not None and e.buttons() & Qt.LeftButton and \
+                (e.position().toPoint() - start).manhattanLength() >= QApplication.startDragDistance():
+            self._press = None
+            self.setDown(False)                     # gezogen ist nicht geklickt
+            self.window()._drag_tiles(self.number - 1)
+            return
+        super().mouseMoveEvent(e)
+
+    def contextMenuEvent(self, e):
+        self.window()._page_menu(self.number - 1, e.globalPos())
+
     def set_geometry_for(self, tw, aspect):
         self.tw, self.aspect = tw, aspect
         self.setFixedSize(tw + 2 * self.PAD, thumb_height(tw, aspect) + 2 * self.PAD + 16)
@@ -1357,6 +1374,116 @@ class PillGrip(QWidget):
     def mouseDoubleClickEvent(self, e):
         self._start = None
         self.win.set_pill_width(PILL_TW)
+
+
+TILE_MIME = "application/x-pdfeditor-seite"
+
+
+class PillBox(QFrame):
+    """Schwebende Seiten-Box (Limette, Rosa): nimmt gezogene Kacheln und PDF-Dateien an."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.setAcceptDrops(True)
+
+    def _own_tile(self, e):
+        src = e.source()
+        return isinstance(src, PageTile) and src.window() is self.win
+
+    def dragEnterEvent(self, e):
+        if self._own_tile(e) or ThumbList._pdf_paths(e):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        self.dragEnterEvent(e)
+        bar = self.win.cw["pagescroll"].verticalScrollBar()     # am Rand weiterrollen
+        y = e.position().y()
+        if y < 36:
+            bar.setValue(bar.value() - 24)
+        elif y > self.height() - 72:
+            bar.setValue(bar.value() + 24)
+
+    def dropEvent(self, e):
+        row = self.win._pill_row(self.mapToGlobal(e.position().toPoint()))
+        if self._own_tile(e):
+            e.acceptProposedAction()
+            self.win._drop_pages(row)
+            return
+        paths = ThumbList._pdf_paths(e)
+        if paths:
+            e.acceptProposedAction()
+            self.win.thumbs.filesDropped.emit(paths, row)
+
+    def contextMenuEvent(self, e):
+        self.win._page_menu(None, e.globalPos())
+
+
+class FlyoutWatch(QObject):
+    """Schliesst das Feld «Lesezeichen/Kommentare» bei Esc und Klick daneben; Enter springt zum Eintrag."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t not in (QEvent.MouseButtonPress, QEvent.ShortcutOverride, QEvent.KeyPress):
+            return False
+        win = self.win
+        if not isinstance(obj, QWidget) or obj.window() is not win:     # Menüs und Dialoge bleiben unberührt
+            return False
+        fly = win.cw.get("fly")
+        if fly is None:
+            return False
+        if t == QEvent.MouseButtonPress:
+            if not (obj is fly or fly.isAncestorOf(obj) or obj in win.cw["flybtns"].values()):
+                win._close_flyout()
+            return False
+        if ev.key() == Qt.Key_Escape:
+            if t == QEvent.ShortcutOverride:
+                ev.accept()                          # Esc gehört jetzt dem Feld, nicht «Auswahl aufheben»
+                return True
+            win._close_flyout()
+            return True
+        if t == QEvent.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if obj is win.bookmarks and win.bookmarks.currentItem() is not None:
+                win._bookmark_clicked(win.bookmarks.currentItem())
+                return True
+            if obj is win.comments and win.comments.currentItem() is not None:
+                win._comment_clicked(win.comments.currentItem())
+                return True
+        return False
+
+
+class FlyButton(QToolButton):
+    """Knopf unten in der Seiten-Box: Lesezeichen (1) bzw. Sprechblase (2), in der Textfarbe gezeichnet."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def paintEvent(self, e):
+        super().paintEvent(e)                       # Grund und «gedrückt» aus dem Stylesheet
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = theme.COLORS.get("checked_text" if self.isChecked() else "text", "#202020")
+        p.setPen(QPen(QColor(color), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.translate(self.width() / 2, self.height() / 2)
+        path = QPainterPath()
+        if self.kind == 1:
+            path.moveTo(-5, -8)
+            path.lineTo(5, -8)
+            path.lineTo(5, 8)
+            path.lineTo(0, 3.5)
+            path.lineTo(-5, 8)
+            path.closeSubpath()
+        else:
+            path.addRoundedRect(QRectF(-8, -7, 16, 11), 3, 3)
+            path.moveTo(-3.5, 4)
+            path.lineTo(-5, 8)
+            path.lineTo(1, 4)
+        p.drawPath(path)
 
 
 class PillScroll(QScrollBar):
@@ -2406,7 +2533,9 @@ class MainWindow(QMainWindow):
         self._thumb_later.setSingleShot(True)
         self._thumb_later.timeout.connect(self._queue_thumbs)
         self._side_viewports = ()
-        self._pill_side = False                    # Pillen-Designs: Reiter-Leiste nur auf Wunsch des Benutzers
+        self._pill_box = str(self.settings.value("pill_box_visible", "true")).lower() != "false"   # F4 in Limette/Rosa
+        self._fly_kind = 0                         # 1 = Lesezeichen, 2 = Kommentare (schwebendes Feld)
+        self._fly_watch = FlyoutWatch(self)
         self.pill_tw = thumb_clamp(_setting_float(self.settings, "pill_thumb_width", PILL_TW, 1, 10000))
         self.side_width = int(_setting_float(self.settings, "sidebar_width", SIDEBAR_W, 180, 460))
 
@@ -2584,6 +2713,12 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        self.bm_box = QWidget()                     # wandert in Limette/Rosa in das schwebende Feld
+        lay.addWidget(self.bm_box)
+        self._bm_page = w
+        lay = QVBoxLayout(self.bm_box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         self.bm_bar = QToolBar()
         lay.addWidget(self.bm_bar)
         self.bookmarks = QTreeWidget()
@@ -2597,7 +2732,12 @@ class MainWindow(QMainWindow):
         self.comments.setWordWrap(True)
         self.comments.itemClicked.connect(self._comment_clicked)
         self.comments.itemDoubleClicked.connect(self._comment_double_clicked)
-        self.sidebar.addTab(self.comments, "Kommentare")
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.comments)
+        self._cm_page = w
+        self.sidebar.addTab(w, "Kommentare")
         self.sidebar.currentChanged.connect(lambda i: self.refresh_comments() if i == 2 else None)
 
     def _build_actions(self):
@@ -2824,6 +2964,7 @@ class MainWindow(QMainWindow):
         return tb
 
     def _clear_chrome(self):
+        self._close_flyout()
         self._top_bar = None
         for w in getattr(self, "_persist", []):
             w.setParent(None)
@@ -3278,6 +3419,7 @@ class MainWindow(QMainWindow):
         return w
 
     PILL_SIDES = 28               # Rand der Seiten-Box links + rechts (und oben + unten)
+    PILL_BUTTONS = 38             # Zeile mit den Knöpfen Lesezeichen/Kommentare samt Abstand
     FLOAT_M = 12                  # Mindestrand der schwebenden Leisten zum Fensterrand
     FLOAT_GAP = 12                # Zoom/Farbe weichen nach oben, wenn der Abstand zur Betriebsarten-Leiste kleiner wird
     FLOAT_HYST = 24               # Hysterese gegen Flackern
@@ -3376,19 +3518,24 @@ class MainWindow(QMainWindow):
                 top = max(top, bar.mapTo(self.right_host, QPoint(0, bar.height())).y() + 16)
         add = cw.get("pageadd")
         want = (sum(t.height() + 12 for t in getattr(self, "_page_tiles", []))
-                + (add.sizeHint().height() if add is not None else 0) + self.PILL_SIDES)
+                + (add.sizeHint().height() if add is not None else 0) + self.PILL_SIDES + self.PILL_BUTTONS)
         room = (colr.y() - 8 - top) if up else min(H - 174 - top, sub.y() - 8 - top)
-        floor = 150                                      # eine ganze Kachel; mit Balken wird die Mindesthöhe grösser
-        pages.setFixedHeight(max(floor, min(want, room)))
+        floor = 150 + self.PILL_BUTTONS                  # eine ganze Kachel und die zwei Knöpfe
+        pages.setFixedHeight(max(min(floor, max(room, 100)), min(want, room)))
         pages.move(24, top)
         # Schmales Fenster: die Seiten-Leiste liegt nicht mehr über dem Dokument (Hysterese 30 px)
         nar = getattr(self, "_narrow", False)
         nar = W < 1030 if nar else W < 1000
         self._narrow = nar
-        want_m = pages.x() + pages.width() + 12 if nar else 0
+        want_m = pages.x() + pages.width() + 12 if nar and self._pill_box else 0
         rl = self.view.parentWidget().layout() if self.view.parentWidget() is not None else None
         if rl is not None and rl.contentsMargins().left() != want_m:
             rl.setContentsMargins(want_m, 0, 0, 0)
+        fly = cw.get("fly")
+        if fly is not None and self._fly_kind:
+            x = pages.x() + pages.width() + 10 if self._pill_box else 24
+            fly.setFixedSize(max(220, min(300, W - x - 24)), max(180, min(420, sub.y() - 8 - top)))
+            fly.move(x, top)
         for w in self._floats:
             w.raise_()
         # Platzbedarf von unten nach oben: Betriebsarten, Werkzeuge, Zoom/Farbe, kleinste Seiten-Leiste
@@ -3429,11 +3576,17 @@ class MainWindow(QMainWindow):
 
     def _toggle_sidebar(self, show):
         """Seitenleiste ein-/ausblenden; beim Anzeigen mit der zuletzt gewählten Breite."""
-        if self.design in PILL_DESIGNS:              # eigene Entscheidung; die der anderen Designs bleibt
-            self._pill_side = bool(show)
-        else:
-            self._side_user = bool(show)             # Wunsch des Benutzers (gespeichert); Platzmangel klappt nur vorübergehend ein
-            self.settings.setValue("sidebar_visible", "true" if show else "false")
+        if self.design in PILL_DESIGNS:              # nur die schwebende Box; der Zustand der anderen Designs bleibt
+            self._pill_box = bool(show)
+            self.settings.setValue("pill_box_visible", "true" if show else "false")
+            if "pagepill" in self.cw:
+                self.cw["pagepill"].setVisible(self._pill_box)
+                self._place_floats()
+                self._thumb_later.start(150)
+            self._check_sidebar_action(self._pill_box)
+            return
+        self._side_user = bool(show)                 # Wunsch des Benutzers (gespeichert); Platzmangel klappt nur vorübergehend ein
+        self.settings.setValue("sidebar_visible", "true" if show else "false")
         if show:
             self._prefer = "side"
         self.sidebar.setVisible(show)
@@ -3445,8 +3598,122 @@ class MainWindow(QMainWindow):
         self._fit_panels()
 
     def _show_side_tab(self, index):
+        if self.design in PILL_DESIGNS:
+            if index:
+                self._open_flyout(index)
+            else:
+                self._toggle_sidebar(True)
+            return
         self._toggle_sidebar(True)
         self.sidebar.setCurrentIndex(index)
+
+    # ---------- Limette/Rosa: schwebendes Feld für Lesezeichen und Kommentare ----------
+    def _open_flyout(self, kind, toggle=False):
+        fly = self.cw.get("fly")
+        if fly is None:
+            return
+        content = self.bookmarks if kind == 1 else self.comments
+        if self._fly_kind == kind:
+            if toggle:
+                self._close_flyout()
+            else:
+                content.setFocus()
+            return
+        self._close_flyout()
+        self._fly_kind = kind
+        box = self.bm_box if kind == 1 else self.comments
+        fly.layout().addWidget(box)
+        box.show()
+        self.cw["flytitle"].setText(theme.tr("Lesezeichen" if kind == 1 else "Kommentare"))
+        for b in self.bm_bar.findChildren(QToolButton):
+            b.setFocusPolicy(Qt.TabFocus)
+        if kind == 2:
+            self._comments_dirty = True
+            self.refresh_comments()
+        self.cw["flybtns"][kind].setChecked(True)
+        fly.show()
+        self._place_floats()
+        fly.raise_()
+        content.setFocus()
+        QApplication.instance().installEventFilter(self._fly_watch)
+
+    def _close_flyout(self):
+        kind, fly = self._fly_kind, self.cw.get("fly")
+        if not kind or fly is None:
+            return
+        QApplication.instance().removeEventFilter(self._fly_watch)
+        focus = QApplication.focusWidget()
+        had_focus = focus is not None and fly.isAncestorOf(focus)
+        self._fly_kind = 0
+        box = self.bm_box if kind == 1 else self.comments
+        (self._bm_page if kind == 1 else self._cm_page).layout().addWidget(box)     # zurück in die Reiter-Leiste
+        box.show()
+        fly.hide()
+        self.cw["flybtns"][kind].setChecked(False)
+        if had_focus:
+            self.view.setFocus()
+
+    # ---------- Kacheln: Auswahl, Menü, Verschieben (dieselbe Auswahl und dieselben Aktionen wie die Seitenliste) ----------
+    def _tile_clicked(self, n, mods=Qt.NoModifier):
+        th = self.thumbs
+        if not self.doc or not 0 <= n < th.count():
+            return
+        if mods & Qt.ControlModifier:
+            it = th.item(n)
+            if not it.isSelected() or len(th.selectedItems()) > 1:
+                it.setSelected(not it.isSelected())
+        elif mods & Qt.ShiftModifier:
+            cur = self.page_spin.value() - 1
+            th.clearSelection()
+            for p in range(min(cur, n), max(cur, n) + 1):
+                th.item(p).setSelected(True)
+        else:
+            th.setCurrentRow(n, QItemSelectionModel.ClearAndSelect)
+            self.view.goto_page(n)
+        self._sync_tile_selection()
+
+    def _sync_tile_selection(self):
+        tiles = getattr(self, "_page_tiles", [])
+        if not tiles:
+            return
+        chosen = {self.thumbs.row(it) for it in self.thumbs.selectedItems()}
+        cur = self.page_spin.value() - 1
+        for i, t in enumerate(tiles):
+            picked = i in chosen and (len(chosen) > 1 or i != cur)
+            if bool(t.property("picked")) != picked:
+                t.setProperty("picked", picked)
+                t.style().unpolish(t)
+                t.style().polish(t)
+
+    def _drag_tiles(self, n):
+        if not self.doc or not 0 <= n < len(self._page_tiles):
+            return
+        if not self.thumbs.item(n).isSelected():
+            self.thumbs.setCurrentRow(n, QItemSelectionModel.ClearAndSelect)
+        drag = QDrag(self._page_tiles[n])
+        mime = QMimeData()
+        mime.setData(TILE_MIME, b"1")
+        drag.setMimeData(mime)
+        drag.setPixmap(self._page_tiles[n].grab().scaledToWidth(60, Qt.SmoothTransformation))
+        drag.exec(Qt.MoveAction)
+
+    def _pill_row(self, global_pos):
+        """Einfügestelle in der Box: vor der ersten Kachel, deren Mitte unter dem Zeiger liegt."""
+        for i, t in enumerate(self._page_tiles):
+            if global_pos.y() < t.mapToGlobal(t.rect().center()).y():
+                return i
+        return len(self._page_tiles)
+
+    def _drop_pages(self, row):
+        """Ausgewählte Seiten vor die Stelle «row» setzen (ein Rückgängig-Schritt)."""
+        n = self.doc.page_count
+        moved = self.selected_pages()
+        rest = [i for i in range(n) if i not in set(moved)]
+        pos = sum(1 for i in rest if i < row)
+        order = rest[:pos] + moved + rest[pos:]
+        if order != list(range(n)):
+            self.mutate("select_pages", msg="Seitenreihenfolge geändert.", order=order,
+                        select=list(range(pos, pos + len(moved))))
 
     DOC_MIN = 400                 # Design «sidebar»: das Dokument ist immer mindestens so breit
     PANEL_HYST = 24
@@ -3563,9 +3830,9 @@ class MainWindow(QMainWindow):
     def _chrome_pills(self):
         """Schwebend-Designs (hell / dunkel / pastell): runde Leisten über der Seite, Betriebsarten unten."""
         ta, h = self.tool_actions, self._hold
-        self.sidebar.setVisible(self._pill_side)        # nur wenn der Benutzer sie eingeblendet hat
-        self.sidebar_strip.setVisible(not self._pill_side)
-        self._check_sidebar_action(self._pill_side)
+        self.sidebar.setVisible(False)                  # die Reiter-Leiste gibt es in Limette/Rosa nicht
+        self.sidebar_strip.setVisible(False)
+        self._check_sidebar_action(self._pill_box)
         top = self._track(QFrame())
         top.setObjectName("pillTop")
         l = QHBoxLayout(top)
@@ -3645,10 +3912,11 @@ class MainWindow(QMainWindow):
         self._top_bar = top
 
         # Seiten links (schwebend)
-        pages = QFrame()
+        pages = PillBox(self)
         pages.setObjectName("lightPill")
         pv_ = QVBoxLayout(pages)
         pv_.setContentsMargins(10, 10, 10, 10)
+        pv_.setSpacing(6)
         from PySide6.QtWidgets import QScrollArea
         sc = QScrollArea()
         sc.setWidgetResizable(True)
@@ -3662,6 +3930,24 @@ class MainWindow(QMainWindow):
         iv.setAlignment(Qt.AlignTop)
         sc.setWidget(inner)
         pv_.addWidget(sc)
+        row = QHBoxLayout()                             # unten in der Box: Lesezeichen und Kommentare
+        row.setSpacing(4)
+        row.addStretch(1)
+        buttons = {}
+        for kind, tip in ((1, "Lesezeichen"), (2, "Kommentare")):
+            b = FlyButton(kind)
+            b.setObjectName("iconBtn")
+            b.setToolTip(tip)
+            b.setAccessibleName(theme.tr(tip))
+            b.setCheckable(True)
+            b.setFixedSize(32, 32)
+            b.setFocusPolicy(Qt.StrongFocus)
+            b.clicked.connect(lambda _=False, k=kind: self._open_flyout(k, toggle=True))
+            row.addWidget(b)
+            buttons[kind] = b
+        row.addStretch(1)
+        pv_.addLayout(row)
+        self.cw["flybtns"] = buttons
         self.cw["pagepill"], self.cw["pagelay"], self.cw["pagescroll"] = pages, iv, sc
         self.cw["pagebar"] = PillScroll(pages, sc)
         self.cw["pagegrip"] = PillGrip(pages, self)
@@ -3670,6 +3956,20 @@ class MainWindow(QMainWindow):
         sc.verticalScrollBar().valueChanged.connect(lambda _: self._thumb_later.start(150))
         self._pagepill_n = -1
         self._float(pages)
+        pages.setVisible(self._pill_box)
+        fly = QFrame()                                  # schwebendes Feld rechts neben der Box
+        fly.setObjectName("lightPill")
+        fl = QVBoxLayout(fly)
+        fl.setContentsMargins(10, 10, 10, 10)
+        fl.setSpacing(6)
+        title = QLabel()
+        f = title.font()
+        f.setBold(True)
+        title.setFont(f)
+        fl.addWidget(title)
+        self.cw["fly"], self.cw["flytitle"] = fly, title
+        self._float(fly)
+        fly.hide()
 
         # Werkzeuge der Betriebsart (schwebend, unten Mitte)
         subw = QFrame()
@@ -3767,7 +4067,7 @@ class MainWindow(QMainWindow):
             self._page_tiles = []
             for i in range(total):
                 b = PageTile(i + 1)
-                b.clicked.connect(lambda _=False, n=i: self.view.goto_page(n))
+                b.clicked.connect(lambda _=False, n=i: self._tile_clicked(n, QApplication.keyboardModifiers()))
                 lay.addWidget(b, 0, Qt.AlignHCenter)
                 self._page_tiles.append(b)
             add = QPushButton("+")
@@ -3789,6 +4089,7 @@ class MainWindow(QMainWindow):
                 b.setProperty("current", on)
                 b.style().unpolish(b)
                 b.style().polish(b)
+        self._sync_tile_selection()
         QTimer.singleShot(0, self._place_floats)
         QTimer.singleShot(30, self._scroll_page_tile)       # aktive Seite ins Bild rollen
 
@@ -5440,6 +5741,7 @@ class MainWindow(QMainWindow):
             self.thumbs.setCurrentRow(cur, QItemSelectionModel.ClearAndSelect)
             self.thumbs.scrollToItem(self.thumbs.item(cur))
             self.thumbs.blockSignals(False)
+            self._sync_tile_selection()
 
     def _render_next_thumb(self):
         if not self._thumb_queue or not self.doc:
@@ -5606,7 +5908,7 @@ class MainWindow(QMainWindow):
         self._render_thumb(pno)
         self._set_modified()
         self._comments_dirty = True
-        if self.sidebar.currentIndex() == 2:
+        if self._fly_kind == 2 or self.sidebar.currentIndex() == 2:
             self.refresh_comments()
 
     def _invalidate_caches(self):
@@ -5626,7 +5928,7 @@ class MainWindow(QMainWindow):
         self._build_thumbs()
         self.refresh_bookmarks()
         self._comments_dirty = True
-        if self.sidebar.currentIndex() == 2:
+        if self._fly_kind == 2 or self.sidebar.currentIndex() == 2:
             self.refresh_comments()
         if modified:
             self._set_modified()
@@ -5783,9 +6085,18 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("%d Seite(n) gespeichert: %s" % (len(rows), path), 5000)
 
     def _thumb_context_menu(self, pos):
-        if not self.doc:
-            return
         it = self.thumbs.itemAt(pos)
+        self._page_menu(None if it is None else self.thumbs.row(it), self.thumbs.viewport().mapToGlobal(pos))
+
+    def _page_menu(self, pno, global_pos):
+        m = self._build_page_menu(pno)
+        if m is not None:
+            m.exec(global_pos)
+
+    def _build_page_menu(self, pno):
+        if not self.doc:
+            return None
+        it = None if pno is None else self.thumbs.item(pno)
         if it is not None and not it.isSelected():
             self.thumbs.clearSelection()
             it.setSelected(True)
@@ -5801,7 +6112,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_extract)
         m.addAction("🗑 %s löschen" % ("Seite" if n_sel == 1 else "%d Seiten" % n_sel)).triggered.connect(self.delete_pages)
-        m.exec(self.thumbs.viewport().mapToGlobal(pos))
+        return m
 
     # ======================================================================
     # Lesezeichen

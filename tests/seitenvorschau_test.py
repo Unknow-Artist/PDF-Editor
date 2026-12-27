@@ -157,8 +157,8 @@ print("\n== Limette und Rosa: Kacheln ==")
 for design in ("lime", "pink"):
     w = window(src, oberflaeche={"lime": "limette", "pink": "rosa"}[design])
     tiles = w._page_tiles
-    check("%s: Reiter-Leiste öffnet sich nicht von selbst" % design, w.sidebar.isHidden() and not
-          w.a_sidebar.isChecked())
+    check("%s: keine Reiter-Leiste, Box sichtbar" % design, w.sidebar.isHidden() and w.sidebar_strip.isHidden() and
+          not w.cw["pagepill"].isHidden() and w.a_sidebar.isChecked())
     check("%s: Kachel zeigt die richtige Seite, keine grosse Zahl" % design,
           [hue(t.image) for t in tiles[:3]] == ["r", "g", "b"] and all(t.text() == "" for t in tiles))
     check("%s: Hoch/Quer im Verhältnis" % design, tiles[0].height() > tiles[1].height(),
@@ -184,16 +184,19 @@ for design in ("lime", "pink"):
     QTest.mouseDClick(grip, Qt.LeftButton)
     settle()
     check("%s: Doppelklick auf den Griff = Standard" % design, w.pill_tw == pe.PILL_TW)
+    # seit «Reiter-Leiste entfernt»: Lesezeichen im schwebenden Feld, F4 blendet die Box aus und ein
     w._show_side_tab(1)
     settle(300)
-    check("%s: Lesezeichen blendet die Reiter-Leiste ein" % design, not w.sidebar.isHidden() and
-          w.a_sidebar.isChecked())
-    w.apply_theme("dark")
-    settle(300)
-    check("%s: vom Benutzer geöffnet bleibt sie offen" % design, not w.sidebar.isHidden())
+    check("%s: Lesezeichen öffnet das Feld, keine Reiter-Leiste" % design, not w.cw["fly"].isHidden() and
+          w.sidebar.isHidden())
+    w._close_flyout()
     w.a_sidebar.trigger()
     settle(300)
-    check("%s: F4 blendet aus" % design, w.sidebar.isHidden())
+    check("%s: F4 blendet die Box aus" % design, w.cw["pagepill"].isHidden() and w.sidebar.isHidden())
+    w.a_sidebar.trigger()
+    settle(300)
+    check("%s: F4 blendet sie wieder ein, gleiche Breite" % design, not w.cw["pagepill"].isHidden() and
+          w.pill_tw == pe.PILL_TW)
     w.apply_theme("light")
     w.thumbs.setCurrentRow(0)
     w.rotate_pages(90)
@@ -220,7 +223,6 @@ for design in ("lime", "pink"):
     w.view.goto_page(0)
     settle(400)
     # Schwärzen: danach darf in keiner Grösse ein altes Vorschaubild übrig bleiben
-    w._show_side_tab(0)
     dunkel = lambda img: img is not None and img.pixelColor(img.width() // 2, img.height() // 2).value() < 40
     check("%s: vor dem Schwärzen ist die Kachel nicht schwarz" % design, not dunkel(w._page_tiles[0].image))
     w.mark_redaction(0, pe.geom.Rect(20, 20, 575, 822))
