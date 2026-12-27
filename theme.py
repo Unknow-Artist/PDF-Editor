@@ -8,6 +8,8 @@ from PySide6.QtCore import QRect, QSize
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
+import titlebar
+
 LIGHT = dict(
     bg="#f3f4f6", panel="#ffffff", text="#1f2328", muted="#5f6368", border="#cfd4da",
     hover="#e3e7ec", checked_bg="#d2e3fc", checked_border="#1a73e8", checked_text="#0b57d0",
@@ -338,6 +340,7 @@ def apply_theme(app, mode, design="classic"):
     app.setStyleSheet(css.replace("CHECKMARK", _checkmark_file(colors["accent_text"])))
     COLORS.clear()
     COLORS.update(colors)
+    titlebar.update(app, colors)                       # Titelleiste (nur Windows 11)
     return colors
 
 
