@@ -671,6 +671,9 @@ class PdfView(QGraphicsView):
             sh.setZValue(-2)
             bk = sc.addRect(r, QPen(Qt.NoPen), QBrush(QColor("#1e1e1e") if self.win.night_pages else Qt.white))
             bk.setZValue(-1)
+            if self.win.night_pages:            # Seitenrand: hebt die dunkle Seite vom Hintergrund ab
+                edge = sc.addRect(r, QPen(QColor("#6b6f75"), 0), QBrush(Qt.NoBrush))
+                edge.setZValue(1)
             item = QGraphicsPixmapItem()
             item.setPos(x, y)
             item.setTransformationMode(Qt.SmoothTransformation)
@@ -2141,7 +2144,10 @@ class MainWindow(QMainWindow):
         self.active_info = {}                 # aktive Inhalte der geöffneten PDF (Prüfprozess)
         self.disk_fp = None                   # Fingerabdruck der Datei beim Öffnen/Speichern
         self.undo_note_shown = False
-        self.night_pages = self.settings.value("night_pages", "false") == "true"
+        # Dunkle Seiten folgen dem Farbmodus; Schalter «im dunklen Modus abdunkeln» (Standard EIN). Der frühere Wert
+        # «night_pages» wird bewusst nicht übernommen.
+        self.dark_pages = str(self.settings.value("dark_pages", "true")).lower() != "false"
+        self.night_pages = False                    # Wirkung: Schalter UND dunkler Farbmodus (apply_theme)
         self.redact_hint_shown = False
         self._thumb_queue = []
         self._comments_dirty = True
@@ -2456,8 +2462,8 @@ class MainWindow(QMainWindow):
         self.addAction(self.a_apply_marks)
         self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark)
         self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers)
-        self.a_night = A("Seiten dunkel darstellen (Nachtmodus)", None, checkable=True)
-        self.a_night.setChecked(self.night_pages)
+        self.a_night = A("PDF-Seiten im dunklen Modus abdunkeln", None, checkable=True)
+        self.a_night.setChecked(self.dark_pages)
         for a in (self.a_find, self.a_copy, self.a_paste, self.a_delete, self.a_front, self.a_forward,
                   self.a_backward, self.a_back):
             self.addAction(a)
@@ -2522,16 +2528,7 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _=False, k=key: self.apply_theme(k))
             self.theme_group.addAction(a)
             self.theme_actions[key] = a
-        # «PDF-Seiten» (unabhängig vom Farbmodus): derselbe Zustand wie «Ansicht → Seiten dunkel darstellen»
-        self.pages_group = QActionGroup(self)
-        self.pages_actions = {}
-        for on, label in ((False, "Original"), (True, "Dunkel")):
-            a = A(label, None, checkable=True)
-            a.triggered.connect(lambda _=False, v=on: self.a_night.setChecked(v))
-            self.pages_group.addAction(a)
-            self.pages_actions[on] = a
-        self.pages_actions[self.night_pages].setChecked(True)
-        self.a_night.toggled.connect(self._night_changed)
+        self.a_night.toggled.connect(self.toggle_night)
 
     def _make_widgets(self):
         """Gemeinsame Bedienelemente (einmal erzeugt; die Designs setzen sie nur um)."""
@@ -3864,10 +3861,7 @@ class MainWindow(QMainWindow):
         for a in self.theme_actions.values():
             tm.addAction(a)
         tm.addSeparator()
-        head = tm.addAction("PDF-Seiten")            # Überschrift (addSection zeigt mit Stylesheet keinen Text)
-        head.setEnabled(False)
-        for a in self.pages_actions.values():
-            tm.addAction(a)
+        tm.addAction(self.a_night)                   # derselbe Schalter wie unter «Ansicht»
         dm = m.addMenu("Oberfläche")
         for a in self.design_actions.values():
             dm.addAction(a)
@@ -3900,6 +3894,7 @@ class MainWindow(QMainWindow):
         self.theme_actions[self.theme_mode].setChecked(True)
         self.design_actions[self.design].setChecked(True)
         self.colors = apply_theme(QApplication.instance(), self.theme_mode, self.design)
+        pages_changed = self._set_page_mode()           # vor den Vorschaubildern: passende Platzhalter
         self._build_chrome()
         self.view.setBackgroundBrush(QColor(self.colors["view_bg"]))
         self.thumbs.number_color = QColor(self.colors["muted"])
@@ -3912,31 +3907,41 @@ class MainWindow(QMainWindow):
             self._build_thumbs()
         self._update_color_btn()
         self._update_security_state()                   # Farben der Anzeige passen zum neuen Untergrund
-        self.thumbs.night = self.night_pages
-        self._update_night_hint()
+        if pages_changed:
+            self._redraw_pages()
+        else:
+            self._update_night_hint()
         theme.retranslate(self)
 
     def toggle_night(self, on):
-        """Nur die Anzeige: Dokument, Speichern, Drucken und Export bleiben unberührt."""
-        self.night_pages = on
+        """Schalter «PDF-Seiten im dunklen Modus abdunkeln». Nur die Anzeige: Dokument, Speichern, Drucken und Export
+        bleiben unberührt."""
+        self.dark_pages = on
         self.a_night.setChecked(on)
-        self.settings.setValue("night_pages", "true" if on else "false")
-        self.thumbs.night = on
+        self.settings.setValue("dark_pages", "true" if on else "false")
+        if self._set_page_mode():
+            if self.doc:
+                for i in range(self.thumbs.count()):
+                    self.thumbs.item(i).setIcon(self.thumbs.make_icon(None, i + 1))
+                self._thumb_queue = list(range(self.thumbs.count()))
+                self._thumb_timer.start(5)
+            self._redraw_pages()
+
+    def _set_page_mode(self):
+        """Seiten sind dunkel, wenn der Farbmodus dunkel und der Schalter ein ist. True: hat sich geändert."""
+        dark_ui = bool(self.colors.get("is_dark"))
+        self.a_night.setEnabled(dark_ui)            # im hellen Modus ausgegraut: die Seite bleibt weiss
+        want = self.dark_pages and dark_ui
+        changed = want != self.night_pages
+        self.night_pages = self.thumbs.night = want
+        return changed
+
+    def _redraw_pages(self):
         if self.doc:
-            for i in range(self.thumbs.count()):
-                self.thumbs.item(i).setIcon(self.thumbs.make_icon(None, i + 1))
-            self._thumb_queue = list(range(self.thumbs.count()))
-            self._thumb_timer.start(5)
-            self.view.rebuild()
+            self.view.rebuild()                     # alle Seitenbilder verwerfen: keine Mischung hell/dunkel
         if getattr(self, "inline_edit", None) is not None:
             self.inline_edit.apply_colors()
         self._update_night_hint()
-
-    def _night_changed(self, on):
-        """Menüeinträge gleich halten; wurde der Haken ohne Klick gesetzt, auch umschalten."""
-        self.pages_actions[on].setChecked(True)
-        if on != self.night_pages:
-            self.toggle_night(on)
 
     def _update_night_hint(self):
         """Hinweis «nur Anzeige»: in der Statusleiste, in den Pillen-Designs (ohne Statusleiste) über der Seite."""
@@ -6845,8 +6850,7 @@ class MainWindow(QMainWindow):
         if dlg.cleared_all:
             self.mark_color, self.pen_color, self.pen_width = MARK_COLORS[0][1], PEN_COLORS[0][1], 2.0
             self.width_spin.setValue(2)
-            self.night_pages = False
-            self.a_night.setChecked(False)
+            self.a_night.setChecked(True)
             self.set_design("classic")
             self.apply_theme("system")
             self.settings.clear()       # apply_theme hat evtl. wieder geschrieben

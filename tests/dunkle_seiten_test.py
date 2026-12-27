@@ -126,12 +126,15 @@ def outputs(name):
 
 
 print("\n== Menü, Anzeige, Ausgabe ==")
-w.a_night.setChecked(False)
+check("Standard: Schalter ein", w.dark_pages and w.a_night.isChecked())
+w.apply_theme("light")
 settle()
+check("Hell: Seite weiss, Schalter ausgegraut",
+      not w.night_pages and not w.a_night.isEnabled() and near(paper(), (255, 255, 255), 2), paper())
 light = outputs("l.pdf")
-w.pages_actions[True].trigger()
+w.apply_theme("dark")
 settle(12)
-check("Menü «Dunkel» schaltet um, Haken unter Ansicht gesetzt", w.night_pages and w.a_night.isChecked())
+check("Dunkel: Seiten dunkel, Schalter bedienbar", w.night_pages and w.a_night.isEnabled())
 check("Seite dunkel", near(paper(), (30, 30, 30), 4), paper())
 check("Umschalten: Dokument nicht geändert", not w.modified)
 icon = w.thumbs.item(0).icon().pixmap(w.thumbs.iconSize()).toImage()
@@ -146,24 +149,66 @@ check("Schreibfeld: dunkler Grund, helle Schrift; gespeicherte Farbe bleibt schw
       "30,30,30" in css and ed.color == (0, 0, 0) and "color: #e6e6e6" in css, css)
 ed.deleteLater()
 
-print("\n== Alle 7 Oberflächen ==")
+print("\n== Alle 7 Oberflächen, alle drei Farbmodi ==")
+SCHEME = [False]
+theme.system_is_dark = lambda a: SCHEME[0]           # nachgestelltes Windows-Farbschema
+
+
+def icon_light():
+    img = w.thumbs.item(0).icon().pixmap(w.thumbs.iconSize()).toImage()
+    return img.pixelColor(img.width() // 2 + 30, img.height() - 50).lightness()
+
+
 for design in theme.DESIGN_KEYS:
     w.set_design(design)
-    settle(10)
-    pills = design in theme.PILL_DESIGNS
-    hint = w.night_overlay if pills else w.night_label
-    check("%s: Seite dunkel, Hinweis «nur Anzeige» sichtbar" % design,
-          near(paper(), (30, 30, 30), 4) and hint.isVisible() and "nur Anzeige" in hint.text(), paper())
+    for mode, sys_dark, dark in (("light", True, False), ("dark", False, True), ("system", False, False),
+                                 ("system", True, True)):
+        SCHEME[0] = sys_dark
+        w.apply_theme(mode)
+        settle(10)
+        hint = w.night_overlay if design in theme.PILL_DESIGNS else w.night_label
+        check("%s %s%s: Seite, Vorschau und Hinweis %s" % (design, mode, " (Windows dunkel)" if
+                                                          mode == "system" and sys_dark else "",
+                                                          "dunkel" if dark else "hell"),
+              near(paper(), (30, 30, 30) if dark else (255, 255, 255), 4) and hint.isVisible() == dark
+              and (icon_light() < 70) == dark and w.a_night.isEnabled() == dark, (paper(), icon_light()))
+w.apply_theme("dark")
+settle(10)
+check("Umschalten: Dokument weiter unverändert", not w.modified)
 w.set_design("lime")
+settle(10)
 w.view.set_zoom(3.0)
 w.view.verticalScrollBar().setValue(600)
 settle(10)
 check("Pillen: Hinweis bleibt beim Blättern oben", w.night_overlay.y() == 8, w.night_overlay.y())
 w.a_night.trigger()
 settle(10)
-check("Haken unter Ansicht schaltet zurück auf «Original»",
-      not w.night_pages and w.pages_actions[False].isChecked() and near(paper(), (255, 255, 255), 2)
-      and not w.night_label.isVisible() and not w.night_overlay.isVisible())
+check("Schalter aus im dunklen Modus: weisse Seiten",
+      not w.night_pages and near(paper(), (255, 255, 255), 2) and not w.night_overlay.isVisible(), paper())
+
+
+def restart(**values):
+    global w
+    w.modified = False
+    w.close()
+    for k, v in values.items():
+        w.settings.setValue(k, v)
+    w = pe.MainWindow()
+    pe.OPEN_WINDOWS.append(w)
+    w.resize(1100, 800)
+    w.show()
+    w.open_file(src)
+    settle(16)
+
+
+restart()
+check("Neustart: Schalter bleibt aus, Seite weiss", not w.dark_pages and near(paper(), (255, 255, 255), 2))
+w.settings.remove("dark_pages")
+restart(theme="light", night_pages="true")
+check("Alter Wert «night_pages» wird nicht übernommen (hell bleibt weiss)",
+      not w.night_pages and near(paper(), (255, 255, 255), 2), paper())
+menu = [a for a in w.findChildren(pe.QAction) if a.text() in ("Original", "PDF-Seiten")] if hasattr(pe, "QAction") else []
+check("Keine getrennte Auswahl «PDF-Seiten» mehr", not hasattr(w, "pages_actions") and not menu)
 
 print("\n== Geschwindigkeit ==")
 d = fz.open()
