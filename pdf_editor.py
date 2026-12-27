@@ -118,7 +118,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect, QLayout)
+                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QScrollBar, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect, QLayout)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
@@ -1251,6 +1251,136 @@ class PdfView(QGraphicsView):
 # --------------------------------------------------------------------------
 # Seitenleiste (Miniaturen) mit Drag & Drop
 # --------------------------------------------------------------------------
+THUMB_MIN, THUMB_MAX = 60, 400        # Breite der Seitenvorschau in Bildschirmpunkten
+THUMB_H_ROLE = Qt.UserRole + 1
+THUMB_CACHE = 120                     # höchstens so viele Vorschaubilder im Speicher
+PILL_TW = 60                          # Standardbreite der Vorschau in den Pillen-Kacheln (Kachel 76 px)
+SIDEBAR_W = 280                       # Standardbreite der Seitenleiste
+
+
+def thumb_clamp(w):
+    return int(max(THUMB_MIN, min(THUMB_MAX, w)))
+
+
+def thumb_height(w, aspect):
+    """Vorschauhöhe zum Seitenverhältnis (Höhe/Breite); extreme Formate begrenzt."""
+    return max(8, int(round(w * min(2.5, max(0.05, aspect)))))
+
+
+class PageTile(QPushButton):
+    """Kachel der schwebenden Seiten-Leiste (Limette, Rosa): Seitenbild mit kleiner Seitenzahl darunter."""
+    PAD = 8
+
+    def __init__(self, number, parent=None):
+        super().__init__(parent)
+        self.number, self.image, self.aspect, self.night, self.tw = number, None, 1.414, False, PILL_TW
+        self.setObjectName("pageTile")
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAccessibleName(str(number))
+
+    def set_geometry_for(self, tw, aspect):
+        self.tw, self.aspect = tw, aspect
+        self.setFixedSize(tw + 2 * self.PAD, thumb_height(tw, aspect) + 2 * self.PAD + 16)
+        self.update()
+
+    def set_image(self, img, night):
+        self.image, self.night = img, night
+        self.update()
+
+    def image_rect(self):
+        h = thumb_height(self.tw, self.aspect)
+        r = QRect(self.PAD, self.PAD, self.tw, h)
+        if self.image is not None and not self.image.isNull():
+            s = self.image.size().scaled(self.tw, h, Qt.KeepAspectRatio)
+            r = QRect(self.PAD + (self.tw - s.width()) // 2, self.PAD + (h - s.height()) // 2, s.width(), s.height())
+        return r
+
+    def paintEvent(self, e):
+        super().paintEvent(e)                          # Grund und Rahmen aus dem Stylesheet (aktiv: Akzentfarbe)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = self.image_rect()
+        if self.image is not None and not self.image.isNull():
+            p.drawImage(r, self.image)
+        else:
+            p.fillRect(r, QColor("#1e1e1e" if self.night else "#ffffff"))
+        p.setPen(QPen(QColor("#9aa0a6"), 1))
+        p.drawRect(r.adjusted(0, 0, -1, -1))
+        f = p.font()
+        f.setPixelSize(12)
+        f.setBold(True)
+        p.setFont(f)
+        cur = bool(self.property("current"))
+        p.setPen(QColor(theme.COLORS.get("accent_text" if cur else "text", "#000000")))
+        p.drawText(QRect(0, self.height() - self.PAD - 14, self.width(), 16), Qt.AlignCenter, str(self.number))
+        p.end()
+
+
+class PillGrip(QWidget):
+    """Griff am rechten Rand der schwebenden Seiten-Leiste: ziehen = Breite, Doppelklick = Standard."""
+
+    def __init__(self, parent, win):
+        super().__init__(parent)
+        self.win, self._start = win, None
+        self.setCursor(Qt.SizeHorCursor)
+        self.setAttribute(Qt.WA_Hover)
+
+    def paintEvent(self, e):
+        if self.underMouse() or self._start is not None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.COLORS.get("muted", "#808080")))
+            p.drawRoundedRect(QRect(self.width() // 2 - 2, self.height() // 2 - 24, 4, 48), 2, 2)
+            p.end()
+
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._start = (e.globalPosition().x(), self.win.pill_width_shown())
+
+    def mouseMoveEvent(self, e):
+        if self._start is not None:
+            self.win.set_pill_width(self._start[1] + int(e.globalPosition().x() - self._start[0]), save=False)
+
+    def mouseReleaseEvent(self, e):
+        if self._start is not None:
+            self._start = None
+            self.win.set_pill_width(self.win.pill_tw)
+            self.update()
+
+    def mouseDoubleClickEvent(self, e):
+        self._start = None
+        self.win.set_pill_width(PILL_TW)
+
+
+class PillScroll(QScrollBar):
+    """Schmaler Rollbalken über dem rechten Rand der Seiten-Box: er nimmt den Kacheln keinen Platz weg."""
+
+    def __init__(self, parent, area):
+        super().__init__(Qt.Vertical, parent)
+        self.src = area.verticalScrollBar()
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollBar:vertical { background: transparent; width: 5px; margin: 0; }"
+                           "QScrollBar::handle { border-radius: 2px; }")
+        self.src.rangeChanged.connect(self.follow)
+        self.src.valueChanged.connect(self.setValue)
+        self.valueChanged.connect(self.src.setValue)
+        self.follow()
+
+    def follow(self, *_):
+        self.setRange(self.src.minimum(), self.src.maximum())
+        self.setPageStep(self.src.pageStep())
+        self.setSingleStep(self.src.singleStep())
+        self.setValue(self.src.value())
+        self.setVisible(self.src.maximum() > self.src.minimum())
+
+
 class ThumbDelegate(QStyledItemDelegate):
     """Zeichnet die Seiten-Miniatur; die Auswahl umrahmt nur die Seite, nicht die ganze Zeile."""
     def __init__(self, view):
@@ -1260,9 +1390,9 @@ class ThumbDelegate(QStyledItemDelegate):
     def paint(self, p, opt, index):
         icon = index.data(Qt.DecorationRole)
         r = opt.rect
-        sz = self.view.iconSize()
-        x = r.x() + (r.width() - sz.width()) // 2
-        box = QRect(x - 6, r.y() + 2, sz.width() + 12, sz.height() + 10)
+        w, h = self.view.tw, (index.data(THUMB_H_ROLE) or self.view.tw) + 20
+        x = r.x() + (r.width() - w) // 2
+        box = QRect(x - 6, r.y() + 2, w + 12, h + 10)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         if opt.state & QStyle.State_Selected:
@@ -1274,22 +1404,23 @@ class ThumbDelegate(QStyledItemDelegate):
             p.setPen(Qt.NoPen)
             p.drawRoundedRect(box, 6, 6)
         if isinstance(icon, QIcon):
-            icon.paint(p, QRect(x, r.y() + 7, sz.width(), sz.height()))
+            icon.paint(p, QRect(x, r.y() + 7, w, h))
         p.restore()
 
 
 class ThumbList(QListWidget):
     orderChanged = Signal()
     filesDropped = Signal(list, int)
-    THUMB_W, THUMB_H = 118, 150
+    MARGIN = 18                        # Rand links und rechts neben der Vorschau
     night = False                      # Seiten dunkel: auch der Platzhalter ist dunkel (kein weisses Aufblitzen)
+    widthChanged = Signal()
 
     def __init__(self):
         super().__init__()
+        self.tw = 118                  # aktuelle Vorschaubreite (aus der Breite der Leiste berechnet)
         self.setViewMode(QListWidget.ListMode)
-        self.setIconSize(QSize(self.THUMB_W, self.THUMB_H + 20))
-        self.setUniformItemSizes(True)
-        self.setGridSize(QSize(self.THUMB_W + 22, self.THUMB_H + 36))   # Auswahlrahmen nur um die Seite
+        self.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.setMouseTracking(True)
         self.setSpacing(3)
         self.setSelectionMode(QListWidget.ExtendedSelection)
         self.setDragDropMode(QListWidget.InternalMove)
@@ -1309,6 +1440,33 @@ class ThumbList(QListWidget):
         (Qt verschiebt nur das alte Bild und zeichnet bloss den neu sichtbaren Streifen)."""
         super().scrollContentsBy(dx, dy)
         self.viewport().update()
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        self.viewport().update()       # ganze Kachel neu zeichnen: kein Rest der Markierung zwischen zwei Seiten
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.viewport().update()
+
+    def selectionChanged(self, selected, deselected):
+        super().selectionChanged(selected, deselected)
+        self.viewport().update()
+
+    def width_for_list(self):
+        sb = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        return thumb_clamp(self.width() - sb - 2 * self.MARGIN)     # unabhängig davon, ob der Rollbalken da ist
+
+    def size_item(self, it, aspect):
+        h = thumb_height(self.tw, aspect)
+        it.setData(THUMB_H_ROLE, h)
+        it.setSizeHint(QSize(self.tw + 14, h + 36))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.width_for_list() != self.tw:
+            self.tw = self.width_for_list()
+            self.widthChanged.emit()
 
     @staticmethod
     def _pdf_paths(e):
@@ -1345,21 +1503,23 @@ class ThumbList(QListWidget):
         e.acceptProposedAction()
         self.filesDropped.emit(paths, row)
 
-    def make_icon(self, img, number):
-        W, H = self.THUMB_W, self.THUMB_H
-        pm = QPixmap(W, H + 20)
+    def make_icon(self, img, number, aspect=1.414):
+        W, H = self.tw, thumb_height(self.tw, aspect)
+        dpr = max(1.0, self.devicePixelRatioF())
+        pm = QPixmap(int(W * dpr), int((H + 20) * dpr))
+        pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         if img is not None:
-            sc = img.scaled(W - 4, H - 4, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            x, y = (W - sc.width()) // 2, (H - sc.height()) // 2
-            p.fillRect(x + 2, y + 2, sc.width(), sc.height(), QColor(0, 0, 0, 60))
-            p.drawImage(x, y, sc)
+            s = img.size().scaled(W - 4, max(4, H - 4), Qt.KeepAspectRatio)
+            x, y = (W - s.width()) // 2, (H - s.height()) // 2
+            p.fillRect(x + 2, y + 2, s.width(), s.height(), QColor(0, 0, 0, 60))
+            p.drawImage(QRect(x, y, s.width(), s.height()), img)
             p.setPen(QPen(QColor("#9aa0a6"), 1))
-            p.drawRect(x, y, sc.width() - 1, sc.height() - 1)
+            p.drawRect(x, y, s.width() - 1, s.height() - 1)
         else:
-            p.fillRect(14, 6, W - 28, H - 12, QColor("#1e1e1e" if self.night else "#f7f7f7"))
+            p.fillRect(2, 2, W - 4, max(4, H - 4), QColor("#1e1e1e" if self.night else "#f7f7f7"))
         f = QFont()
         f.setPointSize(9)
         p.setFont(f)
@@ -2211,7 +2371,7 @@ class MainWindow(QMainWindow):
         split.addWidget(self.props_host)
         self.props_host.hide()
         split.setStretchFactor(1, 1)
-        split.setSizes([280, 1100, 260])
+        split.setSizes([int(_setting_float(self.settings, "sidebar_width", SIDEBAR_W, 180, 460)), 1100, 260])
         split.setCollapsible(0, False)              # Seitenleiste lässt sich nicht auf 0 px zuziehen
         split.setHandleWidth(6)
         self.main_split = split
@@ -2241,6 +2401,14 @@ class MainWindow(QMainWindow):
 
         self._thumb_timer = QTimer(self)
         self._thumb_timer.timeout.connect(self._render_next_thumb)
+        self.thumb_imgs = {}                       # Seite -> Vorschaubild (für Liste und Kacheln, nur sichtbare/nahe)
+        self._thumb_later = QTimer(self)           # nach Ziehen oder Blättern in der Leiste: passend neu erzeugen
+        self._thumb_later.setSingleShot(True)
+        self._thumb_later.timeout.connect(self._queue_thumbs)
+        self._side_viewports = ()
+        self._pill_side = False                    # Pillen-Designs: Reiter-Leiste nur auf Wunsch des Benutzers
+        self.pill_tw = thumb_clamp(_setting_float(self.settings, "pill_thumb_width", PILL_TW, 1, 10000))
+        self.side_width = int(_setting_float(self.settings, "sidebar_width", SIDEBAR_W, 180, 460))
 
         self._build_actions()
         if theme.LANG != "de":                    # Knöpfe mit Standardaktion übernehmen deren «iconText»: auch den übersetzen
@@ -2254,6 +2422,16 @@ class MainWindow(QMainWindow):
             self.sidebar_strip.setVisible(True)
             self.a_sidebar.setChecked(False)
             self._side_user = False
+        self.thumbs.widthChanged.connect(self._thumbs_resized)
+        self.thumbs.verticalScrollBar().valueChanged.connect(lambda _: self._thumb_later.start(150))
+        self.sidebar.currentChanged.connect(lambda _: self._thumb_later.start(150))
+        self.comments.setResizeMode(QListWidget.Adjust)           # mehr Breite = mehr Text je Zeile
+        self._side_viewports = (self.thumbs.viewport(), self.bookmarks.viewport(), self.comments.viewport())
+        for vp in self._side_viewports:
+            vp.installEventFilter(self)
+        self.main_split.installEventFilter(self)
+        self.main_split.handle(1).installEventFilter(self)
+        self.main_split.splitterMoved.connect(self._side_dragged)
         self.apply_theme(self.settings.value("theme", "system"))
         try:
             QApplication.instance().styleHints().colorSchemeChanged.connect(
@@ -2306,6 +2484,7 @@ class MainWindow(QMainWindow):
         b.clicked.connect(self.enable_editing)
         lay.addWidget(b)
         bar.setVisible(False)
+        bar.installEventFilter(self)
         self.protect_banner = bar
         return bar
 
@@ -2367,6 +2546,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(b_apply)
         lay.addWidget(b_clear)
         bar.setVisible(False)
+        bar.installEventFilter(self)                    # Seiten-Box unter den Balken neu setzen
         self.mark_banner = bar
         return bar
 
@@ -2662,20 +2842,19 @@ class MainWindow(QMainWindow):
             w.deleteLater()
         self._chrome_widgets = []
         self.cw = {}
+        self._page_tiles = []     # gehören zum abgebauten Design
         self._floats = []
         self._narrow = False
         rl = self.view.parentWidget().layout() if self.view.parentWidget() is not None else None
         if rl is not None:
             rl.setContentsMargins(0, 0, 0, 0)               # Rand links nur in den Pillen-Designs bei schmalem Fenster
-        if getattr(self, "_sidebar_was_visible", None) is not None:
-            self.sidebar.setVisible(self._sidebar_was_visible)
-            self._sidebar_was_visible = None
         self.statusBar().show()
         self.props_host.hide()
         self.props_strip.hide()
         self._doc_col.setMinimumWidth(0)
         self.sidebar.setVisible(self._side_user)                   # automatisch eingeklappte Seitenleiste zurück
         self.sidebar_strip.setVisible(not self._side_user)
+        self._check_sidebar_action(self._side_user)
         self.rail_lay.setContentsMargins(0, 0, 0, 0)
 
     def _build_chrome(self):
@@ -3098,6 +3277,7 @@ class MainWindow(QMainWindow):
         w.raise_()
         return w
 
+    PILL_SIDES = 28               # Rand der Seiten-Box links + rechts (und oben + unten)
     FLOAT_M = 12                  # Mindestrand der schwebenden Leisten zum Fensterrand
     FLOAT_GAP = 12                # Zoom/Farbe weichen nach oben, wenn der Abstand zur Betriebsarten-Leiste kleiner wird
     FLOAT_HYST = 24               # Hysterese gegen Flackern
@@ -3187,10 +3367,20 @@ class MainWindow(QMainWindow):
         else:
             zoom.move(W - zoom.width() - 24, H - zoom.height() - 28)
             colr.move(24, H - colr.height() - 28)
-        want = len(getattr(self, "_page_tiles", [])) * 116 + 48 + 12 + 36
-        room = (colr.y() - 8 - 16) if up else min(H - 190, sub.y() - 8 - 16)
-        pages.setFixedHeight(max(150, min(want, room)))
-        pages.move(24, 16)
+        if pages.width() != self.pill_width_shown() + 2 * PageTile.PAD + self.PILL_SIDES:
+            self._size_tiles()                           # Fenster schmaler/breiter geworden
+        # die Seiten-Box beginnt unter allen sichtbaren Hinweisbalken
+        top = 16
+        for bar in (getattr(self, "protect_banner", None), getattr(self, "mark_banner", None)):
+            if bar is not None and not bar.isHidden():
+                top = max(top, bar.mapTo(self.right_host, QPoint(0, bar.height())).y() + 16)
+        add = cw.get("pageadd")
+        want = (sum(t.height() + 12 for t in getattr(self, "_page_tiles", []))
+                + (add.sizeHint().height() if add is not None else 0) + self.PILL_SIDES)
+        room = (colr.y() - 8 - top) if up else min(H - 174 - top, sub.y() - 8 - top)
+        floor = 150                                      # eine ganze Kachel; mit Balken wird die Mindesthöhe grösser
+        pages.setFixedHeight(max(floor, min(want, room)))
+        pages.move(24, top)
         # Schmales Fenster: die Seiten-Leiste liegt nicht mehr über dem Dokument (Hysterese 30 px)
         nar = getattr(self, "_narrow", False)
         nar = W < 1030 if nar else W < 1000
@@ -3202,7 +3392,7 @@ class MainWindow(QMainWindow):
         for w in self._floats:
             w.raise_()
         # Platzbedarf von unten nach oben: Betriebsarten, Werkzeuge, Zoom/Farbe, kleinste Seiten-Leiste
-        self._floats_need = (16 + 150 + 8 + max(zoom.height(), colr.height()) + 10 + sub.height() + 10
+        self._floats_need = (top + floor + 8 + max(zoom.height(), colr.height()) + 10 + sub.height() + 10
                              + modes.height() + 24)
         self._apply_min_height()
 
@@ -3230,25 +3420,33 @@ class MainWindow(QMainWindow):
         cw = corner.sizeHint().width() if corner else 0
         self.sidebar.setMinimumWidth(max(180, tabs + cw + 4))
 
+    def _check_sidebar_action(self, on):
+        a = getattr(self, "a_sidebar", None)
+        if a is not None:
+            a.blockSignals(True)
+            a.setChecked(on)
+            a.blockSignals(False)
+
     def _toggle_sidebar(self, show):
-        """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
-        self._side_user = bool(show)                 # Wunsch des Benutzers (wird gespeichert); Platzmangel klappt nur vorübergehend ein
+        """Seitenleiste ein-/ausblenden; beim Anzeigen mit der zuletzt gewählten Breite."""
+        if self.design in PILL_DESIGNS:              # eigene Entscheidung; die der anderen Designs bleibt
+            self._pill_side = bool(show)
+        else:
+            self._side_user = bool(show)             # Wunsch des Benutzers (gespeichert); Platzmangel klappt nur vorübergehend ein
+            self.settings.setValue("sidebar_visible", "true" if show else "false")
         if show:
             self._prefer = "side"
         self.sidebar.setVisible(show)
         self.sidebar_strip.setVisible(not show)
-        self.settings.setValue("sidebar_visible", "true" if show else "false")
-        if hasattr(self, "a_sidebar") and self.a_sidebar.isChecked() != show:
-            self.a_sidebar.setChecked(show)
+        self._check_sidebar_action(bool(show))
         if show:
-            sizes = self.main_split.sizes()
-            if sizes and sizes[0] < self.sidebar.minimumWidth():
-                total = sum(sizes)
-                want = max(280, self.sidebar.minimumWidth())
-                sizes[0] = want
-                sizes[1] = max(100, total - want - sizes[2])
-                self.main_split.setSizes(sizes)
+            self._fit_side_width()
+            self._thumb_later.start(150)
         self._fit_panels()
+
+    def _show_side_tab(self, index):
+        self._toggle_sidebar(True)
+        self.sidebar.setCurrentIndex(index)
 
     DOC_MIN = 400                 # Design «sidebar»: das Dokument ist immer mindestens so breit
     PANEL_HYST = 24
@@ -3332,6 +3530,32 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._place_floats)
 
     def eventFilter(self, obj, ev):
+        t = ev.type()
+        cw = getattr(self, "cw", {})
+        split = getattr(self, "main_split", None)
+        if split is not None and obj is split and t == QEvent.Resize:
+            QTimer.singleShot(0, self._fit_side_width)
+        elif split is not None and t == QEvent.MouseButtonDblClick and obj is split.handle(1):
+            self.set_sidebar_width(SIDEBAR_W)
+            return True
+        elif t == QEvent.Wheel and ev.modifiers() & Qt.ControlModifier:
+            step = 1 if ev.angleDelta().y() > 0 else -1
+            sc = cw.get("pagescroll")
+            if sc is not None and self.design in PILL_DESIGNS and obj is sc.viewport():
+                self.set_pill_width(self.pill_width_shown() + 16 * step)
+                return True
+            if obj in self._side_viewports:
+                self.set_sidebar_width(self.main_split.sizes()[0] + 24 * step)
+                return True
+        elif t == QEvent.Resize and obj is cw.get("pagepill"):
+            # rechter Rand der Box (14 px): Rollbalken (5 px) neben den Kacheln, ganz aussen der Griff (8 px)
+            cw["pagebar"].setGeometry(obj.width() - 13, 14, 5, max(0, obj.height() - 28))
+            cw["pagebar"].raise_()
+            cw["pagegrip"].setGeometry(obj.width() - 8, 0, 8, obj.height())
+            cw["pagegrip"].raise_()
+        if ev.type() in (QEvent.Show, QEvent.Hide, QEvent.Resize, QEvent.Move) and (
+                obj is getattr(self, "protect_banner", None) or obj is getattr(self, "mark_banner", None)):
+            QTimer.singleShot(0, self._place_floats)
         if obj is getattr(self, "right_host", None) and ev.type() in (QEvent.Resize, QEvent.Show):
             QTimer.singleShot(0, self._place_floats)
         return super().eventFilter(obj, ev)
@@ -3339,8 +3563,9 @@ class MainWindow(QMainWindow):
     def _chrome_pills(self):
         """Schwebend-Designs (hell / dunkel / pastell): runde Leisten über der Seite, Betriebsarten unten."""
         ta, h = self.tool_actions, self._hold
-        self._sidebar_was_visible = not self.sidebar.isHidden()
-        self.sidebar.hide()
+        self.sidebar.setVisible(self._pill_side)        # nur wenn der Benutzer sie eingeblendet hat
+        self.sidebar_strip.setVisible(not self._pill_side)
+        self._check_sidebar_action(self._pill_side)
         top = self._track(QFrame())
         top.setObjectName("pillTop")
         l = QHBoxLayout(top)
@@ -3434,11 +3659,15 @@ class MainWindow(QMainWindow):
         iv = QVBoxLayout(inner)
         iv.setContentsMargins(4, 4, 4, 4)
         iv.setSpacing(12)
+        iv.setAlignment(Qt.AlignTop)
         sc.setWidget(inner)
         pv_.addWidget(sc)
-        sbw = sc.verticalScrollBar().sizeHint().width()
-        pages.setFixedWidth(108 + sbw)                  # der Rollbalken schneidet die Kacheln nicht an
         self.cw["pagepill"], self.cw["pagelay"], self.cw["pagescroll"] = pages, iv, sc
+        self.cw["pagebar"] = PillScroll(pages, sc)
+        self.cw["pagegrip"] = PillGrip(pages, self)
+        pages.installEventFilter(self)
+        sc.viewport().installEventFilter(self)          # Strg+Mausrad = Breite
+        sc.verticalScrollBar().valueChanged.connect(lambda _: self._thumb_later.start(150))
         self._pagepill_n = -1
         self._float(pages)
 
@@ -3537,22 +3766,23 @@ class MainWindow(QMainWindow):
                     it.widget().deleteLater()
             self._page_tiles = []
             for i in range(total):
-                b = QPushButton(str(i + 1))
-                b.setObjectName("pageTile")
-                b.setFixedSize(76, 104)
-                b.setFocusPolicy(Qt.NoFocus)
+                b = PageTile(i + 1)
                 b.clicked.connect(lambda _=False, n=i: self.view.goto_page(n))
-                lay.addWidget(b)
+                lay.addWidget(b, 0, Qt.AlignHCenter)
                 self._page_tiles.append(b)
             add = QPushButton("+")
             add.setObjectName("pageAdd")
-            add.setFixedSize(76, 48)
+            add.ensurePolished()
+            self.cw["pageadd"] = add
             add.setFocusPolicy(Qt.NoFocus)
             add.setToolTip("Leere Seite danach einfügen" if total else "Neues Dokument mit leerer Seite")
             add.clicked.connect(lambda _=False: self._pill_add_page())
-            lay.addWidget(add)
-            lay.addStretch(1)
+            lay.addWidget(add, 0, Qt.AlignHCenter)
             self._pagepill_n = total
+            self._size_tiles()
+            for i, t in enumerate(self._page_tiles):
+                t.set_image(self.thumb_imgs.get(i), self.night_pages)
+            self._thumb_later.start(150)
         for i, b in enumerate(self._page_tiles):
             on = (i == current)
             if b.property("current") != on:
@@ -3568,7 +3798,11 @@ class MainWindow(QMainWindow):
         tiles = getattr(self, "_page_tiles", [])
         n = self.page_spin.value() - 1
         if sc is not None and 0 <= n < len(tiles):
+            inner = sc.widget()                  # neue Kachelgrössen sofort anwenden, sonst ist der Rollbereich alt
+            inner.layout().activate()
+            inner.resize(inner.width(), max(inner.sizeHint().height(), sc.viewport().height()))
             sc.ensureWidgetVisible(tiles[n], 0, 12)
+            self._queue_thumbs()
 
     def _step_page(self, d):
         if self.doc:
@@ -3877,8 +4111,8 @@ class MainWindow(QMainWindow):
         sa.setChecked(True)
         self.a_sidebar = sa
         m.addAction(sa)
-        m.addAction(self._act("Lesezeichen", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(1))))
-        m.addAction(self._act("Kommentarliste", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(2))))
+        m.addAction(self._act("Lesezeichen", lambda: self._show_side_tab(1)))
+        m.addAction(self._act("Kommentarliste", lambda: self._show_side_tab(2)))
 
         m = mb.addMenu("&Hilfe")
         m.addAction(self._act("Tastenkürzel…", self.show_shortcuts))
@@ -3920,11 +4154,7 @@ class MainWindow(QMainWindow):
         self.a_night.setChecked(on)
         self.settings.setValue("dark_pages", "true" if on else "false")
         if self._set_page_mode():
-            if self.doc:
-                for i in range(self.thumbs.count()):
-                    self.thumbs.item(i).setIcon(self.thumbs.make_icon(None, i + 1))
-                self._thumb_queue = list(range(self.thumbs.count()))
-                self._thumb_timer.start(5)
+            self._reset_thumbs()
             self._redraw_pages()
 
     def _set_page_mode(self):
@@ -5099,19 +5329,108 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # Miniaturen
     # ======================================================================
+    def _page_aspect(self, pno):
+        r = self.doc[pno].rect
+        return r.height / r.width if r.width >= 1 else 1.414
+
     def _build_thumbs(self):
+        """Seitenliste neu aufbauen; alle Vorschaubilder verwerfen (nie ein altes Bild, z. B. nach Schwärzen)."""
         self.thumbs.clear()
+        self.thumb_imgs.clear()
+        self._thumb_queue = []
+        for t in getattr(self, "_page_tiles", []):     # auch die Kacheln sofort leeren
+            t.set_image(None, self.night_pages)
         if not self.doc:
             self._thumb_timer.stop()
             return
         for i in range(self.doc.page_count):
-            it = QListWidgetItem(self.thumbs.make_icon(None, i + 1), "")
+            a = self._page_aspect(i)
+            it = QListWidgetItem(self.thumbs.make_icon(None, i + 1, a), "")
             it.setData(Qt.UserRole, i)
             it.setToolTip("Seite %d" % (i + 1))
+            self.thumbs.size_item(it, a)
             self.thumbs.addItem(it)
-        self._thumb_queue = list(range(self.doc.page_count))
-        self._thumb_timer.start(5)
+        self._size_tiles()
         self._mark_current_thumb()
+        self._queue_thumbs()
+
+    def _reset_thumbs(self):
+        """Alle Vorschaubilder erneuern (hell/dunkel); Liste und Auswahl bleiben."""
+        if not self.doc:
+            return
+        self.thumb_imgs.clear()
+        for i in range(self.thumbs.count()):
+            self._show_thumb(i)
+        self._queue_thumbs()
+
+    def _show_thumb(self, pno):
+        """Zwischengespeichertes Bild (oder leere Seite) in Liste und Kachel zeigen, passend skaliert."""
+        if not self.doc or not 0 <= pno < self.doc.page_count:
+            return
+        img = self.thumb_imgs.get(pno)
+        it = self.thumbs.item(pno)
+        if it is not None:
+            it.setIcon(self.thumbs.make_icon(img, pno + 1, self._page_aspect(pno)))
+        tiles = getattr(self, "_page_tiles", [])
+        if pno < len(tiles):
+            tiles[pno].set_image(img, self.night_pages)
+
+    def _thumb_target(self):
+        """Nötige Bildbreite in echten Bildpunkten (scharf auch bei 125 bis 200 % Windows-Skalierung)."""
+        w = max(self.thumbs.tw if not self.thumbs.isHidden() else 0,
+                self.pill_width_shown() if self.design in PILL_DESIGNS else 0) or self.thumbs.tw
+        return int(w * max(1.5, self.devicePixelRatioF()))
+
+    def _needed_thumbs(self):
+        """Sichtbare und nahe Seiten (Liste und Kacheln), die aktuelle zuerst."""
+        n = self.doc.page_count
+        cur = max(0, min(n - 1, self.page_spin.value() - 1))
+        rows = set(range(cur - 6, cur + 7))
+        if self.thumbs.isVisible() and self.thumbs.count():
+            vp = self.thumbs.viewport().rect()
+            first = self.thumbs.indexAt(QPoint(vp.center().x(), 8)).row()
+            last = self.thumbs.indexAt(QPoint(vp.center().x(), vp.bottom() - 8)).row()
+            if first >= 0:
+                last = last if last >= 0 else first + 12
+                rows.update(range(first - 2, last + 3))
+        sc = getattr(self, "cw", {}).get("pagescroll")
+        tiles = getattr(self, "_page_tiles", [])
+        if self.design in PILL_DESIGNS and sc is not None and tiles:
+            top = sc.verticalScrollBar().value()
+            bottom = top + sc.viewport().height()
+            vis = [i for i, t in enumerate(tiles) if t.y() < bottom and t.y() + t.height() > top]
+            if vis and len(vis) < 60:
+                rows.update(range(vis[0] - 2, vis[-1] + 3))
+        return sorted((p for p in rows if 0 <= p < n), key=lambda p: abs(p - cur))[:THUMB_CACHE]
+
+    def _queue_thumbs(self):
+        if not self.doc:
+            return
+        want = self._thumb_target()
+        self._thumb_queue = [p for p in self._needed_thumbs()
+                             if p not in self.thumb_imgs or self.thumb_imgs[p].width() < 0.9 * want]
+        if self._thumb_queue:
+            self._thumb_timer.start(5)
+
+    def _thumbs_resized(self):
+        """Während des Ziehens nur skalieren; neu erzeugt wird erst 150 ms nach der letzten Änderung."""
+        if not self.doc:
+            return
+        anchor = self.thumbs.currentItem()
+        top = self.thumbs.visualItemRect(anchor).top() if anchor is not None else None
+        visible = top is not None and -50 < top < self.thumbs.viewport().height()
+        for i in range(self.thumbs.count()):
+            self.thumbs.size_item(self.thumbs.item(i), self._page_aspect(i))
+        for i in self.thumb_imgs:
+            self._show_thumb(i)
+        for i in range(self.thumbs.count()):
+            if i not in self.thumb_imgs:
+                self._show_thumb(i)
+        self.thumbs.doItemsLayout()
+        if visible:                                   # aktive Seite bleibt an derselben Stelle
+            sb = self.thumbs.verticalScrollBar()
+            sb.setValue(sb.value() + self.thumbs.visualItemRect(anchor).top() - top)
+        self._thumb_later.start(150)
 
     def _mark_current_thumb(self):
         """Aktive Seite in der Seitenleiste sofort markieren (auch nach Wechsel der Oberfläche/Farbe)."""
@@ -5136,10 +5455,74 @@ class MainWindow(QMainWindow):
         r = self.doc[pno].rect
         if r.width < 1 or r.height < 1:
             return
-        z = 2 * min(ThumbList.THUMB_W / r.width, ThumbList.THUMB_H / r.height)
+        want = self._thumb_target()
+        z = min(want / r.width, 2.5 * want / r.height)
         img, _sc = self.render_image(pno, z, max_pixels=1_000_000, annots=False, invert=self.night_pages)
         if img is not None and pno < self.thumbs.count():
-            self.thumbs.item(pno).setIcon(self.thumbs.make_icon(img, pno + 1))
+            self.thumb_imgs.pop(pno, None)
+            self.thumb_imgs[pno] = img
+            self._show_thumb(pno)
+            cur = self.page_spin.value() - 1
+            while len(self.thumb_imgs) > THUMB_CACHE:       # am weitesten entferntes Bild freigeben
+                far = max(self.thumb_imgs, key=lambda p: abs(p - cur))
+                del self.thumb_imgs[far]
+                self._show_thumb(far)
+
+    # ---------- Breite der Seiten-Leisten ----------
+    def pill_width_shown(self):
+        """Gewünschte Kachelbreite, bei schmalem Fenster kleiner (das Dokument behält Platz)."""
+        host = getattr(self, "right_host", None)
+        room = host.width() - self.DOC_MIN - 80 if host is not None else THUMB_MAX
+        return thumb_clamp(min(self.pill_tw, max(PILL_TW, room)))
+
+    def set_pill_width(self, width, save=True):
+        self.pill_tw = thumb_clamp(width)
+        if save:
+            self.settings.setValue("pill_thumb_width", self.pill_tw)
+        self._size_tiles()
+        self._place_floats()
+        self._thumb_later.start(150)
+        QTimer.singleShot(30, self._scroll_page_tile)       # aktive Seite bleibt im Bild
+
+    def _size_tiles(self):
+        tiles = getattr(self, "_page_tiles", [])
+        pages = getattr(self, "cw", {}).get("pagepill")
+        if self.design not in PILL_DESIGNS or pages is None:
+            return
+        tw = self.pill_width_shown()
+        pages.setFixedWidth(tw + 2 * PageTile.PAD + self.PILL_SIDES)     # links und rechts gleich viel Rand
+        for i, t in enumerate(tiles):
+            if self.doc and i < self.doc.page_count:
+                t.set_geometry_for(tw, self._page_aspect(i))
+        add = self.cw.get("pageadd")
+        if add is not None:
+            add.setFixedSize(tw + 2 * PageTile.PAD, 48)
+
+    def set_sidebar_width(self, width, save=True):
+        sizes = self.main_split.sizes()
+        if len(sizes) != 3:
+            return
+        width = max(self.sidebar.minimumWidth(), min(self.sidebar.maximumWidth(), int(width)))
+        if save:
+            self.side_width = width
+            self.settings.setValue("sidebar_width", width)
+        self._fit_side_width()
+
+    def _fit_side_width(self):
+        """Gewünschte Breite der Seitenleiste; wird das Fenster kleiner, gibt zuerst die Leiste nach."""
+        sizes = self.main_split.sizes()
+        if len(sizes) != 3 or self.sidebar.isHidden():
+            return
+        total = sum(sizes)
+        room = total - sizes[2] - self.DOC_MIN
+        want = max(self.sidebar.minimumWidth(), min(self.side_width, room))
+        if total > 0 and want != sizes[0]:
+            self.main_split.setSizes([want, max(100, total - want - sizes[2]), sizes[2]])
+
+    def _side_dragged(self, pos, index):
+        if index == 1 and not self.sidebar.isHidden():
+            self.side_width = self.main_split.sizes()[0]
+            self.settings.setValue("sidebar_width", self.side_width)
 
     # ======================================================================
     # Undo / Redo / Änderungen

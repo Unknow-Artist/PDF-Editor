@@ -132,12 +132,18 @@ settle()
 check("Hell: Seite weiss, Schalter ausgegraut",
       not w.night_pages and not w.a_night.isEnabled() and near(paper(), (255, 255, 255), 2), paper())
 light = outputs("l.pdf")
+def thumb_image():
+    """Vorschaubild der ersten Seite in der Grösse, in der die Liste es zeichnet."""
+    it = w.thumbs.item(0)
+    return it.icon().pixmap(w.thumbs.tw, it.data(pe.THUMB_H_ROLE) + 20).toImage()
+
+
 w.apply_theme("dark")
 settle(12)
 check("Dunkel: Seiten dunkel, Schalter bedienbar", w.night_pages and w.a_night.isEnabled())
 check("Seite dunkel", near(paper(), (30, 30, 30), 4), paper())
 check("Umschalten: Dokument nicht geändert", not w.modified)
-icon = w.thumbs.item(0).icon().pixmap(w.thumbs.iconSize()).toImage()
+icon = thumb_image()
 check("Vorschaubild dunkel", icon.pixelColor(icon.width() // 2 + 30, icon.height() - 50).lightness() < 70,
       icon.pixelColor(icon.width() // 2 + 30, icon.height() - 50).name())
 dark = outputs("d.pdf")
@@ -155,7 +161,7 @@ theme.system_is_dark = lambda a: SCHEME[0]           # nachgestelltes Windows-Fa
 
 
 def icon_light():
-    img = w.thumbs.item(0).icon().pixmap(w.thumbs.iconSize()).toImage()
+    img = thumb_image()
     return img.pixelColor(img.width() // 2 + 30, img.height() - 50).lightness()
 
 

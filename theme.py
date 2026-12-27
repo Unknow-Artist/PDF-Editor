@@ -225,7 +225,7 @@ QToolButton#pillSave { background: $pill_bg; color: $pill_text; border: none; bo
     padding: 0 24px; min-height: $pill_h; max-height: $pill_h; font-weight: 600; }
 QToolButton#pillSave:disabled { background: $hover; color: $disabled; }
 QLabel#dot { border-radius: 7px; background: $accent; border: 2px solid $text; }
-QPushButton#pageTile { width: 76px; height: 104px; border: none; border-radius: 14px; background: $hover;
+QPushButton#pageTile { border: none; border-radius: 14px; background: $hover;
     font-size: 22px; font-weight: 700; color: $text; padding: 0; }
 QPushButton#pageTile[current="true"] { background: $accent; color: $accent_text; border: 3px solid $text; }
 QPushButton#pageAdd { border: 2px dashed $muted; border-radius: 14px; background: transparent; font-size: 22px;
