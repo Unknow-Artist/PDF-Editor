@@ -19,6 +19,10 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Unter Windows findet das unsichtbare Testfenster sonst nicht immer Schriften: Jeder Buchstabe wird dann ein breites
+# Kästchen und die Prüfungen zur Anordnung messen falsche Breiten.
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 # ab 2.1.2: Ausgabe immer UTF-8 – unter Windows (Konsole cp1252) brachen Tests sonst an «✓», «⚠», «→» mit
 # UnicodeEncodeError ab, bevor ihr Ergebnis gezählt war.
 for _stream in (sys.stdout, sys.stderr):
