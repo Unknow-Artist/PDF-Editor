@@ -604,6 +604,14 @@ MARK_COLORS = [("Gelb", "#ffeb3b"), ("Grün", "#7ee07e"), ("Blau", "#7cc4ff"),
 PEN_COLORS = [("Rot", "#d32f2f"), ("Blau", "#1a4fd6"), ("Schwarz", "#000000"),
               ("Grün", "#2e7d32"), ("Orange", "#ef6c00"), ("Violett", "#7b1fa2")]
 
+def _tr_reason(reason):
+    """Grund der geschützten Ansicht übersetzen; bei «Aktive Inhalte erkannt: a, b» auch die einzelnen Arten."""
+    head, sep, kinds = reason.partition("(werden nicht ausgeführt): ")
+    if not sep or theme.LANG == "de":
+        return theme.tr(reason)
+    return theme.tr(head + sep + "%s").replace("%s", "") + ", ".join(theme.tr_report(k) for k in kinds.split(", "))
+
+
 ANNOT_NAMES = {
     A_HIGHLIGHT: "Markierung", A_UNDERLINE: "Unterstrichen", A_STRIKE_OUT: "Durchgestrichen",
     A_SQUIGGLY: "Wellenlinie", A_TEXT: "Notiz", A_FREE_TEXT: "Textkommentar", A_INK: "Freihand",
@@ -2623,10 +2631,11 @@ class MainWindow(QMainWindow):
             return
         self.protect_banner.setVisible(bool(reasons) and self.doc is not None)
         if reasons:
+            # hier zusammengesetzt, also auch hier übersetzen (Deutsch: unverändert)
             self.protect_label.setText(
-                "🛡 GESCHÜTZTE ANSICHT – nur lesen. Bearbeiten ist gesperrt, bis du es ausdrücklich aktivierst. "
-                "Aktive Inhalte, Links und Anhänge werden nie ausgeführt oder geöffnet.\nGrund: "
-                + "; ".join(reasons[:4]))
+                theme.tr("🛡 GESCHÜTZTE ANSICHT – nur lesen. Bearbeiten ist gesperrt, bis du es ausdrücklich aktivierst. "
+                         "Aktive Inhalte, Links und Anhänge werden nie ausgeführt oder geöffnet.\nGrund: ")
+                + "; ".join(_tr_reason(r) for r in reasons[:4]))
 
     def protection_blocks(self, op=None):
         """True (mit Hinweis), wenn die geschützte Ansicht diese Aktion sperrt (alle ändernden Dienst-Operationen)."""
@@ -4565,7 +4574,7 @@ class MainWindow(QMainWindow):
         if tool == T_SIGN and not self.pending_signature:
             return self.prepare_signature()
         if tool == T_STAMP and not self.pending_stamp:
-            return self.prepare_stamp(*STAMPS[0])
+            return self.prepare_stamp(theme.tr(STAMPS[0][0]), STAMPS[0][1])
         self.set_tool(tool)
 
     def set_tool(self, tool):
@@ -5017,7 +5026,7 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(
             "Sicherheitshinweis: Diese PDF enthält %s. Der PDF Editor führt nichts davon aus. "
-            "Entfernen: Datei → Dokument bereinigen…" % ", ".join("%s (%d)" % kv for kv in sorted(risky.items())),
+            "Entfernen: Datei → Dokument bereinigen…" % ", ".join("%s (%d)" % (theme.tr_report(k), n) for k, n in sorted(risky.items())),
             20000)
 
     def _recent_list(self):
@@ -5136,13 +5145,13 @@ class MainWindow(QMainWindow):
             if new:
                 raise sec.RedactionError(
                     "Die gespeicherte Datei enthält noch geschwärzte Inhalte (%s). Sie wurde NICHT gespeichert; "
-                    "die vorhandene Datei ist unverändert." % ", ".join(sorted(new)[:5]))
+                    "die vorhandene Datei ist unverändert." % ", ".join(theme.tr_report(k) for k in sorted(new)[:5]))
             unchecked = list(res["unchecked"])
             open_items = [u for u in unchecked if u not in getattr(self, "_accepted_unchecked", set())]
             if open_items and not self._confirm_unchecked(open_items):
                 raise sec.RedactionError(
                     "Die gespeicherte Datei konnte nicht vollständig geprüft werden (%s). Sie wurde NICHT "
-                    "gespeichert; die vorhandene Datei ist unverändert." % "; ".join(open_items[:3]))
+                    "gespeichert; die vorhandene Datei ist unverändert." % "; ".join(theme.tr_report(x) for x in open_items[:3]))
             self._final_check = ({k: v for k, v in found.items() if k in accepted}, unchecked)
         return verify
 
@@ -5294,7 +5303,7 @@ class MainWindow(QMainWindow):
                 "Abbrechen = nicht speichern" % plain(os.path.basename(self.path)),
                 QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
             if r == QMessageBox.Yes:
-                return self.save_as(suffix="_geschwaerzt")
+                return self.save_as(suffix=theme.tr("_geschwaerzt"))
             if r != QMessageBox.No:
                 return False
             self._overwrite_confirmed = True
@@ -5357,7 +5366,7 @@ class MainWindow(QMainWindow):
         if suffix is None:
             suffix = ("_geschwaerzt" if self.secret_redacted or self.mark_count() else "_bearbeitet") \
                 if self.path else ""
-        path = self._ask_save_path("Speichern unter", suffix)
+        path = self._ask_save_path("Speichern unter", theme.tr(suffix))
         if not path:
             return False
         old, old_fp = self.path, self.disk_fp
@@ -5378,7 +5387,7 @@ class MainWindow(QMainWindow):
         dpi, quality = {0: (96, 60), 1: (150, 75), 2: (200, 85)}[levels.index(lv)]
         if not self._resolve_pending_marks():
             return
-        path = self._ask_save_path("Verkleinert speichern", "_klein")
+        path = self._ask_save_path("Verkleinert speichern", theme.tr("_klein"))
         if not path:
             return
         if not self._offer_sanitize():
@@ -5419,7 +5428,7 @@ class MainWindow(QMainWindow):
         v = dlg.values()
         if not self._resolve_pending_marks():
             return
-        path = self._ask_save_path("Geschützte Kopie speichern", "_geschuetzt")
+        path = self._ask_save_path("Geschützte Kopie speichern", theme.tr("_geschuetzt"))
         if not path:
             return
         if not self._offer_sanitize():
@@ -5454,7 +5463,7 @@ class MainWindow(QMainWindow):
         if not folder:
             return
         base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
-        targets = [(p, os.path.join(folder, "%s_Seite_%03d.png" % (base, p + 1))) for p in pages]
+        targets = [(p, os.path.join(folder, theme.tr("%s_Seite_%03d.png") % (base, p + 1))) for p in pages]
         existing = [t for _, t in targets if os.path.exists(t)]
         if existing and QMessageBox.question(
                 self, APP_NAME, "%d Datei(en) existieren bereits im Zielordner (z. B. «%s»).\n\nÜberschreiben?"
@@ -6074,7 +6083,7 @@ class MainWindow(QMainWindow):
         base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
         folder = os.path.dirname(self.path) if self.path else os.path.expanduser("~")
         path = self._ask_save_path("Seiten als PDF speichern", default_name=os.path.join(
-            folder, "%s_Seiten_%s.pdf" % (base, "-".join(str(r + 1) for r in rows[:6]))))
+            folder, theme.tr("%s_Seiten_%s.pdf") % (base, "-".join(str(r + 1) for r in rows[:6]))))
         if not path:
             return
         pos = {p: i for i, p in enumerate(rows)}
@@ -6156,7 +6165,7 @@ class MainWindow(QMainWindow):
         pi = self.page_info(pno)
         first = pi.text_head if pi else ""
         title, ok = QInputDialog.getText(self, "Lesezeichen", "Titel für Seite %d:" % (pno + 1),
-                                         text=first[:60] or "Seite %d" % (pno + 1))
+                                         text=first[:60] or theme.tr("Seite %d" % (pno + 1)))
         if not ok or not title.strip():
             return
         toc = self._toc()
@@ -6209,7 +6218,8 @@ class MainWindow(QMainWindow):
         items = r[0]["items"] if r else []
         for c in items:
             kind = ANNOT_NAMES.get(c["type"], c["type_name"])
-            text = "S. %d · %s%s" % (c["pno"] + 1, kind, (" · " + c["who"]) if c["who"] else "")
+            text = "%s · %s%s" % (theme.tr("S. %d" % (c["pno"] + 1)), theme.tr(kind),
+                                  (" · " + c["who"]) if c["who"] else "")
             content = c["content"]
             if content:
                 text += "\n" + (content[:160] + ("…" if len(content) > 160 else ""))
@@ -7253,7 +7263,7 @@ class MainWindow(QMainWindow):
             lines.append("✓ %d Alternativtext(e)/versteckte Daten der Seiten entfernt" % res["alternatives"])
         if res["stats"]:
             lines.append("✓ Ausserhalb des Seiteninhalts entfernt: %s"
-                         % ", ".join("%d in %s" % (v, k) for k, v in res["stats"]))
+                         % ", ".join("%d in %s" % (v, theme.tr(k)) for k, v in res["stats"]))
         if res["rest"]:
             lines.append("⚠ %d Fundstelle(n) der Suchbegriffe sind noch im Seitentext – bitte prüfen!" % res["rest"])
         lines.append("")
@@ -7403,7 +7413,7 @@ class MainWindow(QMainWindow):
         items = []
         for i, p in enumerate(pages):
             text = v["fmt"].replace("{n}", str(v["start"] + i)).replace("{total}", str(total + v["start"] - 1)) \
-                .replace("{datum}", datum).replace("{datei}", datei)
+                .replace("{datum}", datum).replace("{datei}", datei).replace("{date}", datum).replace("{file}", datei)
             items.append([p, text[:2000]])
         self.mutate("page_numbers", msg="Seitenzahlen auf %d Seite(n) eingefügt." % len(pages), items=items,
                     size=float(v["size"]), color=list(v["color"]), margin=float(v["margin"]), pos=int(v["pos"]))
@@ -7588,17 +7598,17 @@ class MainWindow(QMainWindow):
     def about(self):
         eng = self.svc.engine if self.svc.running and self.svc.engine else None
         if eng:
-            engine = "PyMuPDF %s / MuPDF %s (im isolierten PDF-Dienst%s)" % (
+            engine = theme.tr("PyMuPDF %s / MuPDF %s (im isolierten PDF-Dienst%s)") % (
                 html.escape(eng["pymupdf"]), html.escape(eng["mupdf"]),
-                ", ohne PDF-JavaScript" if not eng["js_compiled"] else ", MIT PDF-JavaScript – nur Entwicklung")
+                theme.tr(", ohne PDF-JavaScript" if not eng["js_compiled"] else ", MIT PDF-JavaScript – nur Entwicklung"))
             sb = self.svc.sandbox_report or {}
-            engine += "<br>Sandbox: %s, %d Prüfungen bestanden" % (html.escape(str(sb.get("level", "?"))),
+            engine += theme.tr("<br>Sandbox: %s, %d Prüfungen bestanden") % (html.escape(str(sb.get("level", "?"))),
                                                                    len(sb.get("checks", [])))
         else:
-            engine = "PDF-Dienst noch nicht gestartet (startet beim ersten Öffnen eines Dokuments)."
+            engine = theme.tr("PDF-Dienst noch nicht gestartet (startet beim ersten Öffnen eines Dokuments).")
         QMessageBox.about(self, APP_NAME,
-                          "<b>%s %s</b><br><br>PDFs lesen, bearbeiten, kommentieren, unterschreiben "
-                          "und Seiten verwalten.<br><br>PDF-Engine: %s" % (APP_NAME, APP_VERSION, engine))
+                          theme.tr("<b>%s %s</b><br><br>PDFs lesen, bearbeiten, kommentieren, unterschreiben "
+                                   "und Seiten verwalten.<br><br>PDF-Engine: %s") % (APP_NAME, APP_VERSION, engine))
 
 
 # --------------------------------------------------------------------------

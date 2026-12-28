@@ -917,7 +917,7 @@ class WatermarkDialog(QDialog):
         lay = QVBoxLayout(self)
         form = QFormLayout()
         lay.addLayout(form)
-        self.text = QLineEdit("VERTRAULICH")
+        self.text = QLineEdit(theme.tr("VERTRAULICH"))
         form.addRow("Text:", self.text)
         self.font = FontPicker()
         self.font.set_spec({"family": "sans"})
@@ -968,7 +968,7 @@ class PageNumberDialog(QDialog):
         lay = QVBoxLayout(self)
         form = QFormLayout()
         lay.addLayout(form)
-        self.fmt = QLineEdit("Seite {n} von {total}")
+        self.fmt = QLineEdit(theme.tr("Seite {n} von {total}"))
         self.fmt.setToolTip("{n} = Seitenzahl, {total} = Gesamtzahl, {datum} = heutiges Datum, "
                             "{datei} = Dateiname")
         form.addRow("Text:", self.fmt)
@@ -1280,7 +1280,7 @@ class SanitizeDialog(QDialog):
             lb.setWordWrap(True)
             lay.addWidget(lb)
         if found:
-            fl = QLabel("Gefunden: " + ", ".join("%s (%d)" % kv for kv in sorted(found.items())))
+            fl = QLabel(theme.tr("Gefunden: ") + ", ".join("%s (%d)" % (theme.tr_report(k), n) for k, n in sorted(found.items())))
             fl.setTextFormat(Qt.PlainText)             # Bezeichnungen aus der Prüfung im PDF-Dienst
             fl.setWordWrap(True)
             fl.setStyleSheet("color:#b06000;")
