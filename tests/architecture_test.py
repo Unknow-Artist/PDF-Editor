@@ -48,7 +48,7 @@ def path(n):
 
 # =========================================================================
 print("\n== A: Trennung statisch (AST) ==")
-GUI_FILES = ("pdf_editor.py", "dialogs.py", "theme.py", "titlebar.py", "client.py", "ipc.py", "protocol.py", "geom.py", "fonts.py",
+GUI_FILES = ("pdf_editor.py", "dialogs.py", "theme.py", "keymap.py", "titlebar.py", "client.py", "ipc.py", "protocol.py", "geom.py", "fonts.py",
              "sandbox.py", "security.py")
 ENGINE_MODS = {"pymupdf", "fitz", "mupdf", "_mupdf", "engine", "service", "boxes", "textengine", "formula",
                "textblocks"}

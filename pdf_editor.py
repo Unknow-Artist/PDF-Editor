@@ -125,6 +125,7 @@ import fonts                                               # noqa: E402
 import protectedview as pv                                 # noqa: E402  (ab 2.0.2: geschützte Ansicht)
 import protocol                                            # noqa: E402
 import geom                                                # noqa: E402
+import keymap                                              # noqa: E402
 import sandbox                                             # noqa: E402
 import secstate                                            # noqa: E402
 import clipimg                                             # noqa: E402
@@ -598,6 +599,7 @@ TOOLS = [
      "Radierer: Auf eine Markierung, Notiz, Zeichnung, Stempel oder ein Formularfeld klicken."),
 ]
 TOOL_HINTS = {t[0]: t[4] for t in TOOLS}
+TOOL_IDS = {t[0]: cid for t, cid in zip(TOOLS, keymap.IDS)}      # keymap führt die Werkzeuge in derselben Reihenfolge
 
 MARK_COLORS = [("Gelb", "#ffeb3b"), ("Grün", "#7ee07e"), ("Blau", "#7cc4ff"),
                ("Pink", "#ff8ad8"), ("Orange", "#ffb74d"), ("Rot", "#ff6b6b")]
@@ -1136,8 +1138,8 @@ class PdfView(QGraphicsView):
             if not sel:
                 self.hover_glow(self.to_scene(pno, obj.rect))
             edit = "Doppelklick = bearbeiten · " if obj.editable else ""
-            self.setToolTip("%s: Klick = auswählen (Entf = löschen) · %sziehen = verschieben%s"
-                            % (obj.label, edit, " · Rand/Ecke = Grösse" if sel else "")
+            self.setToolTip(keymap.fix(theme.tr("%s: Klick = auswählen (Entf = löschen) · %sziehen = verschieben%s"
+                            % (obj.label, edit, " · Rand/Ecke = Grösse" if sel else "")))
                             if handle == "move" else "Ziehen = Grösse ändern")
         elif t == T_EDIT:
             self.setToolTip("")
@@ -1747,6 +1749,10 @@ class ActionButton(QToolButton):
                     a = m
                     break
         glyph, label = split_icon_text(a.iconText())
+        if self._key is not None:                   # Knopf mit Tastenbuchstabe: nur einzelne Tasten anzeigen
+            seq = self._a.shortcut().toString()
+            self._key = seq if len(seq) == 1 else ""
+            self.update()
         self.setEnabled(self._a.isEnabled())
         self.setToolTip(a.toolTip())
         if self._a.isCheckable():
@@ -1952,7 +1958,7 @@ class ElidedStatusBar(QStatusBar):
         self._timer.timeout.connect(self.clearMessage)
 
     def showMessage(self, text, timeout=0):
-        self._full = theme.tr(text)
+        self._full = keymap.fix(theme.tr(text))
         self._timer.stop()
         if timeout > 0:
             self._timer.start(timeout)
@@ -2025,7 +2031,7 @@ class CmdField(QFrame):
         lay.addWidget(self.icon)
         self.ph = QLabel("Suchen / Befehl")
         lay.addWidget(self.ph, 1)
-        self.hint = QLabel("Strg+K")
+        self.hint = QLabel(keymap.text("app.command"))
         lay.addWidget(self.hint)
         self.ov = CmdOpen(win)
         self.edit = self.ov.edit
@@ -2063,11 +2069,14 @@ class CmdField(QFrame):
         lay.setSpacing(0 if small else 8)
         self.icon.setFixedWidth(self.wc - 2 if small else 18)       # Lupe genau mittig im runden Knopf (Höhe − 2 × 1 px Rand)
         self.ph.setText(tr_text("Suchen / Befehl"))
-        self.hint.setText(tr_text("Strg+K"))
+        self.relabel()
         self.ov.hint.setText(tr_text("Esc"))
         self.edit.setPlaceholderText(tr_text("Im Dokument suchen …" if self.mode == "doc" else "Befehl eingeben …"))
-        self.setToolTip(tr_text("Im Dokument suchen und Befehle") + " (" + tr_text("Strg+F") + " / "
-                        + tr_text("Strg+K") + ")")
+
+    def relabel(self):
+        self.hint.setText(keymap.text("app.command"))
+        keys = " / ".join(k for k in (keymap.text("edit.find"), keymap.text("app.command")) if k)
+        self.setToolTip(tr_text("Im Dokument suchen und Befehle") + (" (%s)" % keys if keys else ""))
 
     def _text_changed(self, text):
         if self.active:
@@ -2470,7 +2479,7 @@ class MainWindow(QMainWindow):
         self.sidebar_strip = QToolButton()           # schmaler Streifen zum Wiederausklappen
         self.sidebar_strip.setObjectName("sideStrip")
         self.sidebar_strip.setText("▶")
-        self.sidebar_strip.setToolTip("Seitenleiste ausklappen (F4)")
+        self.sidebar_strip.setToolTip(self._kt("Seitenleiste ausklappen (F4)"))
         self.sidebar_strip.setFixedWidth(18)
         self.sidebar_strip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         self.sidebar_strip.clicked.connect(lambda: self._toggle_sidebar(True))
@@ -2547,6 +2556,8 @@ class MainWindow(QMainWindow):
         self.pill_tw = thumb_clamp(_setting_float(self.settings, "pill_thumb_width", PILL_TW, 1, 10000))
         self.side_width = int(_setting_float(self.settings, "sidebar_width", SIDEBAR_W, 180, 460))
 
+        keymap.load(self.settings)
+        self.commands = {}
         self._build_actions()
         if theme.LANG != "de":                    # Knöpfe mit Standardaktion übernehmen deren «iconText»: auch den übersetzen
             from PySide6.QtGui import QAction
@@ -2582,13 +2593,14 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # UI-Aufbau
     # ======================================================================
-    def _act(self, text, slot, shortcut=None, tip=None, checkable=False, short=None):
+    def _act(self, text, slot, tip=None, checkable=False, short=None, cmd=None):
         a = QAction(text, self)
-        if shortcut:
-            a.setShortcut(QKeySequence(shortcut))
-        tip = tip or text
-        a.setToolTip("%s (%s)" % (tip, QKeySequence(shortcut).toString(QKeySequence.NativeText))
-                     if shortcut else tip)
+        a._tip = tip or text
+        a.setToolTip(a._tip)
+        if cmd:                                       # Befehl aus keymap.COMMANDS: Kurzbefehl von dort
+            self.commands[cmd] = a
+            self._set_shortcut(cmd, a)
+            self.addAction(a)                         # wirkt auch, wenn die Menüzeile ausgeblendet ist
         a.setCheckable(checkable)
         if short:
             a.setIconText(short)
@@ -2698,7 +2710,8 @@ class MainWindow(QMainWindow):
         tb.setElideMode(Qt.ElideNone)
         fold = QToolButton()                        # Seitenleiste einklappen
         fold.setText("◀")
-        fold.setToolTip("Seitenleiste einklappen (F4)")
+        fold.setToolTip(self._kt("Seitenleiste einklappen (F4)"))
+        self.fold_button = fold
         fold.setAutoRaise(True)
         fold.clicked.connect(lambda: self._toggle_sidebar(False))
         self.sidebar.setCornerWidget(fold, Qt.TopRightCorner)
@@ -2752,68 +2765,67 @@ class MainWindow(QMainWindow):
     def _build_actions(self):
         A = self._act
         # Datei
-        self.a_new = A("Neu", self.new_document, "Ctrl+N", "Neues leeres Dokument")
-        self.a_open = A("Öffnen…", self.open_dialog, "Ctrl+O", "PDF öffnen", short="📂 Öffnen")
-        self.a_open_new = A("In neuem Fenster öffnen…", self.open_in_new_window, "Ctrl+Shift+O",
-                            "PDF in einem weiteren Fenster öffnen – das aktuelle bleibt offen")
-        self.a_save = A("Speichern", self.save, "Ctrl+S", short="💾 Speichern")
-        self.a_saveas = A("Speichern unter…", self.save_as, "Ctrl+Shift+S")
-        self.a_compress = A("Verkleinert speichern…", self.save_compressed)
-        self.a_protect = A("Mit Passwort schützen…", self.protect_dialog)
-        self.a_unprotect = A("Passwortschutz entfernen", self.remove_protection)
-        self.a_export_img = A("Seiten als Bilder exportieren…", self.export_images)
-        self.a_privacy = A("Datenschutz && gespeicherte Daten…", self.privacy_dialog)
-        self.a_sanitize = A("Dokument bereinigen (versteckte Daten && aktive Inhalte)…", self.sanitize_dialog)
-        self.a_print = A("Drucken…", self.print_dialog, "Ctrl+P", short="🖨 Drucken")
-        self.a_undo = A("Rückgängig", self.undo, "Ctrl+Z", short="↶")
-        self.a_redo = A("Wiederholen", self.redo, "Ctrl+Y", short="↷")
-        self.a_copy = A("Kopieren (Text oder ausgewähltes Textfeld)", self.copy_selection, "Ctrl+C")
-        self.a_paste = A("Einfügen (Textfeld oder Bild)", self.paste_clipboard, "Ctrl+V",
-                         "Kopiertes Textfeld bzw. Bild aus der Zwischenablage einfügen")
-        self.a_delete = A("Auswahl löschen", self.delete_pressed, "Del", "Ausgewähltes Textfeld/Bild löschen")
-        self.a_front = A("Ganz nach vorne", lambda: self.restack_selected("front"), "Ctrl+Home",
-                         "Ausgewähltes Objekt vor alles andere legen")
-        self.a_forward = A("Eine Ebene nach vorne", lambda: self.restack_selected("forward"), "Ctrl+PgUp")
-        self.a_backward = A("Eine Ebene nach hinten", lambda: self.restack_selected("backward"), "Ctrl+PgDown")
-        self.a_back = A("Hinter den Text (ganz nach hinten)", lambda: self.restack_selected("back"), "Ctrl+End",
-                        "Ausgewähltes Objekt hinter den Seitentext legen")
-        self.a_zin = A("Vergrössern", lambda: self.view.set_zoom(self.view.zoom * 1.2), "Ctrl++", short="＋")
-        self.a_zout = A("Verkleinern", lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-", short="－")
-        self.a_fit = A("An Breite anpassen", self.view.fit_width, "Ctrl+0", short="↔")
-        self.a_fitpage = A("Ganze Seite", self.view.fit_page, "Ctrl+9", short="⤢")
-        self.a_find = A("Suchen", self._focus_search, "Ctrl+F")
-        self.a_mark_hits = A("Alle Suchtreffer markieren", self.mark_all_hits)
-        self.a_redact_hits = A("Alle Suchtreffer schwärzen…", self.redact_all_hits)
-        self.a_apply_marks = A("Markierte Bereiche endgültig schwärzen…", self.apply_redaction_marks,
-                               "Ctrl+Shift+Q", "Markierte Bereiche endgültig schwärzen (Inhalt wird entfernt)",
-                               short="⬛ Anwenden")
-        self.a_clear_marks = A("Alle Schwärzungs-Markierungen entfernen", self.clear_redaction_marks)
+        self.a_new = A("Neu", self.new_document, "Neues leeres Dokument", cmd="file.new")
+        self.a_open = A("Öffnen…", self.open_dialog, "PDF öffnen", short="📂 Öffnen", cmd="file.open")
+        self.a_open_new = A("In neuem Fenster öffnen…", self.open_in_new_window,
+                            "PDF in einem weiteren Fenster öffnen – das aktuelle bleibt offen", cmd="file.open_new")
+        self.a_save = A("Speichern", self.save, short="💾 Speichern", cmd="file.save")
+        self.a_saveas = A("Speichern unter…", self.save_as, cmd="file.save_as")
+        self.a_compress = A("Verkleinert speichern…", self.save_compressed, cmd="file.compress")
+        self.a_protect = A("Mit Passwort schützen…", self.protect_dialog, cmd="file.protect")
+        self.a_unprotect = A("Passwortschutz entfernen", self.remove_protection, cmd="file.unprotect")
+        self.a_export_img = A("Seiten als Bilder exportieren…", self.export_images, cmd="file.export_images")
+        self.a_privacy = A("Datenschutz && gespeicherte Daten…", self.privacy_dialog, cmd="file.privacy")
+        self.a_sanitize = A("Dokument bereinigen (versteckte Daten && aktive Inhalte)…", self.sanitize_dialog, cmd="file.sanitize")
+        self.a_print = A("Drucken…", self.print_dialog, short="🖨 Drucken", cmd="file.print")
+        self.a_undo = A("Rückgängig", self.undo, short="↶", cmd="edit.undo")
+        self.a_redo = A("Wiederholen", self.redo, short="↷", cmd="edit.redo")
+        self.a_copy = A("Kopieren (Text oder ausgewähltes Textfeld)", self.copy_selection, cmd="edit.copy")
+        self.a_paste = A("Einfügen (Textfeld oder Bild)", self.paste_clipboard,
+                         "Kopiertes Textfeld bzw. Bild aus der Zwischenablage einfügen", cmd="edit.paste")
+        self.a_delete = A("Auswahl löschen", self.delete_pressed, "Ausgewähltes Textfeld/Bild löschen", cmd="edit.delete")
+        self.a_front = A("Ganz nach vorne", lambda: self.restack_selected("front"),
+                         "Ausgewähltes Objekt vor alles andere legen", cmd="obj.front")
+        self.a_forward = A("Eine Ebene nach vorne", lambda: self.restack_selected("forward"), cmd="obj.forward")
+        self.a_backward = A("Eine Ebene nach hinten", lambda: self.restack_selected("backward"), cmd="obj.backward")
+        self.a_back = A("Hinter den Text (ganz nach hinten)", lambda: self.restack_selected("back"),
+                        "Ausgewähltes Objekt hinter den Seitentext legen", cmd="obj.back")
+        self.a_zin = A("Vergrössern", lambda: self.view.set_zoom(self.view.zoom * 1.2), short="＋", cmd="view.zoom_in")
+        self.a_zout = A("Verkleinern", lambda: self.view.set_zoom(self.view.zoom / 1.2), short="－", cmd="view.zoom_out")
+        self.a_fit = A("An Breite anpassen", self.view.fit_width, short="↔", cmd="view.fit_width")
+        self.a_fitpage = A("Ganze Seite", self.view.fit_page, short="⤢", cmd="view.fit_page")
+        self.a_find = A("Suchen", self._focus_search, cmd="edit.find")
+        self.a_mark_hits = A("Alle Suchtreffer markieren", self.mark_all_hits, cmd="edit.mark_hits")
+        self.a_redact_hits = A("Alle Suchtreffer schwärzen…", self.redact_all_hits, cmd="redact.hits")
+        self.a_apply_marks = A("Markierte Bereiche endgültig schwärzen…", self.apply_redaction_marks, "Markierte Bereiche endgültig schwärzen (Inhalt wird entfernt)",
+                               short="⬛ Anwenden", cmd="redact.apply")
+        self.a_clear_marks = A("Alle Schwärzungs-Markierungen entfernen", self.clear_redaction_marks, cmd="redact.clear")
         self.addAction(self.a_apply_marks)
-        self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark)
-        self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers)
-        self.a_night = A("PDF-Seiten im dunklen Modus abdunkeln", None, checkable=True)
+        self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark, cmd="insert.watermark")
+        self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers, cmd="insert.page_numbers")
+        self.a_night = A("PDF-Seiten im dunklen Modus abdunkeln", None, checkable=True, cmd="view.dark_pages")
         self.a_night.setChecked(self.dark_pages)
         for a in (self.a_find, self.a_copy, self.a_paste, self.a_delete, self.a_front, self.a_forward,
                   self.a_backward, self.a_back):
             self.addAction(a)
 
         # Seiten
-        self.a_blank_after = A("Leere Seite danach einfügen", lambda: self.insert_blank(True), "Ctrl+Shift+N",
-                               short="➕")
-        self.a_blank_before = A("Leere Seite davor einfügen", lambda: self.insert_blank(False))
-        self.a_insert_pdf = A("PDF nach aktueller Seite einfügen…", self.insert_pdf_dialog, "Ctrl+Shift+I")
-        self.a_append_pdf = A("PDF anhängen…", lambda: self.insert_pdf_dialog(at_end=True), "Ctrl+Shift+A",
-                              short="📎")
-        self.a_images_pages = A("Bilder als Seiten einfügen…", self.insert_images_as_pages)
-        self.a_page_up = A("Seite nach oben", lambda: self.move_pages(-1), "Ctrl+Shift+Up", short="▲")
-        self.a_page_down = A("Seite nach unten", lambda: self.move_pages(1), "Ctrl+Shift+Down", short="▼")
-        self.a_rot_left = A("Links drehen", lambda: self.rotate_pages(-90), "Ctrl+L", short="⟲")
-        self.a_rot_right = A("Rechts drehen", lambda: self.rotate_pages(90), "Ctrl+R", short="⟳")
-        self.a_dup = A("Seite duplizieren", self.duplicate_pages, "Ctrl+Shift+D")
+        self.a_blank_after = A("Leere Seite danach einfügen", lambda: self.insert_blank(True),
+                               short="➕", cmd="page.blank_after")
+        self.a_blank_before = A("Leere Seite davor einfügen", lambda: self.insert_blank(False), cmd="page.blank_before")
+        self.a_insert_pdf = A("PDF nach aktueller Seite einfügen…", self.insert_pdf_dialog, cmd="page.insert_pdf")
+        self.a_append_pdf = A("PDF anhängen…", lambda: self.insert_pdf_dialog(at_end=True),
+                              short="📎", cmd="page.append_pdf")
+        self.a_images_pages = A("Bilder als Seiten einfügen…", self.insert_images_as_pages, cmd="page.images")
+        self.a_page_up = A("Seite nach oben", lambda: self.move_pages(-1), short="▲", cmd="page.up")
+        self.a_page_down = A("Seite nach unten", lambda: self.move_pages(1), short="▼", cmd="page.down")
+        self.a_rot_left = A("Links drehen", lambda: self.rotate_pages(-90), short="⟲", cmd="page.rotate_left")
+        self.a_rot_right = A("Rechts drehen", lambda: self.rotate_pages(90), short="⟳", cmd="page.rotate_right")
+        self.a_dup = A("Seite duplizieren", self.duplicate_pages, cmd="page.duplicate")
         # Seiten löschen nur über Rechtsklick auf die Seite in der Seitenleiste (Schutz vor Versehen)
         self.a_del_page = A("Seite löschen", self.delete_pages, short="🗑",
-                            tip="Seite löschen (Rechtsklick auf die Seite im Reiter «Seiten»)")
-        self.a_extract = A("Ausgewählte Seiten als neue PDF speichern…", self.extract_pages)
+                            tip="Seite löschen (Rechtsklick auf die Seite im Reiter «Seiten»)", cmd="page.delete")
+        self.a_extract = A("Ausgewählte Seiten als neue PDF speichern…", self.extract_pages, cmd="page.extract")
         self.page_actions = [self.a_blank_after, self.a_blank_before, self.a_insert_pdf, self.a_append_pdf,
                              self.a_images_pages, self.a_page_up, self.a_page_down, self.a_rot_left,
                              self.a_rot_right, self.a_dup, self.a_del_page, self.a_extract]
@@ -2821,16 +2833,16 @@ class MainWindow(QMainWindow):
             self.addAction(a)
 
         # Lesezeichen
-        self.a_bm_add = A("Lesezeichen hinzufügen", self.add_bookmark, "Ctrl+B", short="➕")
-        self.a_bm_ren = A("Lesezeichen umbenennen", self.rename_bookmark, short="✎")
-        self.a_bm_del = A("Lesezeichen löschen", self.delete_bookmark, short="🗑")
+        self.a_bm_add = A("Lesezeichen hinzufügen", self.add_bookmark, short="➕", cmd="bookmark.add")
+        self.a_bm_ren = A("Lesezeichen umbenennen", self.rename_bookmark, short="✎", cmd="bookmark.rename")
+        self.a_bm_del = A("Lesezeichen löschen", self.delete_bookmark, short="🗑", cmd="bookmark.delete")
         self.addAction(self.a_bm_add)
 
         # Werkzeuge
         self.tool_group = QActionGroup(self)
         self.tool_actions = {}
         for tool, text, short, key, hint in TOOLS:
-            a = A(text, None, key, hint.split(":")[0], checkable=True, short=short)
+            a = A(text, None, hint.split(":")[0], checkable=True, short=short, cmd=TOOL_IDS[tool])
             a.triggered.connect(lambda _=False, t=tool: self.choose_tool(t))
             self.tool_group.addAction(a)
             self.tool_actions[tool] = a
@@ -2840,12 +2852,17 @@ class MainWindow(QMainWindow):
         self.design_group = QActionGroup(self)
         self.design_actions = {}
         for key, label, tip in DESIGNS:
-            a = A(label, None, checkable=True, tip=tip)
+            a = A(label, None, checkable=True, tip=tip, cmd="design." + key)
             a.triggered.connect(lambda _=False, k=key: self.set_design(k))
             self.design_group.addAction(a)
             self.design_actions[key] = a
-        self.a_settings = A("Einstellungen…", self.open_settings, "Ctrl+,", "Einstellungen (Design der Oberfläche)")
-        self.a_cmd = A("Befehl suchen…", self.open_palette, "Ctrl+K", "Alle Befehle durchsuchen")
+        self.a_image = A("🖼 Bild…", self.prepare_image, cmd="insert.image")
+        self.a_clip = A("📋 Bild aus Zwischenablage", self.paste_clipboard)
+        self.a_clip.setText(self._kt("📋 Bild aus Zwischenablage (Strg+V)"))
+        self.a_signature = A("✍ Unterschrift…", self.prepare_signature, cmd="insert.signature")
+        self.a_stamp_text = A("Eigener Text…", self.prepare_custom_stamp, cmd="insert.stamp_text")
+        self.a_settings = A("Einstellungen…", self.open_settings, "Einstellungen (Design der Oberfläche)", cmd="app.settings")
+        self.a_cmd = A("Befehl suchen…", self.open_palette, "Alle Befehle durchsuchen", cmd="app.command")
         self.addAction(self.a_settings)
         self.addAction(self.a_cmd)
 
@@ -2853,7 +2870,7 @@ class MainWindow(QMainWindow):
         self.theme_group = QActionGroup(self)
         self.theme_actions = {}
         for key, label in (("system", "Wie Windows (automatisch)"), ("light", "Hell"), ("dark", "Dunkel")):
-            a = A(label, None, checkable=True)
+            a = A(label, None, checkable=True, cmd="theme." + key)
             a.triggered.connect(lambda _=False, k=key: self.apply_theme(k))
             self.theme_group.addAction(a)
             self.theme_actions[key] = a
@@ -2881,8 +2898,8 @@ class MainWindow(QMainWindow):
         self.search_edit.setFixedSize(220, 34)
         self.search_edit.returnPressed.connect(self.search_next)
         self.search_edit.textChanged.connect(self._search_text_changed)
-        self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), "Shift+F3", short="▲")
-        self.a_snext = self._act("Nächster Treffer", lambda: self.search_next(1), "F3", short="▼")
+        self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), short="▲", cmd="edit.find_prev")
+        self.a_snext = self._act("Nächster Treffer", lambda: self.search_next(1), short="▼", cmd="edit.find_next")
         self.search_label = QLabel("")
         self.search_label.setMinimumWidth(60)
         # Markieren / Unterstreichen / Durchstreichen (Dropdown)
@@ -3023,7 +3040,7 @@ class MainWindow(QMainWindow):
         self.width_spin.setStyleSheet("")
         self.cmd_field.ov.setStyleSheet("")
         self.cmd_field.ov.setFixedHeight(34)
-        self.search_edit.setPlaceholderText("Suchen (Strg+F)")
+        self.search_edit.setPlaceholderText(self._kt("Suchen (Strg+F)"))
         builder()
         self._search_wrap = None if self.design not in PILL_DESIGNS else getattr(self, "_search_wrap", None)
         self.cmd_field.restyle()
@@ -3389,8 +3406,7 @@ class MainWindow(QMainWindow):
         l.addSpacing(12)                                  # feste Lücke Dateigruppe | Werkzeuge: 16 px (gemessen)
         for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, T_HIGHLIGHT, T_NOTE, T_INK, T_RECT,
                   T_REDACT, T_ERASE):
-            key = next(x[3] for x in TOOLS if x[0] == t)
-            l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
+            l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key="", size=20))
         l.addWidget(h(self.color_btn))
         l.addStretch(1)                                   # freier Platz nach rechts, nie in die Lücken
         l.addWidget(h(self.width_spin))
@@ -4146,7 +4162,7 @@ class MainWindow(QMainWindow):
                          ("sb_name", base), ("ppage", "Seite %d / %d" % (self.page_spin.value(), total) if has else ""),
                          ("name", base),
                          ("name_state", "geändert" if self.modified else ("gespeichert" if has else "")),
-                         ("ptitle", tname), ("phint", TOOL_HINTS.get(tool, "").split(": ", 1)[-1])):
+                         ("ptitle", tname), ("phint", self._kt(TOOL_HINTS.get(tool, "")).split(": ", 1)[-1])):
             if key in cw:
                 cw[key].setText(txt)
         if "toolstrip" in cw:
@@ -4304,15 +4320,14 @@ class MainWindow(QMainWindow):
                                            "restarting the program."))
 
     def _fill_insert_menu(self, m):
-        m.addAction("🖼 Bild…").triggered.connect(self.prepare_image)
-        m.addAction("📋 Bild aus Zwischenablage (Strg+V)").triggered.connect(self.paste_clipboard)
-        m.addAction("✍ Unterschrift…").triggered.connect(self.prepare_signature)
+        for a in (self.a_image, self.a_clip, self.a_signature):
+            m.addAction(a)
         sm = m.addMenu("🔖 Stempel")
         for text, col in STAMPS:
             sm.addAction(swatch_icon(col), text).triggered.connect(
                 lambda _=False, t=text, c=col: self.prepare_stamp(t, c))
         sm.addSeparator()
-        sm.addAction("Eigener Text…").triggered.connect(self.prepare_custom_stamp)
+        sm.addAction(self.a_stamp_text)
         a = sm.addAction("Mit Datum")
         a.setCheckable(True)
         a.setChecked(self.stamp_with_date)
@@ -4351,7 +4366,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_sanitize)
         m.addAction(self.a_privacy)
         m.addSeparator()
-        m.addAction(self._act("Beenden", self.close, "Ctrl+Q"))
+        m.addAction(self._act("Beenden", self.close, cmd="file.quit"))
 
         m = mb.addMenu("&Bearbeiten")
         for a in (self.a_undo, self.a_redo):
@@ -4370,7 +4385,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_apply_marks)
         m.addAction(self.a_clear_marks)
         m.addSeparator()
-        m.addAction(self._act("Alle Markierungen der Seite entfernen", self.clear_page_marks))
+        m.addAction(self._act("Alle Markierungen der Seite entfernen", self.clear_page_marks, cmd="edit.clear_page_marks"))
 
         m = mb.addMenu("&Einfügen")
         self._fill_insert_menu(m)
@@ -4399,7 +4414,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Ansicht")
         for a in (self.a_zin, self.a_zout, self.a_fit, self.a_fitpage):
             m.addAction(a)
-        m.addAction(self._act("Originalgrösse (100 %)", lambda: self.view.set_zoom(1.0), "Ctrl+1"))
+        m.addAction(self._act("Originalgrösse (100 %)", lambda: self.view.set_zoom(1.0), cmd="view.actual"))
         m.addSeparator()
         tm = m.addMenu("Design")
         for a in self.theme_actions.values():
@@ -4413,20 +4428,21 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_cmd)
         m.addAction(self.a_night)
         m.addSeparator()
-        pa = self._act("Alle PDFs in geschützter Ansicht öffnen", self.toggle_protect_always, checkable=True)
+        pa = self._act("Alle PDFs in geschützter Ansicht öffnen", self.toggle_protect_always, checkable=True,
+                       cmd="view.protect_always")
         pa.setChecked(self.settings.value("protected_always", "false") == "true")
         m.addAction(pa)
         m.addSeparator()
-        sa = self._act("Seitenleiste anzeigen", self._toggle_sidebar, "F4", checkable=True)
+        sa = self._act("Seitenleiste anzeigen", self._toggle_sidebar, checkable=True, cmd="view.sidebar")
         sa.setChecked(True)
         self.a_sidebar = sa
         m.addAction(sa)
-        m.addAction(self._act("Lesezeichen", lambda: self._show_side_tab(1)))
-        m.addAction(self._act("Kommentarliste", lambda: self._show_side_tab(2)))
+        m.addAction(self._act("Lesezeichen", lambda: self._show_side_tab(1), cmd="view.bookmarks"))
+        m.addAction(self._act("Kommentarliste", lambda: self._show_side_tab(2), cmd="view.comments"))
 
         m = mb.addMenu("&Hilfe")
-        m.addAction(self._act("Tastenkürzel…", self.show_shortcuts))
-        m.addAction(self._act("Über…", self.about))
+        m.addAction(self._act("Tastenkürzel…", self.show_shortcuts, cmd="help.shortcuts"))
+        m.addAction(self._act("Über…", self.about, cmd="help.about"))
 
     # ======================================================================
     # Design
@@ -6591,9 +6607,9 @@ class MainWindow(QMainWindow):
         if pi is None:
             return None
         if any(r.contains(pt) for r in self.marks(pno)):
-            return ("<b>⬛ Zur Schwärzung markiert – noch NICHT geschwärzt</b><br>Der Inhalt ist noch vorhanden. "
-                    "Endgültig: Bearbeiten → Markierte Bereiche endgültig schwärzen (Strg+Shift+Q).<br>"
-                    "Markierung entfernen: Radierer oder Rechtsklick.")
+            return self._kt("<b>⬛ Zur Schwärzung markiert – noch NICHT geschwärzt</b><br>Der Inhalt ist noch vorhanden. "
+                            "Endgültig: Bearbeiten → Markierte Bereiche endgültig schwärzen (Strg+Shift+Q).<br>"
+                            "Markierung entfernen: Radierer oder Rechtsklick.")
         for a in pi.annots:
             if a["type"] in (A_TEXT, A_FREE_TEXT) and a["rect"].contains(pt):
                 # Inhalte aus der PDF werden escaped – der Tooltip ist Rich Text
@@ -7453,8 +7469,8 @@ class MainWindow(QMainWindow):
                                  ("forward", "↑ Eine Ebene nach vorne\tStrg+Bild↑"),
                                  ("backward", "↓ Eine Ebene nach hinten\tStrg+Bild↓"),
                                  ("back", "⤓ Hinter den Text (ganz nach hinten)\tStrg+Ende")):
-                am.addAction(label).triggered.connect(lambda _=False, w=where: self.restack_object(pno, obj, w))
-            m.addAction("🗑 Löschen (Entf)").triggered.connect(lambda: self.delete_object(pno, obj))
+                am.addAction(self._kt(label)).triggered.connect(lambda _=False, w=where: self.restack_object(pno, obj, w))
+            m.addAction(self._kt("🗑 Löschen (Entf)")).triggered.connect(lambda: self.delete_object(pno, obj))
             m.addSeparator()
         elif hit:
             m.addAction("Entfernen").triggered.connect(lambda: self.erase_at(pno, pt))
@@ -7557,43 +7573,39 @@ class MainWindow(QMainWindow):
             self.a_night.setChecked(True)
             self.set_design("classic")
             self.apply_theme("system")
+            self.set_shortcuts(dict(keymap.DEFAULTS))
             self.settings.clear()       # apply_theme hat evtl. wieder geschrieben
             self.statusBar().showMessage("Alle gespeicherten Daten wurden gelöscht.", 6000)
 
     def show_shortcuts(self):
-        rows = [("Werkzeuge", k, t) for _, t, _, k, _ in TOOLS]
-        rows += [("Datei", "Strg+O", "Öffnen"), ("Datei", "Strg+Shift+O", "In neuem Fenster öffnen"),
-                 ("Datei", "Strg+S", "Speichern"), ("Datei", "Strg+Shift+S", "Speichern unter"),
-                 ("Datei", "Strg+P", "Drucken"), ("Datei", "Strg+N", "Neues Dokument"),
-                 ("Bearbeiten", "Strg+Z / Strg+Y", "Rückgängig / Wiederholen"),
-                 ("Bearbeiten", "Strg+C", "Ausgewähltes Textfeld/Formel bzw. ausgewählten Text kopieren"),
-                 ("Bearbeiten", "Strg+V", "Kopiertes Textfeld/Formel bzw. Bild aus der Zwischenablage einfügen"),
-                 ("T+ Text", "Klick, dann tippen", "Direkt auf der Seite schreiben (Esc/Klick daneben = fertig)"),
-                 ("Bearbeiten", "Strg+F, F3, Shift+F3", "Suchen, nächster/vorheriger Treffer"),
-                 ("Textfeld/Bild", "Klick", "Auswählen"),
-                 ("Textfeld/Bild", "Doppelklick, Enter", "Bearbeiten (Textfeld/Formel)"),
-                 ("Textfeld/Bild", "Entf", "Ausgewähltes Objekt löschen"),
-                 ("Textfeld/Bild", "Ziehen", "Verschieben"),
-                 ("Textfeld/Bild", "Rand/Ecke ziehen", "Grösse ändern"),
-                 ("Textfeld/Bild", "Pfeiltasten (Shift = 10 pt)", "Fein verschieben"),
-                 ("Textfeld/Bild", "+ / −", "Schrift bzw. Bild grösser/kleiner"),
-                 ("Textfeld/Bild", "Esc", "Auswahl aufheben"),
-                 ("Textfeld/Bild", "Strg+Pos1 / Strg+Ende", "Ganz nach vorne / hinter den Text"),
-                 ("Textfeld/Bild", "Strg+Bild↑ / Strg+Bild↓", "Eine Ebene nach vorne / hinten"),
-                 ("Text-Dialog", "Strg+B / Strg+I", "Fett / Kursiv"),
-                 ("Text-Dialog", "Strg+Shift+↑ / ↓", "Hoch- / Tiefstellen"),
-                 ("Text-Dialog", "x^y  a_n  x^{…}  a_{…}", "Hoch-/Tiefstellen beim Tippen"),
-                 ("Seiten", "Strg+L / Strg+R", "Seite drehen"),
-                 ("Schwärzen", "J, über Text ziehen", "Buchstaben zur Schwärzung markieren (zeichengenau, Vorschau)"),
-                 ("Schwärzen", "Q, Bereich aufziehen", "Bereich zur Schwärzung markieren (Vorschau)"),
-                 ("Schwärzen", "Strg+Shift+Q", "Markierte Bereiche endgültig schwärzen"),
-                 ("Seiten", "Strg+Shift+N", "Leere Seite einfügen"), ("Seiten", "Strg+Shift+A", "PDF anhängen"),
-                 ("Seiten", "Strg+Shift+↑ / ↓", "Seite nach oben / unten"),
-                 ("Seiten", "Rechtsklick auf Seite (Reiter «Seiten»)", "Seite(n) löschen"),
-                 ("Seiten", "Entf (in der Seitenübersicht)", "Gewählte Seite(n) löschen (mit Rückfrage)"),
-                 ("Ansicht", "Strg+Mausrad, Strg++ / Strg+−", "Zoomen"), ("Ansicht", "Strg+0 / Strg+9", "Breite / ganze Seite"),
-                 ("Ansicht", "F4", "Seitenleiste ein/aus"), ("Lesezeichen", "Strg+B", "Lesezeichen hinzufügen")]
-        ShortcutsDialog(self, rows).exec()
+        ShortcutsDialog(self).exec()
+
+    def set_shortcuts(self, mapping):
+        """Neue Belegung speichern und sofort in allen offenen Fenstern anwenden."""
+        keymap.save(self.settings, mapping)
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, MainWindow):
+                w.apply_shortcuts()
+
+    def _set_shortcut(self, cid, a):
+        seq = QKeySequence(keymap.current(cid), QKeySequence.PortableText)
+        a.setShortcut(seq)
+        tip = theme.tr(a._tip)
+        a.setToolTip("%s (%s)" % (tip, seq.toString(QKeySequence.NativeText)) if keymap.current(cid) else tip)
+
+    def _kt(self, message):
+        """Übersetzter Hinweistext mit den aktuell vergebenen Kurzbefehlen."""
+        return keymap.fix(theme.tr(message))
+
+    def apply_shortcuts(self):
+        for cid, a in self.commands.items():
+            self._set_shortcut(cid, a)
+        self.a_clip.setText(self._kt("📋 Bild aus Zwischenablage (Strg+V)"))
+        self.sidebar_strip.setToolTip(self._kt("Seitenleiste ausklappen (F4)"))
+        self.fold_button.setToolTip(self._kt("Seitenleiste einklappen (F4)"))
+        self.search_edit.setPlaceholderText(self._kt("Suchen (Strg+F)"))
+        self.cmd_field.relabel()
+        self._update_enabled()
 
     def about(self):
         eng = self.svc.engine if self.svc.running and self.svc.engine else None

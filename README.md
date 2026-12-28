@@ -312,7 +312,7 @@ Jede Seite wird danach geprüft. Eine Meldung zeigt, was entfernt wurde; schläg
 
 ## 3. Tastenkürzel
 
-Die vollständige, durchsuchbare Liste öffnet sich im Programm unter **Hilfe → Tastenkürzel…**. Die wichtigsten:
+Die vollständige, durchsuchbare Liste öffnet sich im Programm unter **Hilfe → Tastenkürzel…**. Dort lassen sie sich auch ändern: auf die Taste klicken und die neue Kombination drücken. Die wichtigsten:
 
 | Taste | Funktion |
 |---|---|

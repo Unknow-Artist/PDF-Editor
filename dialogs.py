@@ -8,7 +8,8 @@ import datetime
 import sys
 import re
 
-from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPointF, QRectF, QSettings, Qt, QTimer
+from PySide6.QtCore import (QBuffer, QByteArray, QEvent, QIODevice, QKeyCombination, QPointF, QRectF, QSettings, Qt,
+                            QTimer)
 from PySide6.QtGui import (QAction, QColor, QFont, QFontInfo, QIcon, QImage, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, QDialog,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, Q
                                QListWidget, QListWidgetItem)
 
 import theme
+import keymap
 import fonts
 import security as sec
 
@@ -1201,41 +1203,73 @@ class PrivacyDialog(QDialog):
 # Tastenkürzel (grössenveränderbar, mit Suche – passt auf jeden Bildschirm)
 # --------------------------------------------------------------------------
 class ShortcutsDialog(QDialog):
-    def __init__(self, parent, rows):
+    """Alle Befehle mit ihren Tastenkürzeln: ansehen, suchen und ändern (Klick auf die Taste oder Enter)."""
+    MODIFIERS = (Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr, Qt.Key_CapsLock,
+                 Qt.Key_NumLock, Qt.Key_ScrollLock)
+
+    def __init__(self, parent, fixed=None):
         super().__init__(parent)
         from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
         self.setWindowTitle("Tastenkürzel")
         self.setSizeGripEnabled(True)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
+        self.capture = None                                     # ID des Befehls, dessen Taste gerade erfasst wird
+        commands = keymap.COMMANDS if fixed is None else []
+        fixed = keymap.FIXED if fixed is None else fixed
         lay = QVBoxLayout(self)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("🔍 Suchen, z. B. «Seite» oder «Strg+S»…")
         self.filter.setClearButtonEnabled(True)
         lay.addWidget(self.filter)
-        self.table = QTableWidget(len(rows), 3)
-        self.table.setHorizontalHeaderLabels(["Bereich", "Taste", "Funktion"])
+        self.table = QTableWidget(len(commands) + len(fixed), 3)
+        self.table.setHorizontalHeaderLabels([theme.tr(x) for x in ("Bereich", "Taste", "Funktion")])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setTabKeyNavigation(False)                   # Tab verlässt die Tabelle
         self.table.setWordWrap(True)
-        for i, (area, key, text) in enumerate(rows):
-            for j, val in enumerate((area, key, text)):
+        rows = [(cid, area, "", label) for cid, area, label, _ in commands]
+        rows += [(None, area, keymap.fix(theme.tr(key)), text) for area, key, text in fixed]
+        for i, (cid, area, key, text) in enumerate(rows):
+            for j, val in enumerate((theme.tr(area), key, theme.tr(text))):
                 it = QTableWidgetItem(val)
+                if j == 0:
+                    it.setData(Qt.UserRole, cid)
                 if j == 1:
                     f = it.font()
                     f.setBold(True)
                     it.setFont(f)
+                if cid is None:
+                    it.setFlags(Qt.NoItemFlags)                 # feste Bedienung: grau, nicht anklickbar
                 self.table.setItem(i, j, it)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.Stretch)
         lay.addWidget(self.table)
-        bb = QDialogButtonBox(QDialogButtonBox.Close)
-        bb.button(QDialogButtonBox.Close).setText("Schliessen")
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
+        self.message = QLabel("")
+        self.message.setWordWrap(True)
+        self.message.hide()
+        lay.addWidget(self.message)
+        bottom = QHBoxLayout()
+        self.reset_button = QPushButton("Auf Standard zurücksetzen")
+        self.reset_button.clicked.connect(lambda _=False: self.reset_all())
+        self.reset_button.setVisible(bool(commands))
+        close = QPushButton("Schliessen")
+        close.clicked.connect(self.reject)
+        for btn in (self.reset_button, close):
+            btn.setAutoDefault(False)
+        bottom.addWidget(self.reset_button)
+        bottom.addStretch(1)
+        bottom.addWidget(close)
+        lay.addLayout(bottom)
         self.filter.textChanged.connect(self._filter)
+        self.table.cellClicked.connect(lambda row, col: self.start_capture(row) if col == 1 else None)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._context_menu)
+        self.table.installEventFilter(self)
+        self.refresh()
         # Grösse an den Bildschirm anpassen (höchstens 80 % der verfügbaren Fläche)
         scr = (parent.screen() if parent is not None else None) or self.screen()
         avail = scr.availableGeometry() if scr is not None else None
@@ -1246,11 +1280,151 @@ class ShortcutsDialog(QDialog):
         self.setMinimumSize(320, 240)
         self.filter.setFocus()
 
+    # ---------- Anzeige ----------
+    def command_at(self, row):
+        it = self.table.item(row, 0)
+        return it.data(Qt.UserRole) if it else None
+
+    def row_of(self, cid):
+        return next(i for i in range(self.table.rowCount()) if self.command_at(i) == cid)
+
+    def refresh(self):
+        colors = getattr(self.parent(), "colors", None) or {}
+        for i in range(self.table.rowCount()):
+            cid = self.command_at(i)
+            if cid is None:
+                continue
+            it = self.table.item(i, 1)
+            changed = keymap.current(cid) != keymap.DEFAULTS[cid]
+            if cid == self.capture:
+                it.setText(theme.tr("Tasten drücken…"))
+            else:
+                it.setText(keymap.text(cid) or theme.tr("nicht belegt"))
+            default = keymap.display(keymap.DEFAULTS[cid]) or theme.tr("nicht belegt")
+            it.setToolTip(theme.tr("Standard: %s") % default if changed
+                          else theme.tr("Klick oder Enter: neues Kürzel · Rücktaste: entfernen"))
+            if changed and colors:                              # Akzentfarbe als Fläche: in jedem Design lesbar
+                it.setBackground(QColor(colors["accent"]))
+                it.setForeground(QColor(colors["accent_text"]))
+            else:
+                it.setData(Qt.BackgroundRole, None)
+                it.setData(Qt.ForegroundRole, None)
+
+    def _say(self, text):
+        self.message.setText(text)
+        self.message.setVisible(bool(text))
+
     def _filter(self, text):
         t = text.strip().lower()
         for i in range(self.table.rowCount()):
             row = " ".join(self.table.item(i, j).text().lower() for j in range(3))
             self.table.setRowHidden(i, bool(t) and t not in row)
+
+    # ---------- Taste erfassen ----------
+    def start_capture(self, row):
+        cid = self.command_at(row)
+        if cid is None:
+            return
+        self.stop_capture()
+        self.capture = cid
+        self._say(theme.tr("Neue Tastenkombination drücken. Esc = abbrechen, Rücktaste = Kürzel entfernen."))
+        self.table.selectRow(row)
+        self.table.setFocus()
+        self.table.grabKeyboard()
+        self.refresh()
+
+    def stop_capture(self):
+        if self.capture is None:
+            return
+        self.capture = None
+        self.table.releaseKeyboard()
+        self._say("")
+        self.refresh()
+
+    def eventFilter(self, obj, e):
+        t = e.type()
+        if self.capture is not None:
+            if t == QEvent.ShortcutOverride:                    # während der Aufnahme löst nichts einen Befehl aus
+                e.accept()
+                return True
+            if t == QEvent.KeyPress:
+                self._pressed(e)
+                return True
+            if t == QEvent.FocusOut:
+                self.stop_capture()
+        elif t == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.start_capture(self.table.currentRow())
+            return True
+        return super().eventFilter(obj, e)
+
+    def _pressed(self, e):
+        key, mods = e.key(), e.modifiers() & ~Qt.KeypadModifier
+        if key in self.MODIFIERS or key in (0, Qt.Key_unknown):
+            return                                              # Strg, Shift, Alt allein zählen nicht
+        if mods == Qt.NoModifier and key == Qt.Key_Escape:
+            return self.stop_capture()
+        cid = self.capture
+        if mods == Qt.NoModifier and key == Qt.Key_Backspace:
+            self.stop_capture()
+            return self.assign(cid, "")
+        if mods & Qt.ShiftModifier and 0x20 < key < 0x100 and not chr(key).isalnum():
+            mods ^= Qt.ShiftModifier                # Sonderzeichen: Shift gehört zum Tippen (CH: Strg+Plus = Strg+Shift+1)
+        seq = QKeySequence(QKeyCombination(mods, Qt.Key(key))).toString(QKeySequence.PortableText)
+        if mods & Qt.GroupSwitchModifier:
+            seq = "Ctrl+Alt+" + seq
+        reason = keymap.rejection(seq, self._alt_menu()) if keymap.normal(seq) else "Diese Taste ist nicht möglich."
+        if reason:
+            self._say(theme.tr(reason))                         # Aufnahme läuft weiter
+            return
+        self.stop_capture()
+        self.assign(cid, keymap.normal(seq))
+
+    def _alt_menu(self):
+        bar = self.parent().menuBar() if hasattr(self.parent(), "menuBar") else None
+        found = [re.search(r"&(\w)", theme.tr(a.text())) for a in (bar.actions() if bar else [])]
+        return {m.group(1).upper() for m in found if m}
+
+    # ---------- Ändern und zurücksetzen ----------
+    def ask(self, question, yes):
+        box = QMessageBox(QMessageBox.Question, theme.tr("Tastenkürzel"), question, parent=self)
+        ok = box.addButton(theme.tr(yes), QMessageBox.AcceptRole)
+        box.setDefaultButton(box.addButton(theme.tr("Abbrechen"), QMessageBox.RejectRole))
+        box.exec()
+        return box.clickedButton() is ok
+
+    def assign(self, cid, seq):
+        mapping = {c: keymap.current(c) for c in keymap.IDS}
+        other = keymap.owner(mapping, seq, but=cid)
+        if other:
+            question = theme.tr("%s gehört schon zu «%s».") % (keymap.display(seq), theme.tr(keymap.LABELS[other]))
+            if not self.ask(question, "Übernehmen"):
+                return False
+            mapping[other] = ""
+        mapping[cid] = seq
+        self.parent().set_shortcuts(mapping)
+        self.refresh()
+        return True
+
+    def reset_one(self, cid):
+        return self.assign(cid, keymap.DEFAULTS[cid])
+
+    def reset_all(self):
+        if not self.ask(theme.tr("Alle Tastenkürzel auf den Standard zurücksetzen?"), "Zurücksetzen"):
+            return
+        self.parent().set_shortcuts(dict(keymap.DEFAULTS))
+        self.refresh()
+
+    def _context_menu(self, pos):
+        row = self.table.rowAt(pos.y())
+        cid = self.command_at(row) if row >= 0 else None
+        if cid is None:
+            return
+        self.table.selectRow(row)
+        m = QMenu(self)
+        a = m.addAction(theme.tr("Auf Standard zurücksetzen"))
+        a.setEnabled(keymap.current(cid) != keymap.DEFAULTS[cid])
+        a.triggered.connect(lambda _=False: self.reset_one(cid))
+        m.exec(self.table.viewport().mapToGlobal(pos))
 
 
 # --------------------------------------------------------------------------
@@ -1350,6 +1524,10 @@ class SettingsDialog(QDialog):
         self.lang_box.setCurrentIndex(max(0, self.lang_box.findData(language)))
         row2.addWidget(self.lang_box, 1)
         lay.addLayout(row2)
+        self.keys_button = QPushButton("Tastenkürzel…")
+        self.keys_button.setAutoDefault(False)
+        self.keys_button.clicked.connect(lambda: self.parent().show_shortcuts())
+        lay.addWidget(self.keys_button, 0, Qt.AlignLeft)
         self.note = QLabel("")
         self.note.setStyleSheet("color:gray;")
         self.note.setWordWrap(True)

@@ -49,7 +49,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Meldungen (titlebar). Darunter: Suchmuster, LaTeX-Befehle und das englische Wort «hat», keine sichtbaren Texte.
 FILES = ("pdf_editor.py", "dialogs.py", "protectedview.py", "client.py", "security.py", "formula.py", "clipimg.py",
          "secstate.py", "service.py", "engine.py", "boxes.py", "textblocks.py", "textengine.py", "pdfstreams.py",
-         "formats.py", "fonts.py", "ipc.py", "protocol.py")
+         "formats.py", "fonts.py", "ipc.py", "protocol.py", "keymap.py")
 # «Bildinhalte», «Bildobjekt»: Suchwörter in den deutschen Rohmeldungen (secstate), nie angezeigt
 NOT_TEXT = {"hat", "dienst", "Bildinhalte", "Bildobjekt", "(werden nicht ausgeführt): ", "\\hat{x}", " «.*?»| \\(Seite \\d+\\)", "(?![0-9A-Za-zÀ-ÖØ-öø-ÿ])", "(?<![0-9A-Za-zÀ-ÖØ-öø-ÿ])"}
 
