@@ -341,17 +341,20 @@ class Service:
         except Exception:
             pass
         bxs = self.boxes(pno)
-        blocks = []
+        blocks, tilted = [], []
         try:
             d = page.get_text("dict", flags=fz.TEXTFLAGS_DICT & ~fz.TEXT_PRESERVE_IMAGES)
             own = [b.rect for b in bxs if b.data["kind"] != "image"]
             # Text eigener Textfelder nicht mit Seitentext mischen; ab 2.1.2 mit Status statt stiller leerer Liste
             grouped, text_status = tb.editable_blocks(d, own)
+            tilted = [r for r in map(R, tb.tilted_rects(d)) if r]
+            by_height = tb.word_index(words)
             for b in grouped:
                 info = tb.extract_block(b)
                 rr = R(b["rect"])
                 if rr is None:
                     continue
+                hint = tb.edit_hint(b, page.rotation_matrix, by_height)
                 col = fz.sRGB_to_pdf(info["color"]) if isinstance(info["color"], int) else (0, 0, 0)
                 blocks.append({"rect": rr, "span_rects": [x for x in (R(s["bbox"]) for s in b["spans"]) if x],
                                "n_lines": len(b["lines"]),
@@ -362,6 +365,8 @@ class Service:
                                         "color": [min(max(float(x), 0.0), 1.0) for x in col],
                                         "line_gap": min(max(float(info["line_gap"]), 0.0), 10.0),
                                         "tabs": [min(max(float(t), 0.0), 1e4) for t in info.get("tabs", ())][:64]}})
+                if hint:
+                    blocks[-1]["info"]["hint"] = hint
         except Exception:                       # Seite bleibt anzeigbar; die Oberfläche meldet den Grund
             blocks, text_status = [], tb.STATUS_ERROR
         objects = []
@@ -408,7 +413,7 @@ class Service:
         except Exception:
             pass
         return {"words": words, "blocks": blocks, "objects": objects, "annots": annots, "widgets": widgets,
-                "marks": marks, "text_head": T(head, 200), "text_status": text_status}, b""
+                "marks": marks, "text_head": T(head, 200), "text_status": text_status, "tilted": tilted}, b""
 
     def clean_box_data(self, d):
         """Textfeld-Daten für die Oberfläche (nur die im Protokoll erlaubten Schlüssel, Werte begrenzt)."""

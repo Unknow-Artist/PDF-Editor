@@ -24,6 +24,11 @@
 - Jeder fertige Stempel hat eine eigene Zeile und kann ein Kürzel bekommen (ab Werk keines).
 - Korrigiert: Auf Englisch kam aus dem Menü trotzdem ein deutscher Stempel ins PDF.
 
+### Text bearbeiten
+- «Übernehmen» ohne Änderung lässt das PDF unverändert (bisher wurde der Absatz neu gesetzt).
+- Gedrehter Text, Blocksatz und ungewöhnlich kodierte Schrift: Hinweis mit Rückfrage, bevor das bisherige Verfahren etwas verändert.
+- Korrigiert: «Text auswählen & kopieren» stand im Menü als «_kopieren».
+
 ### Sprache
 - **Deutsch oder Englisch** (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise, Dialoge, die Sicherheitsanzeige und der Schwärzungsbericht; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`. In allen sieben Oberflächen steht auf Englisch kein deutsches Wort mehr (`tests/english_test.py`).
 

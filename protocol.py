@@ -46,7 +46,7 @@ WORD = Tuple(Num(-1e6, 1e6), Num(-1e6, 1e6), Num(-1e6, 1e6), Num(-1e6, 1e6), Str
              Int(0, 10_000_000), Int(0, 10_000_000), Int(0, 10_000_000))
 BLOCKINFO = Dict(required={"segs": List(SEG, 10_000), "size": Num(0, 1000), "font": Str(300),
                            "color": COLOR, "line_gap": Num(0, 10)},
-                 optional={"tabs": TABS})
+                 optional={"tabs": TABS, "hint": Enum("rotated", "justified", "encoding")})
 BLOCK = Dict(required={"rect": RECT, "span_rects": List(RECT, 50_000), "n_lines": Int(0, 1_000_000),
                        "info": BLOCKINFO})
 OBJ = Dict(required={"kind": Enum("box", "img"), "key": OneOf(NAME, XREF), "rect": RECT},
@@ -136,7 +136,7 @@ _OPS = [
        Dict({"words": List(WORD, 500_000), "blocks": List(BLOCK, 50_000), "objects": List(OBJ, 50_000),
              "annots": List(ANNOT, 50_000), "widgets": List(WIDGET, 50_000), "marks": List(RECT, 50_000),
              "text_head": Str(200)},
-            optional={"text_status": Enum("ok", "partial", "limit", "error")}),   # ab 2.1.2
+            optional={"text_status": Enum("ok", "partial", "limit", "error"), "tilted": List(RECT, 5000)}),   # ab 2.1.2
        timeout=60),
     Op("chars", Dict({"pno": PNO}), Dict({"chars": List(CHAR, 1_000_000)}), timeout=60),
     Op("marks", Dict({"pages": List(PNO, MAX_PAGES)}), Dict({"marks": List(Tuple(PNO, List(RECT, 50_000)), MAX_PAGES)}),

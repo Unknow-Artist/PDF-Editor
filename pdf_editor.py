@@ -450,11 +450,12 @@ class DocModel:
 
 class PageInfo:
     """Gelesene Inhalte einer Seite (Wörter, Textblöcke, Objekte, Anmerkungen, Felder, Markierungen)."""
-    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head", "text_status")
+    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head", "text_status", "tilted")
 
     def __init__(self, r):
         self.words = r["words"]
         self.text_status = r.get("text_status", "ok")
+        self.tilted = [geom.Rect(x) for x in r.get("tilted", [])]
         self.blocks = [{"rect": geom.Rect(b["rect"]), "span_rects": [geom.Rect(x) for x in b["span_rects"]],
                         "n_lines": b["n_lines"], "info": b["info"]} for b in r["blocks"]]
         self.objects = []
@@ -599,6 +600,10 @@ TOOLS = [
      "Radierer: Auf eine Markierung, Notiz, Zeichnung, Stempel oder ein Formularfeld klicken."),
 ]
 TOOL_HINTS = {t[0]: t[4] for t in TOOLS}
+# «Text bearbeiten»: Gründe, warum ein Absatz nicht genau bearbeitet werden kann (Kennung vom PDF-Dienst)
+EDIT_HINTS = {"rotated": "Dieser Text ist gedreht und kann nicht genau bearbeitet werden.",
+              "justified": "Dieser Absatz ist im Blocksatz und kann nicht genau bearbeitet werden.",
+              "encoding": "Die Schrift dieses Textes ist ungewöhnlich kodiert. Er kann nicht genau bearbeitet werden."}
 TOOL_IDS = {t[0]: cid for t, cid in zip(TOOLS, keymap.IDS)}      # keymap führt die Werkzeuge in derselben Reihenfolge
 
 MARK_COLORS = [("Gelb", "#ffeb3b"), ("Grün", "#7ee07e"), ("Blau", "#7cc4ff"),
@@ -2252,7 +2257,7 @@ class CommandPalette(QFrame):
         for a in self.win.tool_actions.values():
             if id(a) not in seen:
                 seen.add(id(a))
-                out.append((a.text().replace("&", ""), a))
+                out.append((a.text().replace("&&", "&"), a))
         return out
 
     def fill(self, text):
@@ -2842,7 +2847,7 @@ class MainWindow(QMainWindow):
         self.tool_group = QActionGroup(self)
         self.tool_actions = {}
         for tool, text, short, key, hint in TOOLS:
-            a = A(text, None, hint.split(":")[0], checkable=True, short=short, cmd=TOOL_IDS[tool])
+            a = A(text.replace("&", "&&"), None, hint.split(":")[0], checkable=True, short=short, cmd=TOOL_IDS[tool])
             a.triggered.connect(lambda _=False, t=tool: self.choose_tool(t))
             self.tool_group.addAction(a)
             self.tool_actions[tool] = a
@@ -6690,6 +6695,7 @@ class MainWindow(QMainWindow):
     def _text_dialog(self, title, mode, **kw):
         kw.setdefault("font_spec", self.last_font)
         dlg = TextDialog(self, title, mode=mode, missing_fn=self._missing_chars, **kw)
+        before = dlg.values()
         if dlg.exec() != TextDialog.Accepted:
             return None
         v = dlg.values()
@@ -6697,6 +6703,7 @@ class MainWindow(QMainWindow):
             self.last_font = v["font"]
             self.last_text_size, self.last_text_color = float(v["size"]), tuple(v["color"])
         v["deleted"] = dlg.deleted
+        v["unchanged"] = not dlg.deleted and all(v[k] == before[k] for k in before)
         return v
 
     def _box_data(self, v, wrap=False, w=0, h=0):
@@ -6726,16 +6733,28 @@ class MainWindow(QMainWindow):
             elif status == "error":
                 self.statusBar().showMessage("Der Text dieser Seite konnte nicht ausgewertet werden – Textblöcke "
                                              "sind hier nicht bearbeitbar.", 8000)
+            elif pi and any(r.contains(pt) for r in pi.tilted):
+                self.statusBar().showMessage("Dieser Text ist im PDF gedreht gespeichert und kann nicht bearbeitet "
+                                             "werden.", 8000)
             else:
                 self.statusBar().showMessage("An dieser Stelle wurde kein bearbeitbarer Text gefunden. "
                                              "(Gescannte PDFs enthalten Bilder statt Text.)", 5000)
             return
         info = blk["info"]
+        if info.get("hint") and QMessageBox.question(
+                self, "Text bearbeiten", theme.tr(EDIT_HINTS[info["hint"]]) + "\n\n" + theme.tr(
+                    "Trotzdem mit dem bisherigen Verfahren bearbeiten? Dabei können sich Schrift, Grösse, Farbe und "
+                    "Abstände des ganzen Absatzes ändern."), QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return
         # ab 2.1.0: Schrift des Originals übernehmen (gleichnamige installierte Schrift inkl. Fett/Kursiv)
         v = self._text_dialog("Textblock bearbeiten", "edit", segs=info["segs"], size=info["size"],
                               font_spec=fonts.match_pdf_font(info["font"], guess_family(info["font"])),
                               color=pdf_to_hex(info["color"]), allow_delete=True)
         if v is None:
+            return
+        if v.get("unchanged"):
+            self.statusBar().showMessage("Nichts geändert.", 4000)      # das PDF bleibt, wie es ist
             return
         data = None
         if v["text"].strip():

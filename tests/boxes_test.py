@@ -79,7 +79,8 @@ check("Dialog: Hoch-/Tiefzahlen Hin/Zurück", dlg.segs() == [["H", False, False,
       str(dlg.segs()))
 
 # 3) Block bearbeiten -> verschiebbares Textfeld
-pe.TextDialog.exec = lambda self: QDialog.Accepted          # Text unverändert übernehmen
+# Ohne Änderung bleibt das PDF wie es ist -> kleinste Änderung (Grösse +0.1 pt), der Text bleibt derselbe
+pe.TextDialog.exec = lambda self: (self.size.setValue(self.size.value() + 0.1), QDialog.Accepted)[1]
 w.edit_text_at(0, fz.Point(300, 98))
 boxes = w.boxes(0)
 t = D()[0].get_text()
@@ -179,7 +180,7 @@ dirs = [ln["dir"] for b in D()[1].get_text("dict")["blocks"] if b["type"] == 0 f
 check("Gedrehte Seite: Text aufrecht", bool(dirs) and abs(dirs[0][1]) > 0.9, str(dirs))
 
 # 6) Schwärzen über einem Textfeld entfernt auch die gespeicherten Feld-Daten
-pe.TextDialog.exec = lambda self: QDialog.Accepted
+pe.TextDialog.exec = lambda self: (self.size.setValue(self.size.value() + 0.1), QDialog.Accepted)[1]
 w.edit_text_at(0, fz.Point(100, 197))           # «Geheim» wird Textfeld (Daten enthalten den Text)
 gb = w.box_at(0, fz.Point(100, 197))
 check("Geheim-Block als Textfeld", gb is not None)

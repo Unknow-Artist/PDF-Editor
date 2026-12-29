@@ -242,6 +242,13 @@ theme.set_language("de")
 pe.make_stamp_png = orig_png
 w.set_shortcuts(dict(keymap.DEFAULTS))
 
+print("\n== «&» im Menü ==")
+shown = w.tool_actions[pe.T_SELECT].text()
+check("Menü zeigt «& kopieren» (nicht «_kopieren»)", "&& kopieren" in shown, shown)
+names = [n for n, a in w.palette_popup()._collect() if a is w.tool_actions[pe.T_SELECT]]
+check("Befehlssuche zeigt «& kopieren»", names and names[0].endswith("Text auswählen & kopieren"), names)
+check("Englisch dafür übersetzt", theme.EN.get(shown) == "Select && copy text", shown)
+
 print("\n== Beim Tippen ==")
 defaults()
 w.search_edit.setFocus()
@@ -284,9 +291,9 @@ for design in theme.DESIGN_KEYS:
         dl.close()
         check("%s/%s: Kürzel wirkt, Fenster zeigt es" % (design, mode), ok and ok2, (ok, ok2))
 w.set_design("palette"); QTest.qWait(200)
-badges = {b._a.text(): b._key for b in w.findChildren(pe.ActionButton) if b._key is not None and b.isVisible()}
+badges = {b._a.text().replace("&&", "&"): b._key for b in w.findChildren(pe.ActionButton) if b._key is not None and b.isVisible()}
 w.set_shortcuts(dict(keymap.DEFAULTS, **{"tool.view": "Y", "tool.select": "Ctrl+U"}))
-keys = {b._a.text(): b._key for b in w.findChildren(pe.ActionButton) if b._key is not None and b.isVisible()}
+keys = {b._a.text().replace("&&", "&"): b._key for b in w.findChildren(pe.ActionButton) if b._key is not None and b.isVisible()}
 check("Kompakt: Buchstabe nachgeführt, lange Kürzel nur im Tooltip",
       keys.get("Lesen / Verschieben") == "Y" and keys.get("Text auswählen & kopieren") == "", (badges, keys))
 defaults()
