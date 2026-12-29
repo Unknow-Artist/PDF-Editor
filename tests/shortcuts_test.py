@@ -221,6 +221,27 @@ check("Fett im Textfeld bleibt Strg+B", keymap.fix("Strg+B/I = fett/kursiv") == 
 w.set_shortcuts(dict(keymap.DEFAULTS, **{"app.command": "Ctrl+J"}))
 check("Befehlsfeld zeigt das neue Kürzel", w.cmd_field.hint.text() == "Strg+J", w.cmd_field.hint.text())
 
+print("\n== Stempel ==")
+import theme
+from dialogs import STAMPS
+ids = [c for c in keymap.IDS if c.startswith("stamp.")]
+check("Jeder fertige Stempel hat eine eigene Zeile", [keymap.LABELS[c] for c in ids] == ["Stempel: " + t for t, _ in STAMPS],
+      ids[:3])
+check("Stempel: ab Werk nicht belegt", ids and not any(keymap.DEFAULTS[c] for c in ids))
+seen, orig_png = [], pe.make_stamp_png
+pe.make_stamp_png = lambda text, *a: seen.append(text) or orig_png(text, *a)
+w.set_shortcuts(dict(keymap.DEFAULTS, **{"stamp.paid": "Y"}))
+w.choose_tool(pe.T_VIEW)
+press(w, Qt.Key_Y)
+check("Eigenes Kürzel wählt genau diesen Stempel", seen == ["BEZAHLT"] and w.view.tool == pe.T_STAMP, seen)
+theme.set_language("en")
+seen.clear()
+w.commands.get("stamp.approved") and w.commands["stamp.approved"].trigger()
+check("Englisch: Stempel aus Menü/Kürzel ist englisch", seen == ["APPROVED"], seen)
+theme.set_language("de")
+pe.make_stamp_png = orig_png
+w.set_shortcuts(dict(keymap.DEFAULTS))
+
 print("\n== Beim Tippen ==")
 defaults()
 w.search_edit.setFocus()

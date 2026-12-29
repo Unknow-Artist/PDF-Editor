@@ -2861,6 +2861,11 @@ class MainWindow(QMainWindow):
         self.a_clip.setText(self._kt("📋 Bild aus Zwischenablage (Strg+V)"))
         self.a_signature = A("✍ Unterschrift…", self.prepare_signature, cmd="insert.signature")
         self.a_stamp_text = A("Eigener Text…", self.prepare_custom_stamp, cmd="insert.stamp_text")
+        self.stamp_actions = []                      # fertige Stempel: je ein Befehl (Menü und Tastenkürzel)
+        for cid, (text, col) in zip(keymap.STAMP_IDS, STAMPS):
+            a = A(text, lambda t=text, c=col: self.prepare_stamp(theme.tr(t), c), cmd=cid)   # Sprache beim Auslösen
+            a.setIcon(swatch_icon(col))
+            self.stamp_actions.append(a)
         self.a_settings = A("Einstellungen…", self.open_settings, "Einstellungen (Design der Oberfläche)", cmd="app.settings")
         self.a_cmd = A("Befehl suchen…", self.open_palette, "Alle Befehle durchsuchen", cmd="app.command")
         self.addAction(self.a_settings)
@@ -4323,9 +4328,7 @@ class MainWindow(QMainWindow):
         for a in (self.a_image, self.a_clip, self.a_signature):
             m.addAction(a)
         sm = m.addMenu("🔖 Stempel")
-        for text, col in STAMPS:
-            sm.addAction(swatch_icon(col), text).triggered.connect(
-                lambda _=False, t=text, c=col: self.prepare_stamp(t, c))
+        sm.addActions(self.stamp_actions)
         sm.addSeparator()
         sm.addAction(self.a_stamp_text)
         a = sm.addAction("Mit Datum")

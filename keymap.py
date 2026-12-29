@@ -72,6 +72,14 @@ COMMANDS = [
     ("insert.image", "Einfügen", "Bild aus Datei", ""),
     ("insert.signature", "Einfügen", "Unterschrift erstellen", ""),
     ("insert.stamp_text", "Einfügen", "Stempel mit eigenem Text", ""),
+]
+# fertige Stempel, gleiche Reihenfolge wie dialogs.STAMPS (feste ID, nicht vom übersetzten Text abgeleitet)
+STAMP_IDS = ["stamp." + k for k in ("approved", "checked", "done", "paid", "rejected", "confidential", "urgent",
+                                    "draft", "copy", "info")]
+COMMANDS += [(cid, "Einfügen", "Stempel: " + text, "") for cid, text in zip(STAMP_IDS, (
+    "GENEHMIGT", "GEPRÜFT", "ERLEDIGT", "BEZAHLT", "ABGELEHNT", "VERTRAULICH", "DRINGEND", "ENTWURF", "KOPIE",
+    "ZUR INFO"))]
+COMMANDS += [
     ("insert.watermark", "Einfügen", "Wasserzeichen hinzufügen", ""),
     ("insert.page_numbers", "Einfügen", "Seitenzahlen / Kopf- und Fusszeile", ""),
     ("page.blank_after", "Seiten", "Leere Seite danach einfügen", "Ctrl+Shift+N"),

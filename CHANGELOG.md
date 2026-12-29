@@ -21,6 +21,8 @@
 - **Selber festlegen** (Hilfe → Tastenkürzel, oder Einstellungen → «Tastenkürzel…»): auf die Taste klicken (oder Enter auf der Zeile) und die neue Kombination drücken; Rücktaste entfernt sie, Esc bricht ab. Ist sie vergeben, wird nachgefragt. Einzeln (Rechtsklick) oder alle zurücksetzen. Gilt sofort in allen Fenstern und wird gespeichert.
 - Die Tabelle zeigt jetzt jeden Befehl in einer eigenen Zeile, auch Befehle ohne Kürzel. Die Standardkürzel sind unverändert.
 - Reserviert bleiben Esc, Enter, Tab, Leertaste, Alt+F4, die Alt-Buchstaben der Menüs, Strg+Alt (AltGr) sowie Pfeiltasten, Plus und Minus ohne Strg (sie bewegen ausgewählte Objekte).
+- Jeder fertige Stempel hat eine eigene Zeile und kann ein Kürzel bekommen (ab Werk keines).
+- Korrigiert: Auf Englisch kam aus dem Menü trotzdem ein deutscher Stempel ins PDF.
 
 ### Sprache
 - **Deutsch oder Englisch** (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise, Dialoge, die Sicherheitsanzeige und der Schwärzungsbericht; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`. In allen sieben Oberflächen steht auf Englisch kein deutsches Wort mehr (`tests/english_test.py`).
