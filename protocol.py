@@ -217,6 +217,8 @@ _OPS = [
     _mut("restack", Dict({"pno": PNO, "kind": Enum("box", "img"), "key": OneOf(NAME, XREF),
                           "where": Enum("front", "forward", "backward", "back")}), Dict({"name": NAME})),
     _mut("edit_block", Dict({"pno": PNO, "rect": RECT, "span_rects": List(RECT, 50_000), "data": Opt(BOXDATA)})),
+    _mut("edit_line", Dict({"pno": PNO, "rect": RECT, "old": Str(60_000), "new": Str(60_000)}),
+         Dict({"done": Bool(), "reason": Enum("", "lines", "font", "chars", "space", "layout"), "chars": Str(200)})),
     _mut("image_create", Dict({"pno": PNO, "vrect": RECT, "label": Enum("Bild", "Unterschrift")}),
          Dict({"name": NAME}), pin=MAX_IMAGE_BYTES * 2),
     _mut("image_resize", Dict({"pno": PNO, "name": NAME, "vrect": RECT}), Dict({"name": NAME})),

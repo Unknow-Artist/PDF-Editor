@@ -70,8 +70,10 @@ class Service:
         import engine
         import formula as fm
         import textblocks
+        import textline
         import textengine as te
         self.fz, self.bx, self.engine, self.fm, self.te, self.tb = fz, bx, engine, fm, te, textblocks
+        self.tl = textline
         self.doc = None
         self.checkpoint = b""
         self.needs_subset = False
@@ -1019,6 +1021,22 @@ class Service:
         h = max(r.height for r in span_rects)
         top = min(r.y0 for r in span_rects)
         return max(r.y0 for r in span_rects) - top < 0.5 * h and block_rect.height <= 1.5 * h
+
+    def op_edit_line(self, a, _p):
+        """Nur das Geänderte einer Zeile ersetzen. Geht das nicht sicher, bleibt das Dokument unverändert."""
+        fz, engine, tl = self.fz, self.engine, self.tl
+        pno = a["pno"]
+        page = self.page(pno)
+        own = [b.rect for b in self.boxes(pno) if b.data["kind"] != "image"]
+        marks = engine.suspend_marks(page)             # Schwärzungs-Markierungen hier NICHT anwenden
+        try:
+            tl.edit_line(self.need_doc(), pno, fz.Rect(a["rect"]), a["old"], a["new"], own=own)
+        except Exception as ex:                        # auch Unerwartetes: nichts ändern, Grund melden
+            self.rollback()
+            reason = ex.reason if isinstance(ex, tl.NotExact) else "layout"
+            return {"done": False, "reason": reason, "chars": T(getattr(ex, "chars", ""), 200)}, None, ("nochange",)
+        engine.restore_marks(self.need_doc()[pno], marks)
+        return {"done": True, "reason": "", "chars": ""}, [pno], ()
 
     def op_edit_block(self, a, _p):
         fz, te, engine = self.fz, self.te, self.engine

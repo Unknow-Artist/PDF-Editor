@@ -14,6 +14,7 @@ Start:           python pdf_editor.py [datei.pdf]
 """
 import datetime
 import math
+import difflib
 import os
 import re
 import sys
@@ -604,6 +605,29 @@ TOOL_HINTS = {t[0]: t[4] for t in TOOLS}
 EDIT_HINTS = {"rotated": "Dieser Text ist gedreht und kann nicht genau bearbeitet werden.",
               "justified": "Dieser Absatz ist im Blocksatz und kann nicht genau bearbeitet werden.",
               "encoding": "Die Schrift dieses Textes ist ungewöhnlich kodiert. Er kann nicht genau bearbeitet werden."}
+LINE_REASONS = {"lines": "Die Änderung betrifft mehr als eine Zeile und kann noch nicht genau bearbeitet werden.",
+                "font": "Die Schrift dieser Zeile lässt sich nicht wiederverwenden.",
+                "chars": "Diese Zeichen fehlen in der Schrift des PDFs:",
+                "space": "Der neue Text hat in dieser Zeile keinen Platz.",
+                "layout": "Diese Stelle kann nicht genau bearbeitet werden."}
+
+
+def only_text_changed(v):
+    """Wurde im Dialog nur Text geändert (keine Grösse, Schrift, Farbe, Ausrichtung oder Auszeichnung)?"""
+    a = v.get("before")
+    if not a or v["deleted"] or not v["text"].strip() or a["text"] == v["text"] \
+            or any(v[k] != a[k] for k in ("size", "font", "color", "align")):
+        return False
+    old, new = ([tuple(s[1:4]) for s in segs for _ch in s[0]] for segs in (a["segs"], v["segs"]))
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a["text"], v["text"], autojunk=False).get_opcodes():
+        if tag == "equal":
+            if old[i1:i2] != new[j1:j2]:
+                return False
+        elif any(f not in old[max(i1 - 1, 0):i2 + 1] for f in new[j1:j2]):     # Format der Einfügestelle
+            return False
+    return True
+
+
 TOOL_IDS = {t[0]: cid for t, cid in zip(TOOLS, keymap.IDS)}      # keymap führt die Werkzeuge in derselben Reihenfolge
 
 MARK_COLORS = [("Gelb", "#ffeb3b"), ("Grün", "#7ee07e"), ("Blau", "#7cc4ff"),
@@ -6703,6 +6727,7 @@ class MainWindow(QMainWindow):
             self.last_font = v["font"]
             self.last_text_size, self.last_text_color = float(v["size"]), tuple(v["color"])
         v["deleted"] = dlg.deleted
+        v["before"] = before
         v["unchanged"] = not dlg.deleted and all(v[k] == before[k] for k in before)
         return v
 
@@ -6757,6 +6782,24 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Nichts geändert.", 4000)      # das PDF bleibt, wie es ist
             return
         data = None
+        if not info.get("hint") and only_text_changed(v):
+            # nur die geänderten Zeichen der Zeile ersetzen; Schrift, Grösse, Farbe und Abstände bleiben
+            res = self.mutate("edit_line", pno=pno, rect=list(blk["rect"]), old=v["before"]["text"], new=v["text"])
+            if res is None:
+                return
+            if res["done"]:
+                self.redacted = True
+                self.statusBar().showMessage("Text geändert.", 5000)
+                return
+            why = theme.tr(LINE_REASONS[res["reason"]])
+            if res.get("chars"):
+                why += " " + " ".join(res["chars"])
+            if QMessageBox.question(
+                    self, "Text bearbeiten", why + "\n\n" + theme.tr(
+                        "Trotzdem mit dem bisherigen Verfahren bearbeiten? Dabei können sich Schrift, Grösse, Farbe "
+                        "und Abstände des ganzen Absatzes ändern."), QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return
         if v["text"].strip():
             data = self._box_data(v, wrap=True)
             data["line_gap"] = info["line_gap"]
