@@ -304,8 +304,9 @@ class TextDialog(QDialog):
 
     def __init__(self, parent, title, mode="add", text="", size=12.0, font_spec=None,
                  bold=False, italic=False, color="#000000", allow_delete=False, box=None, segs=None,
-                 missing_fn=None):
+                 missing_fn=None, preview=None):
         super().__init__(parent)
+        self.preview = preview              # (werte) -> Hinweis; zeigt die Änderung direkt auf der Seite
         self.missing_fn = missing_fn        # (font_spec, text) -> fehlende Zeichen (prüft der PDF-Dienst)
         self.setWindowTitle(title)
         self.setMinimumWidth(600)
@@ -406,11 +407,20 @@ class TextDialog(QDialog):
         info.setWordWrap(True)
         info.setStyleSheet("color:gray;")
         lay.addWidget(info)
+        if preview is not None:              # niedriger: die Seite mit der Vorschau soll sichtbar bleiben
+            info.hide()
+            self.edit.setMinimumHeight(60)
         self.warn = QLabel()
         self.warn.setTextFormat(Qt.PlainText)          # zeigt Zeichen aus dem Text des Benutzers
         self.warn.setWordWrap(True)
         self.warn.setStyleSheet("color:#d93025;")
         lay.addWidget(self.warn)
+
+        self.note = QLabel()                                   # Hinweis zur Vorschau (Ersatzschrift, …)
+        self.note.setTextFormat(Qt.PlainText)
+        self.note.setWordWrap(True)
+        self.note.setVisible(preview is not None)
+        lay.addWidget(self.note)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Übernehmen")
@@ -427,6 +437,14 @@ class TextDialog(QDialog):
         self._check_timer.timeout.connect(self._update)
         for sig in (self.font.currentIndexChanged, self.font.editTextChanged, self.edit.textChanged):
             sig.connect(lambda *_: self._check_timer.start(250))
+        if preview is not None:
+            self._preview_timer = QTimer(self)
+            self._preview_timer.setSingleShot(True)
+            self._preview_timer.timeout.connect(lambda: self.note.setText(self.preview(self.values())))
+            for sig in (self.font.currentIndexChanged, self.font.editTextChanged, self.edit.textChanged,
+                        self.size.valueChanged, self.align.currentIndexChanged):
+                sig.connect(lambda *_: self._preview_timer.start(350))
+            self.finished.connect(lambda *_: self._preview_timer.stop())
         self._update()
         self.edit.setFocus()
 

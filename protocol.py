@@ -29,6 +29,8 @@ SEG = Tuple(Str(50_000), Bool(), Bool(), Int(-1, 1))
 FONTVARIANTS = Dict(optional={"b": Str(1000, min_len=1), "i": Str(1000, min_len=1), "bi": Str(1000, min_len=1)})
 FONTSPEC = Dict(optional={"family": Enum("sans", "serif", "mono"), "path": Str(1000, min_len=1),
                           "name": Str(200), "bold": Bool(), "italic": Bool(), "variants": FONTVARIANTS})
+LINE_RESULT = {"done": Bool(), "reason": Enum("", "lines", "font", "chars", "space", "layout"), "chars": Str(200),
+               "font": Str(300), "bold": Bool(), "italic": Bool()}          # «Text bearbeiten»: eine Zeile
 TABS = List(Num(0, 1e4), 64, min_len=0)                                  # eigene Tabstopps (ab 2.1.0)
 BOXDATA = Dict(required={"v": Enum(1), "kind": Enum("text", "formula", "image")},
                optional={"segs": List(SEG, 5000), "tex": Str(2000), "font": FONTSPEC, "size": Num(0, 1000),
@@ -130,6 +132,11 @@ _OPS = [
                        "max_pixels": Int(1, MAX_RENDER_PIXELS)}),
        Dict({"w": Int(0, 100_000), "h": Int(0, 100_000), "stride": Int(0, 10 ** 7), "scale": Num(0, 100)}),
        pout=3 * MAX_RENDER_PIXELS + 64, timeout=60),
+    Op("preview_line", Dict({"pno": PNO, "rect": RECT, "old": Str(60_000), "new": Str(60_000),
+                             "scale": Num(0.0001, 100), "invert": Bool(), "max_pixels": Int(1, MAX_RENDER_PIXELS)},
+                            {"sub": FONTSPEC}),
+       Dict(dict(LINE_RESULT, w=Int(0, 100_000), h=Int(0, 100_000), stride=Int(0, 10 ** 7), scale=Num(0, 100))),
+       pout=3 * MAX_RENDER_PIXELS + 64, timeout=60),
     Op("export_png", Dict({"pno": PNO, "dpi": Int(36, 600)}), Dict({"reduced": Bool()}),
        pout=3 * MAX_RENDER_PIXELS + 10_000_000, timeout=120),
     Op("page_info", Dict({"pno": PNO}),
@@ -217,8 +224,8 @@ _OPS = [
     _mut("restack", Dict({"pno": PNO, "kind": Enum("box", "img"), "key": OneOf(NAME, XREF),
                           "where": Enum("front", "forward", "backward", "back")}), Dict({"name": NAME})),
     _mut("edit_block", Dict({"pno": PNO, "rect": RECT, "span_rects": List(RECT, 50_000), "data": Opt(BOXDATA)})),
-    _mut("edit_line", Dict({"pno": PNO, "rect": RECT, "old": Str(60_000), "new": Str(60_000)}),
-         Dict({"done": Bool(), "reason": Enum("", "lines", "font", "chars", "space", "layout"), "chars": Str(200)})),
+    _mut("edit_line", Dict({"pno": PNO, "rect": RECT, "old": Str(60_000), "new": Str(60_000)}, {"sub": FONTSPEC}),
+         Dict(dict(LINE_RESULT))),
     _mut("image_create", Dict({"pno": PNO, "vrect": RECT, "label": Enum("Bild", "Unterschrift")}),
          Dict({"name": NAME}), pin=MAX_IMAGE_BYTES * 2),
     _mut("image_resize", Dict({"pno": PNO, "name": NAME, "vrect": RECT}), Dict({"name": NAME})),

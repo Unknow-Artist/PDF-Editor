@@ -8,6 +8,7 @@ PDF geladen und keine neue eingebettet). Unveränderte Zeichen behalten ihre Pos
 edit_line() den Grund; das Ergebnis wird am Ende geprüft (Zeichen und Bild ausserhalb der Stelle unverändert).
 """
 import difflib
+import hashlib
 import re
 import unicodedata
 
@@ -23,9 +24,10 @@ _DPI = 96
 
 
 class NotExact(Exception):
-    def __init__(self, reason, chars=""):
+    def __init__(self, reason, chars="", like=None):
         super().__init__(reason)
         self.reason, self.chars = reason, chars
+        self.like = like            # (Schriftname, fett, kursiv) der Stelle – für die Ersatzschrift
 
 
 def _plain(t):
@@ -202,6 +204,36 @@ class Font:
         return "%04X" % code if self.two else "%02X" % code
 
 
+class SubFont:
+    """Installierte Ersatzschrift, die für neue Zeichen in die Seite eingebettet wird (fehlen sie im PDF)."""
+    two, subset = True, False
+
+    def __init__(self, doc, page, font):
+        data = font.buffer
+        if not data:
+            raise NotExact("font")
+        base = name = "PE" + hashlib.md5(data).hexdigest()[:8]
+        k = 0
+        while any(f[3] == name and "+" in f[2] for f in _page_fonts(doc, page)):   # verkleinert gespeichert: neue Kopie
+            k += 1
+            name = "%s-%d" % (base, k)
+        self.name, self.font = name, font
+        self.xref = page.insert_font(fontname=name, fontbuffer=data)
+
+    def codes(self, ch):
+        gid = self.font.has_glyph(ord(ch))
+        return [gid] if gid else []
+
+    def width(self, code, ch):
+        return self.font.glyph_advance(ord(ch)) * 1000.0 or None
+
+    def has_glyph(self, code, ch):
+        return True
+
+    def operand(self, code):
+        return "%04X" % code
+
+
 def _page_fonts(doc, page):
     out = []
     for xref, _ext, ftype, basefont, name, encoding, referencer in page.get_fonts(full=True):
@@ -338,7 +370,7 @@ def _describe(doc, fonts, cache, trace, ch, page_no):
     if t["type"] != 0 or t.get("opacity", 1) < 0.999 or t.get("wmode"):
         raise NotExact("layout")            # unsichtbar, nur Umriss, durchscheinend (z. B. Texterkennung)
     name = ch["span"]["font"]
-    best = None
+    best, found = None, []
     same = [f for f in fonts if _key(f[2].split("+", 1)[-1]) == _key(name)]
     for xref, ftype, basefont, res, encoding in same:
         if xref not in cache:
@@ -346,10 +378,11 @@ def _describe(doc, fonts, cache, trace, ch, page_no):
         f = cache[xref]
         f.page_no, f.seen_as = page_no, name
         codes = f.codes(ch["c"])
+        if codes:
+            found.append(f)
         if f.two and f.identity:
-            if gid in codes:
+            if gid in codes and best is None:
                 best = (f, gid)
-                break
         elif codes:
             best = best or (f, codes[0])
     if best is None:
@@ -364,16 +397,31 @@ def _describe(doc, fonts, cache, trace, ch, page_no):
     scale = ch["bbox"].width * 1000.0 / width if ch["c"] != " " else size
     if size <= 0 or abs(scale / size - 1) > 0.02:
         raise NotExact("layout")            # gestauchte/gedehnte Schrift
-    ch.update(font=f, code=code, w=width, size=size, color=tuple(t["color"]))
+    # gleichnamige Schriften der Seite (z. B. eine früher ergänzte Ersatzschrift) dürfen mit neuen Zeichen aushelfen
+    ch.update(font=f, code=code, w=width, size=size, color=tuple(t["color"]), siblings=[o for o in found if o is not f])
 
 
-def _new_char(ch, like):
-    """Neues Zeichen im Format des Zeichens `like`."""
-    f = like["font"]
-    codes = f.codes(ch)
-    code = like["code"] if ch == like["c"] else (codes[0] if codes else None)
-    if code is not None and ch not in (" ", like["c"]) and not f.has_glyph(code, ch):
-        code = None
+def _new_char(ch, like, sub=None):
+    """Neues Zeichen im Format des Zeichens `like` (sub: andere Schrift, wenn die der Stelle nicht reicht)."""
+    if sub is not None:
+        codes = sub.codes(ch)
+        width = sub.width(codes[0], ch) if codes else None
+        if width is None:
+            return None
+        return dict(like, c=ch, font=sub, code=codes[0], w=width, parts=None)
+    # vollständig gespeicherte Schriften zuerst: eine Teilschrift kennt nur die Zeichen, die schon vorkommen
+    for f in sorted([like["font"]] + like.get("siblings", []), key=lambda f: f.subset):
+        if f is like["font"] and ch == like["c"]:
+            code = like["code"]
+        else:
+            codes = f.codes(ch)
+            code = codes[0] if codes else None
+            if code is not None and ch != " " and not f.has_glyph(code, ch):
+                code = None
+        if code is not None and f.width(code, ch) is not None:
+            break
+    else:
+        f, code = like["font"], None
     width = f.width(code, ch) if code is not None else None
     if width is None:
         if ch != " ":
@@ -382,7 +430,7 @@ def _new_char(ch, like):
     return dict(like, c=ch, font=f, code=code, w=width, parts=None)
 
 
-def _layout(seg, index, first, last, text):
+def _layout(seg, index, first, last, text, substitute=None):
     """
     seg: Zeichen des Abschnitts (nach x); index: Stelle im Dialogtext -> Nummer in seg.
     Ergebnis: neue Zeichenliste mit Positionen.
@@ -401,17 +449,20 @@ def _layout(seg, index, first, last, text):
         before = [index[i] for i in index if i < first]
         a = b = max(before) + 1 if before else 0
     like = seg[a] if a < b else seg[max(a - 1, 0)]
-    mid, missing = [], []
-    for ch in text:
-        n = _new_char(ch, like)
-        if n is not None:
-            n["added"] = True
-        if n is None:
-            missing.append(ch)
-        else:
-            mid.append(n)
+    name = like["span"]["font"]
+    style = (name, tb._span_bold(like["span"]), tb._span_italic(like["span"]))
+    mid, missing = [], [ch for ch in text if _new_char(ch, like) is None]
+    sub = None
     if missing:
-        raise NotExact("chars", "".join(dict.fromkeys(missing)))
+        if substitute is None:
+            raise NotExact("chars", "".join(dict.fromkeys(missing)), style)
+        sub = substitute(*style[1:])           # das neue Stück ganz in der Ersatzschrift (einheitliches Bild)
+    for ch in text:
+        n = _new_char(ch, like, sub)
+        if n is None:
+            raise NotExact("chars", "".join(dict.fromkeys(missing)), style)
+        n["added"] = True
+        mid.append(n)
     out = [dict(c) for c in seg[:a]]        # (unveränderte Zeichen: ohne "added")
     x = seg[a]["x"] if a < len(seg) else seg[-1]["x"] + step[-1]
     for n in mid:
@@ -607,10 +658,10 @@ def _same(a, b):
 
 
 # --------------------------------------------------------------------------
-def edit_line(doc, pno, rect, old, new, own=()):
+def edit_line(doc, pno, rect, old, new, own=(), substitute=None):
     """
     old/new: Text des Blocks, wie er im Dialog stand bzw. steht. Ändert die Seite; NotExact -> der Aufrufer muss den
-    letzten Stand wiederherstellen.
+    letzten Stand wiederherstellen. substitute(fett, kursiv) -> fz.Font: Ersatzschrift für fehlende Zeichen.
     """
     page = doc[pno]
     old, new = _plain(old), _plain(new)
@@ -652,7 +703,8 @@ def edit_line(doc, pno, rect, old, new, own=()):
     for c in seg:
         _describe(doc, fonts, cache, trace, c, pno)
     index = {i: k for i, a in enumerate(align) if a is not None for k, c in enumerate(seg) if c is a}
-    new_chars, delta = _layout(seg, index, first, last, new[first:end_new])
+    make = None if substitute is None else lambda b, i: SubFont(doc, page, substitute(b, i))
+    new_chars, delta = _layout(seg, index, first, last, new[first:end_new], make)
     old_box = fz.Rect()
     for c in seg:
         old_box |= c["bbox"]
@@ -686,7 +738,7 @@ def edit_line(doc, pno, rect, old, new, own=()):
             keep.append(item)
     links = [ln for ln in page.get_links() if fz.Rect(ln["from"]).intersects(old_box)]
     if new_chars or seg:
-        _replace(doc, page, seg, new_chars, {c["font"].xref: c["font"] for c in seg}.values(),
+        _replace(doc, page, seg, new_chars, {c["font"].xref: c["font"] for c in seg + new_chars}.values(),
                  [_probe(c) for c in new_chars if c.get("added") and c["c"].strip()])
     present = {a[0] for a in page.annot_xrefs()}          # die Schwärzungsfunktion entfernt Links auf der Zeile
     for ln in links:

@@ -1022,21 +1022,51 @@ class Service:
         top = min(r.y0 for r in span_rects)
         return max(r.y0 for r in span_rects) - top < 0.5 * h and block_rect.height <= 1.5 * h
 
-    def op_edit_line(self, a, _p):
-        """Nur das Geänderte einer Zeile ersetzen. Geht das nicht sicher, bleibt das Dokument unverändert."""
-        fz, engine, tl = self.fz, self.engine, self.tl
+    def _try_line(self, a):
+        """edit_line ausführen -> (ergebnis, ok). Ohne ok ist wieder der letzte bestätigte Stand geladen."""
+        fz, engine, tl, te = self.fz, self.engine, self.tl, self.te
         pno = a["pno"]
         page = self.page(pno)
         own = [b.rect for b in self.boxes(pno) if b.data["kind"] != "image"]
         marks = engine.suspend_marks(page)             # Schwärzungs-Markierungen hier NICHT anwenden
+        spec = a.get("sub")
+        sub = None if spec is None else lambda bold, italic: te.fontset(spec, bold, italic).primary
+        res = {"done": True, "reason": "", "chars": "", "font": "", "bold": False, "italic": False}
         try:
-            tl.edit_line(self.need_doc(), pno, fz.Rect(a["rect"]), a["old"], a["new"], own=own)
+            tl.edit_line(self.need_doc(), pno, fz.Rect(a["rect"]), a["old"], a["new"], own=own, substitute=sub)
         except Exception as ex:                        # auch Unerwartetes: nichts ändern, Grund melden
             self.rollback()
             reason = ex.reason if isinstance(ex, tl.NotExact) else "layout"
-            return {"done": False, "reason": reason, "chars": T(getattr(ex, "chars", ""), 200)}, None, ("nochange",)
+            res.update(done=False, reason=reason, chars=T(getattr(ex, "chars", ""), 200))
+            like = getattr(ex, "like", None)
+            if like:
+                res.update(font=T(like[0], 300), bold=bool(like[1]), italic=bool(like[2]))
+            return res, False
         engine.restore_marks(self.need_doc()[pno], marks)
-        return {"done": True, "reason": "", "chars": ""}, [pno], ()
+        return res, True
+
+    def op_edit_line(self, a, _p):
+        """Nur das Geänderte einer Zeile ersetzen. Geht das nicht sicher, bleibt das Dokument unverändert."""
+        res, ok = self._try_line(a)
+        if not ok:
+            return res, None, ("nochange",)
+        self.needs_subset = self.needs_subset or a.get("sub") is not None
+        return res, [a["pno"]], ()
+
+    def op_preview_line(self, a, _p):
+        """Vorschau: ändern, Seite darstellen, wieder zurück (das Dokument bleibt, wie es war)."""
+        data, ok = b"", True
+        try:
+            res, ok = self._try_line(a)
+            res.update(w=0, h=0, stride=0, scale=0.0)
+            if ok:
+                head, data = self.op_render(dict(pno=a["pno"], scale=a["scale"], annots=True, invert=a["invert"],
+                                                 max_pixels=a["max_pixels"]), b"")
+                res.update(head)
+        finally:
+            if ok:                      # sonst hat _try_line schon zurückgesetzt
+                self.rollback()
+        return res, data
 
     def op_edit_block(self, a, _p):
         fz, te, engine = self.fz, self.te, self.engine

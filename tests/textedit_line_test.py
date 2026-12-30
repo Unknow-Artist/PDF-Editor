@@ -23,12 +23,15 @@ fz = ts.engine()
 check = ts.check
 app = QApplication.instance() or QApplication([])
 ts.quiet_messageboxes()
-ASKED, ANSWERS, CHANGE = [], [], []
+ASKED, ANSWERS, CHANGE, LOOK = [], [], [], []
 
 
 def question(*a, **k):
     ASKED.append(a[2])
     return ANSWERS.pop(0) if ANSWERS else QMessageBox.No
+
+
+NOTES, PICS = [], []
 
 
 def dialog_exec(self):
@@ -37,6 +40,13 @@ def dialog_exec(self):
         cursor = edit_.document().find(old)
         assert not cursor.isNull(), (old, edit_.toPlainText())
         cursor.insertText(new)
+    if LOOK:                                    # auf die Vorschau warten, wie jemand, der hinschaut
+        QTest.qWait(900)
+        NOTES.append(self.note.text())
+        PICS.append(shown_page())
+        if LOOK[0] == "cancel":
+            self.reject()
+            return QDialog.Rejected
     self.accept()
     return QDialog.Accepted
 
@@ -172,6 +182,12 @@ def ligature(p):                # «tt» als eine gemeinsame Form, wie Word oder
     p.set_contents(x)
 
 
+def shown_page():
+    """Das Bild der ersten Seite, wie es gerade im Fenster steht."""
+    img = w.view.items[0].pixmap().toImage()
+    return bytes(img.constBits())
+
+
 def make(name, fn):
     d = fz.open()
     fn(d.new_page())
@@ -274,12 +290,46 @@ check("Teilschrift: Farbe bleibt", {c[5] for c in chars() if c[2] == 100.0} == {
 open_doc("subset2", subset)
 before = bytes(w.checkpoint)
 edit(("1250", "1389"), answer=QMessageBox.No)
-check("Fehlende Zeichen werden genannt", len(ASKED) == 1 and "fehlen" in ASKED[0] and "3" in ASKED[0]
-      and "8" in ASKED[0], ASKED)
+check("Fehlende Zeichen: vorher gefragt, mit Zeichen und Ersatzschrift",
+      len(ASKED) == 1 and "fehlen" in ASKED[0] and "3 8 9" in ASKED[0] and "Ersatzschrift: Calibri" in ASKED[0], ASKED)
 check("Fehlende Zeichen + Nein: PDF unverändert", bytes(w.checkpoint) == before and not w.modified)
+old = chars()
+outside_same_after = samples((60, 84, 460, 105))
 ASKED.clear()
 edit(("1250", "1389"), answer=QMessageBox.Yes)
-check("Fehlende Zeichen + Ja: bisheriges Verfahren", "1389" in text(), text())
+check("Ersatzschrift + Ja: neuer Text", "1389 Franken" in text() and "1250" not in text(), text())
+check("Ersatzschrift: ausserhalb der Stelle kein Unterschied", samples((60, 84, 460, 105)) == outside_same_after)
+new = chars()
+check("Ersatzschrift: Grösse und Farbe bleiben", {(c[4], c[5]) for c in new if c[2] == 100.0} == {(14.0, 0x0000CC)})
+check("Ersatzschrift: alles Übrige behält die Schrift des PDFs",
+      [c for c in old if c[0] not in "125"] == [c for c in new if c[0] not in "1389"] or len(fonts_used()) == 2,
+      fonts_used())
+check("Ersatzschrift: Zeile durchsuchbar", len(page().search_for("betraegt 1389 Franken")) == 1)
+edit(("1389", "1938"))
+check("Zweite Änderung mit der Ersatzschrift geht genau", "1938 Franken" in text() and len(ASKED) == 1, (text(), ASKED))
+saved = os.path.join(_WORK, "gespeichert.pdf")
+assert w._write_reported(saved)
+d = fz.open(saved)
+check("Gespeicherte Datei: Text und Suche stimmen", "1938" in d[0].get_text() and len(d[0].search_for("Franken")) == 1)
+
+print("\n== Vorschau ==")
+open_doc("look", subset)
+before, pic = bytes(w.checkpoint), shown_page()
+LOOK[:] = ["cancel"]
+edit(("1250", "1520"))
+check("Vorschau zeigt die Änderung auf der Seite", PICS[-1] != pic)
+check("Vorschau ohne Hinweis, wenn die Schrift reicht", NOTES[-1] == "", NOTES[-1])
+check("Abbrechen: Bild und PDF wie vorher", shown_page() == pic and bytes(w.checkpoint) == before and not w.modified)
+edit(("1250", "1389"))
+check("Vorschau nennt fehlende Zeichen und Ersatzschrift",
+      "3 8 9" in NOTES[-1] and "Ersatzschrift: Calibri" in NOTES[-1] and PICS[-1] != pic, NOTES[-1])
+edit(("Monat.", "Monat. " + "und noch viel mehr Text " * 8))
+check("Vorschau nennt den Grund, wenn es nicht geht", "Platz" in NOTES[-1], NOTES[-1])
+LOOK[:] = ["apply"]
+ASKED.clear()
+edit(("1250", "1389"))
+check("Nach gesehenem Hinweis: Übernehmen ohne Rückfrage", "1389" in text() and not ASKED, (text(), ASKED))
+LOOK.clear()
 
 print("\n== Gemischte Grössen und Farben ==")
 open_doc("mixed", mixed)

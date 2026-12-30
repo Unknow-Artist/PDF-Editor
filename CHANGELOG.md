@@ -26,6 +26,8 @@
 
 ### Text bearbeiten
 - Änderungen innerhalb einer Zeile ersetzen nur die geänderten Zeichen: Schrift, Grösse, Farbe, Fett/Kursiv und Position des Übrigen bleiben, die Schrift des PDFs wird wiederverwendet, der alte Text wird entfernt. Geht das nicht sicher (fehlende Zeichen, kein Platz, mehrere Zeilen), wird der Grund genannt und das bisherige Verfahren angeboten.
+- Fehlen Zeichen in der Schrift des PDFs, wird das geänderte Stück in der gleichnamigen (sonst ähnlichsten) installierten Schrift gesetzt; vorher werden die fehlenden Zeichen und die Ersatzschrift genannt.
+- Vorschau: Beim Tippen im Bearbeiten-Fenster zeigt die Seite die Änderung an der echten Stelle; «Abbrechen» verwirft sie.
 - «Übernehmen» ohne Änderung lässt das PDF unverändert (bisher wurde der Absatz neu gesetzt).
 - Gedrehter Text, Blocksatz und ungewöhnlich kodierte Schrift: Hinweis mit Rückfrage, bevor das bisherige Verfahren etwas verändert.
 - Korrigiert: «Text auswählen & kopieren» stand im Menü als «_kopieren».

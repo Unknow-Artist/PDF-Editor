@@ -772,8 +772,11 @@ class PdfView(QGraphicsView):
             self.win.statusBar().showMessage("Seite %d konnte nicht angezeigt werden (beschädigter Inhalt)."
                                              % (pno + 1), 6000)
             return
+        self.show_image(pno, img, scale, want)
+
+    def show_image(self, pno, img, scale, want):
         qp = QPixmap.fromImage(img)
-        qp.setDevicePixelRatio(dpr * scale / want)   # gleiche Anzeigegrösse, ggf. geringere Schärfe
+        qp.setDevicePixelRatio(self.devicePixelRatioF() * scale / want)  # gleiche Grösse, ggf. geringere Schärfe
         self.items[pno].setPixmap(qp)
         self.draw_marks(pno)
 
@@ -6716,10 +6719,12 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # Bearbeitungen (ausgeführt im PDF-Dienst)
     # ======================================================================
-    def _text_dialog(self, title, mode, **kw):
+    def _text_dialog(self, title, mode, place=None, **kw):
         kw.setdefault("font_spec", self.last_font)
         dlg = TextDialog(self, title, mode=mode, missing_fn=self._missing_chars, **kw)
         before = dlg.values()
+        if place is not None:
+            place(dlg, before)
         if dlg.exec() != TextDialog.Accepted:
             return None
         v = dlg.values()
@@ -6745,6 +6750,86 @@ class MainWindow(QMainWindow):
         extra = {"grow": True} if grow else {}           # ab 2.2.0: Text ohne Umbruch bricht am Seitenrand/nächsten Inhalt um
         return self.mutate("box_create", msg=msg, pno=pno, tl=list(geom.Point(top_left_view)),
                            data=box_data_for_service(data), **extra)
+
+    def _substitute(self, res):
+        """Ersatzschrift für die Stelle: gleichnamige installierte Schrift, sonst die ähnlichste -> (wahl, name)."""
+        spec = fonts.with_style_files(fonts.match_pdf_font(res["font"], guess_family(res["font"])))
+        self._ensure_font(spec)
+        return spec, spec.get("name") or {"sans": "Arial", "serif": "Times New Roman",
+                                          "mono": "Courier New"}[spec.get("family", "sans")]
+
+    def _substitute_note(self, res, name):
+        return "%s %s. %s" % (theme.tr(LINE_REASONS["chars"]), " ".join(res["chars"]),
+                              theme.tr("Ersatzschrift:") + " " + name)
+
+    def _line_preview(self, pno, blk, v, before, shown):
+        """Die Änderung direkt auf der Seite zeigen (ohne sie zu übernehmen) -> Hinweis für den Dialog."""
+        if not only_text_changed(dict(v, before=before, deleted=False)):
+            self.view.refresh_page(pno)
+            return "" if v["text"] == before["text"] else theme.tr("Vorschau nur, wenn allein der Text geändert wird.")
+        args = dict(pno=pno, rect=list(blk["rect"]), old=before["text"], new=v["text"], invert=self.night_pages,
+                    scale=self.view.zoom * self.view.devicePixelRatioF(), max_pixels=int(sec.MAX_RENDER_PIXELS))
+        note, r = "", self.call("preview_line", quiet=True, **args)
+        if r is not None and r[0]["reason"] == "chars" and r[0]["font"]:
+            spec, name = self._substitute(r[0])
+            note = self._substitute_note(r[0], name)
+            shown.add(v["text"])
+            r = self.call("preview_line", quiet=True, sub=spec, **args)
+        if r is None or not r[0]["done"] or not r[0]["w"]:
+            self.view.refresh_page(pno)
+            return "" if r is None else theme.tr(LINE_REASONS[r[0]["reason"] or "layout"])
+        self.view.show_image(pno, rgb_image(r[0], r[1]), r[0]["scale"], args["scale"])
+        return note
+
+    def _beside(self, pno, rect):
+        """Den Dialog so hinstellen, dass er die bearbeitete Stelle (mit der Vorschau) nicht verdeckt."""
+        def place(dlg, _values=None):
+            box = self.view.mapFromScene(self.view.to_scene(pno, rect)).boundingRect()
+            top = self.view.viewport().mapToGlobal(box.topLeft())
+            bottom = self.view.viewport().mapToGlobal(box.bottomLeft())
+            screen = self.screen().availableGeometry()
+            dlg.layout().activate()
+            want, need = dlg.sizeHint().expandedTo(dlg.minimumSize()), dlg.minimumSizeHint().height()
+            title = dlg.style().pixelMetric(QStyle.PM_TitleBarHeight) + 4
+            x = min(max(top.x(), screen.left()), screen.right() - want.width())
+            below = screen.bottom() - bottom.y() - 6 - title
+            above = top.y() - screen.top() - 6 - title
+            if below >= need:
+                height = min(want.height(), below)
+                dlg.resize(want.width(), height)
+                dlg.move(x, bottom.y() + 6)
+            elif above >= need:
+                height = min(want.height(), above)
+                dlg.resize(want.width(), height)
+                dlg.move(x, top.y() - height - title - 6)
+            else:                            # weder darüber noch darunter Platz: an den rechten Rand
+                dlg.move(screen.right() - want.width(), screen.top())
+        return place
+
+    def _apply_line(self, pno, blk, v, shown):
+        """Nur die geänderten Zeichen ersetzen. True: erledigt (oder abgebrochen), False: ging nicht."""
+        args = dict(pno=pno, rect=list(blk["rect"]), old=v["before"]["text"], new=v["text"])
+        res = self.mutate("edit_line", **args)
+        if res is None:
+            return True
+        if not res["done"] and res["reason"] == "chars" and res["font"]:
+            spec, name = self._substitute(res)
+            if v["text"] not in shown and QMessageBox.question(
+                    self, "Text bearbeiten", self._substitute_note(res, name) + "\n\n" + theme.tr("So übernehmen?"),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) != QMessageBox.Yes:
+                return True
+            res = self.mutate("edit_line", sub=spec, **args)
+            if res is None:
+                return True
+        if res["done"]:
+            self.redacted = True
+            self.statusBar().showMessage("Text geändert.", 5000)
+            return True
+        why = theme.tr(LINE_REASONS[res["reason"]])
+        if res.get("chars"):
+            why += " " + " ".join(res["chars"])
+        v["why"] = why
+        return False
 
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
@@ -6773,9 +6858,20 @@ class MainWindow(QMainWindow):
                 QMessageBox.No) != QMessageBox.Yes:
             return
         # ab 2.1.0: Schrift des Originals übernehmen (gleichnamige installierte Schrift inkl. Fett/Kursiv)
+        line, shown = {}, set()
+        if not info.get("hint"):                       # Vorschau nur, wenn genau bearbeitet werden kann
+            before = {}
+
+            def place(dlg, values):                    # Ausgangswerte merken, Dialog neben die Stelle
+                before.update(values)
+                self._beside(pno, blk["rect"])(dlg, values)
+            line = dict(place=place,
+                        preview=lambda values: self._line_preview(pno, blk, values, before, shown))
         v = self._text_dialog("Textblock bearbeiten", "edit", segs=info["segs"], size=info["size"],
                               font_spec=fonts.match_pdf_font(info["font"], guess_family(info["font"])),
-                              color=pdf_to_hex(info["color"]), allow_delete=True)
+                              color=pdf_to_hex(info["color"]), allow_delete=True, **line)
+        if line:
+            self.view.refresh_page(pno)                # Vorschau verwerfen
         if v is None:
             return
         if v.get("unchanged"):
@@ -6784,16 +6880,9 @@ class MainWindow(QMainWindow):
         data = None
         if not info.get("hint") and only_text_changed(v):
             # nur die geänderten Zeichen der Zeile ersetzen; Schrift, Grösse, Farbe und Abstände bleiben
-            res = self.mutate("edit_line", pno=pno, rect=list(blk["rect"]), old=v["before"]["text"], new=v["text"])
-            if res is None:
+            if self._apply_line(pno, blk, v, shown):
                 return
-            if res["done"]:
-                self.redacted = True
-                self.statusBar().showMessage("Text geändert.", 5000)
-                return
-            why = theme.tr(LINE_REASONS[res["reason"]])
-            if res.get("chars"):
-                why += " " + " ".join(res["chars"])
+            why = v["why"]
             if QMessageBox.question(
                     self, "Text bearbeiten", why + "\n\n" + theme.tr(
                         "Trotzdem mit dem bisherigen Verfahren bearbeiten? Dabei können sich Schrift, Grösse, Farbe "
