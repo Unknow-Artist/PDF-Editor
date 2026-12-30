@@ -31,7 +31,7 @@ def question(*a, **k):
     return ANSWERS.pop(0) if ANSWERS else QMessageBox.No
 
 
-NOTES, PICS = [], []
+NOTES, PICS, BOXES = [], [], []
 
 
 def dialog_exec(self):
@@ -44,6 +44,7 @@ def dialog_exec(self):
         QTest.qWait(900)
         NOTES.append(self.note.text())
         PICS.append(shown_page())
+        BOXES.append(self.frameGeometry())
         if LOOK[0] == "cancel":
             self.reject()
             return QDialog.Rejected
@@ -112,9 +113,23 @@ def right_aligned(p):
         p.insert_text((500 - f.text_length(t, 12), 100 + 15 * i), t, fontsize=12)
 
 
-def tight(p):
+def tight(p):                   # rundum eng: rechts und darunter eine Linie
     p.insert_text((72, 100), "Kurzer Text", fontsize=12)
     p.draw_line((145, 80), (145, 120))
+    p.draw_line((60, 106), (200, 106))
+
+
+def paragraph(p):
+    for i, t in enumerate(("Der Vertrag beginnt am ersten Januar und gilt", "danach jeweils weiter fuer ein Jahr, sofern er",
+                           "nicht vorher gekuendigt wird.")):
+        p.insert_text((72, 100 + 15 * i), t, fontsize=12)
+    p.insert_text((72, 190), "Naechster Absatz bleibt stehen.", fontsize=12, color=RED)
+
+
+def crowded(p):                 # unter dem Absatz ist kein Platz für eine weitere Zeile
+    for i, t in enumerate(("Erste Zeile des vollen Absatzes hier", "zweite Zeile ebenfalls ganz gefuellt hier")):
+        p.insert_text((72, 100 + 15 * i), t, fontsize=12)
+    p.insert_text((72, 131), "Ueberschrift direkt darunter", fontsize=16, fontname="hebo")
 
 
 def over_picture(p):
@@ -184,6 +199,8 @@ def ligature(p):                # «tt» als eine gemeinsame Form, wie Word oder
 
 def shown_page():
     """Das Bild der ersten Seite, wie es gerade im Fenster steht."""
+    if w.view.items[0].pixmap().isNull():
+        w.view.render_page(0)
     img = w.view.items[0].pixmap().toImage()
     return bytes(img.constBits())
 
@@ -323,7 +340,7 @@ check("Abbrechen: Bild und PDF wie vorher", shown_page() == pic and bytes(w.chec
 edit(("1250", "1389"))
 check("Vorschau nennt fehlende Zeichen und Ersatzschrift",
       "3 8 9" in NOTES[-1] and "Ersatzschrift: Calibri" in NOTES[-1] and PICS[-1] != pic, NOTES[-1])
-edit(("Monat.", "Monat. " + "und noch viel mehr Text " * 8))
+edit(("Monat.", "Monat" + "x" * 90 + "."))
 check("Vorschau nennt den Grund, wenn es nicht geht", "Platz" in NOTES[-1], NOTES[-1])
 LOOK[:] = ["apply"]
 ASKED.clear()
@@ -379,10 +396,99 @@ open_doc("liga2", ligature)
 outside_same("Verbindung selbst", (60, 86, 300, 106), ("Mutter", "Muter"))
 check("Verbindung selbst geändert", "Muter und Tochter" in text(), text())
 
+print("\n== Umbruch im Absatz ==")
+
+
+def lines():
+    return [" ".join(ln_[4] for ln_ in words) for words in (
+        [x for x in page().get_text("words") if abs(x[3] - y) < 6] for y in (103, 118, 133, 148, 163)) if words]
+
+
+open_doc("para", paragraph)
+old = chars()
+edit(("ersten Januar", "ersten ganz besonderen und langen Januar"))
+check("Umbruch: ohne Rückfrage", not ASKED, ASKED)
+now = lines()
+check("Umbruch: Text vollständig und in Reihenfolge",
+      "am ersten ganz besonderen und langen Januar und gilt danach jeweils weiter fuer ein Jahr, sofern er nicht "
+      "vorher gekuendigt wird." in text(), text())
+check("Umbruch: eine Zeile mehr, keine zu breit", len(now) == 4
+      and max(x[2] for x in page().get_text("words") if x[3] < 160) <= 340, (now, len(now)))
+check("Umbruch: vor der Stelle bleibt alles, wo es war", old[:24] == chars()[:24] or
+      [c for c in old if c[2] == 100.0 and c[1] < 190] == [c for c in chars() if c[2] == 100.0 and c[1] < 190])
+check("Umbruch: nächster Absatz unberührt",
+      [c for c in old if c[2] == 190.0] == [c for c in chars() if c[2] == 190.0])
+check("Umbruch: Zeilenabstand gleich", sorted({c[2] for c in chars()}) == [100.0, 115.0, 130.0, 145.0, 190.0],
+      sorted({c[2] for c in chars()}))
+w.undo()
+QTest.qWait(60)
+check("Umbruch: Rückgängig stellt das Original her", chars() == old)
+
+open_doc("para3", paragraph)
+LOOK[:] = ["apply"]
+edit(("ersten Januar", "ersten ganz besonderen und langen Januar"))
+check("Umbruch: Vorschau sagt es vorher an", "umbrochen" in NOTES[-1], NOTES[-1])
+view_box = w.view.mapFromScene(w.view.to_scene(0, pe.geom.Rect(72, 88, 340, 149))).boundingRect()
+para_box = view_box.translated(w.view.viewport().mapToGlobal(pe.QPoint(0, 0)))
+check("Umbruch: Fenster verdeckt auch die neue Zeile nicht", not BOXES[-1].intersects(para_box), (BOXES[-1], para_box))
+LOOK.clear()
+
+
+def ff_font(p):                # Schrift mit «ff» als eigener Form (ToUnicode nennt das Zeichen U+FB00)
+    font = fz.Font(fontfile=os.path.join(F, "calibri.ttf"))
+    tw = fz.TextWriter(p.rect)
+    tw.append((72, 100), "Wir treffen uns morgen", font=font, fontsize=14)
+    tw.write_text(p)
+    d = p.parent
+    xref, res = p.get_fonts()[0][0], p.get_fonts()[0][4]
+    cmap = int(d.xref_get_key(xref, "ToUnicode")[1].split()[0])
+    gid = font.has_glyph(0xFB00)
+    d.update_stream(cmap, d.xref_stream(cmap).replace(
+        b"endcmap", b"1 beginbfchar\n<%04x> <fb00>\nendbfchar\nendcmap" % gid))
+    code = lambda s: "".join("%04x" % font.has_glyph(ord(g)) for g in s)
+    p.wrap_contents()
+    x = d.get_new_xref()
+    d.update_object(x, "<<>>")
+    d.update_stream(x, ("BT /%s 14 Tf 1 0 0 1 72 742 Tm <%s> Tj /Span <</ActualText <FEFF00660066>>> BDC <%04x> Tj EMC "
+                        "<%s> Tj ET" % (res, code("Wir tre"), gid, code("en uns morgen"))).encode())
+    p.set_contents(x)
+
+
+open_doc("ff", ff_font)
+edit(("Wir", "Wir alle"))
+check("«ff»-Form: verschoben und weiterhin als «ff» lesbar",
+      not ASKED and "Wir alle treffen uns morgen" in text() and len(page().search_for("treffen")) == 1, (ASKED, text()))
+
+open_doc("para2", paragraph)
+edit(("Januar und gilt danach", "Januar. Er gilt dann"))
+check("Änderung über zwei Zeilen", not ASKED and "ersten Januar. Er gilt dann jeweils weiter" in text(), (ASKED, text()))
+
+open_doc("tight", tight)
+open_doc("crowded", crowded)
+before = bytes(w.checkpoint)
+edit(("Erste Zeile", "Erste, wirklich sehr viel laengere Zeile"), answer=QMessageBox.No)
+check("Kein Platz unter dem Absatz: fragt nach kleinerer Schrift",
+      len(ASKED) == 1 and "verkleinern" in ASKED[0], ASKED)
+check("Kein Platz + Nein: nichts überdeckt, PDF unverändert", bytes(w.checkpoint) == before and not w.modified)
+
+open_doc("tight2", tight)
+before, old = bytes(w.checkpoint), chars()
+edit(("Text", "Text viel länger"), answer=QMessageBox.No)
+check("Eng: Frage nennt die neue Grösse", len(ASKED) == 1 and "verkleinern" in ASKED[0] and "pt" in ASKED[0], ASKED)
+check("Eng + Nein: PDF unverändert", bytes(w.checkpoint) == before and not w.modified)
+ASKED.clear()
+edit(("Text", "Text viel länger"), answer=QMessageBox.Yes)
+check("Eng + Ja: Zeile verkleinert, nichts überdeckt",
+      "Kurzer Text viel länger" in text() and {c[4] for c in chars()} == {max(c[4] for c in chars())}
+      and max(c[4] for c in chars()) < 12 and max(x[2] for x in page().get_text("words")) < 145,
+      (text(), {c[4] for c in chars()}))
+open_doc("tight3", tight)
+before = bytes(w.checkpoint)
+edit(("Text", "Text " + "sehr viel länger " * 6))
+check("Viel zu lang: nichts wird geändert", bytes(w.checkpoint) == before and not w.modified)
+
 print("\n== Nicht möglich: Rückfrage, nichts verändert ==")
-for name, fn, change, word in (("tight", tight, ("Text", "Text viel länger"), "Platz"),
-                               ("invisible", invisible, ("Texterkennung", "Erkennung"), "nicht genau"),
-                               ("twolines", helv, ("Monat. Die", "Jahr; so"), "eine Zeile")):
+for name, fn, change, word in (("invisible", invisible, ("Texterkennung", "Erkennung"), "nicht genau"),):
     open_doc(name, fn)
     before = bytes(w.checkpoint)
     edit(change, answer=QMessageBox.No)

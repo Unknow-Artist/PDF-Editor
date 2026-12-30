@@ -61,6 +61,9 @@ def _to_unicode(doc, xref):
             raise NotExact("font")
         if text:
             out.setdefault(text, []).append(code)
+            plain = unicodedata.normalize("NFKD", text)       # «ﬀ» als ein Zeichen liest die Engine als «ff»
+            if plain != text:
+                out.setdefault(plain, []).append(code)
 
     s = src.decode("latin-1")
     for block in re.findall(r"beginbfchar(.*?)endbfchar", s, re.S):
@@ -336,13 +339,33 @@ def _segment(line_chars, hit):
 
 def _occupied(page, strip, old_box):
     """Liegt im Streifen, in den die Zeile neu hineinwächst, schon etwas anderes? (Hintergründe zählen nicht.)"""
+    return bool(_obstacles(page, strip, old_box))
+
+
+def _obstacles(page, strip, old_box):
     probe = fz.Rect(strip.x0, strip.y0 + strip.height * 0.2, strip.x1, strip.y1 - strip.height * 0.2)
-    rects = [fz.Rect(w[:4]) for w in page.get_text("words")]
-    rects += [a.rect for a in page.annots()] + [w.rect for w in page.widgets()]
+    text = [fz.Rect(w[:4]) for w in page.get_text("words")]
+    text += [a.rect for a in page.annots()] + [w.rect for w in page.widgets()]
     background = [fz.Rect(i["bbox"]) for i in page.get_image_info()]
     background += [fz.Rect(d["rect"]) + (-0.5, -0.5, 0.5, 0.5) for d in page.get_drawings()]   # auch Linien
-    rects += [r for r in background if not r.contains(old_box | strip)]
-    return any(r.x0 < probe.x1 and r.x1 > probe.x0 and r.y0 < probe.y1 and r.y1 > probe.y0 for r in rects)
+    hit = lambda r, a: r.x0 < a.x1 and r.x1 > a.x0 and r.y0 < a.y1 and r.y1 > a.y0
+    # Bilder und Linien gegen den ganzen Streifen (eine Trennlinie zwischen zwei Zeilen zählt)
+    return [r for r in text if hit(r, probe)] + [r for r in background
+                                                 if not r.contains(old_box | strip) and hit(r, strip)]
+
+
+def _paragraph(ctx):
+    """Der Absatz um die Änderung: (Anfang, Ende im Dialogtext, Zeilen, läuft er im Fliesstext um?)."""
+    old, align = ctx["old"], ctx["align"]
+    p0 = old.rfind("\n", 0, ctx["first"]) + 1
+    p1 = old.find("\n", ctx["last"])
+    p1 = len(old) if p1 < 0 else p1
+    para = sorted({a["line"] for a in align[p0:p1] if a is not None})
+    soft = len(para) >= 3
+    if len(para) == 2:             # zwei ganze Sätze untereinander sind eher zwei Zeilen als ein Umbruch
+        head = "".join(a["c"] for a in align[p0:p1] if a is not None and a["line"] == para[0]).rstrip()
+        soft = not head.endswith((".", "!", "?", ":"))
+    return p0, p1, para, soft
 
 
 def _anchor_shift(block, li, delta):
@@ -430,6 +453,36 @@ def _new_char(ch, like, sub=None):
     return dict(like, c=ch, font=f, code=code, w=width, parts=None)
 
 
+def _make(text, like, substitute):
+    """Neue Zeichen im Format von `like`; reicht dessen Schrift nicht: das ganze Stück in der Ersatzschrift."""
+    style = (like["span"]["font"], tb._span_bold(like["span"]), tb._span_italic(like["span"]))
+    missing = "".join(dict.fromkeys(ch for ch in text if _new_char(ch, like) is None))
+    sub = None
+    if missing:
+        if substitute is None:
+            raise NotExact("chars", missing, style)
+        sub = substitute(*style[1:])
+    out = []
+    for ch in text:
+        n = _new_char(ch, like, sub)
+        if n is None:
+            raise NotExact("chars", missing, style)
+        n["added"] = True
+        out.append(n)
+    return out
+
+
+def _nat(c):
+    return c["w"] / 1000.0 * c["size"]
+
+
+def _spacing(row):
+    """Zusätzlicher Zeichenabstand einer Zeile (üblich 0)."""
+    gaps = sorted(b["x"] - a["x"] - _nat(a) for a, b in zip(row, row[1:]))
+    s = gaps[len(gaps) // 2] if gaps else 0.0
+    return s if abs(s) <= 0.3 * row[0]["size"] else 0.0
+
+
 def _layout(seg, index, first, last, text, substitute=None):
     """
     seg: Zeichen des Abschnitts (nach x); index: Stelle im Dialogtext -> Nummer in seg.
@@ -449,20 +502,7 @@ def _layout(seg, index, first, last, text, substitute=None):
         before = [index[i] for i in index if i < first]
         a = b = max(before) + 1 if before else 0
     like = seg[a] if a < b else seg[max(a - 1, 0)]
-    name = like["span"]["font"]
-    style = (name, tb._span_bold(like["span"]), tb._span_italic(like["span"]))
-    mid, missing = [], [ch for ch in text if _new_char(ch, like) is None]
-    sub = None
-    if missing:
-        if substitute is None:
-            raise NotExact("chars", "".join(dict.fromkeys(missing)), style)
-        sub = substitute(*style[1:])           # das neue Stück ganz in der Ersatzschrift (einheitliches Bild)
-    for ch in text:
-        n = _new_char(ch, like, sub)
-        if n is None:
-            raise NotExact("chars", "".join(dict.fromkeys(missing)), style)
-        n["added"] = True
-        mid.append(n)
+    mid = _make(text, like, substitute)
     out = [dict(c) for c in seg[:a]]        # (unveränderte Zeichen: ohne "added")
     x = seg[a]["x"] if a < len(seg) else seg[-1]["x"] + step[-1]
     for n in mid:
@@ -512,6 +552,13 @@ def _content(chars, to_pdf, inverse):
 
     for c in chars:
         if c["code"] is None:
+            continue
+        if c.get("parts") and len(c["c"]) > 1:        # Buchstabenverbindung: Klartext für Suche und Kopieren mitgeben
+            flush()
+            out.append("/Span <</ActualText <FEFF%s>>> BDC" % c["c"].encode("utf-16-be").hex().upper())
+            run.append(c)
+            flush()
+            out.append("EMC")
             continue
         if run and (c["font"] is not run[0]["font"] or c["size"] != run[0]["size"]
                     or c["color"] != run[0]["color"] or abs(c["y"] - run[0]["y"]) > 0.01):
@@ -658,15 +705,18 @@ def _same(a, b):
 
 
 # --------------------------------------------------------------------------
-def edit_line(doc, pno, rect, old, new, own=(), substitute=None):
+def edit_line(doc, pno, rect, old, new, own=(), substitute=None, shrink=False):
     """
     old/new: Text des Blocks, wie er im Dialog stand bzw. steht. Ändert die Seite; NotExact -> der Aufrufer muss den
     letzten Stand wiederherstellen. substitute(fett, kursiv) -> fz.Font: Ersatzschrift für fehlende Zeichen.
+    Passt der Text nicht in die Zeile, wird ab der Stelle im selben Absatz umbrochen, sofern dafür Platz frei ist.
+    shrink: stattdessen die Schrift dieser Zeile so weit verkleinern, dass sie passt (nur auf Wunsch).
+    Rückgabe: dict(wrapped=…, size=neue Grösse).
     """
     page = doc[pno]
     old, new = _plain(old), _plain(new)
     if old == new:
-        return
+        return dict(wrapped=False, size=0.0)
     ops = [o for o in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes() if o[0] != "equal"]
     first, last = min(o[1] for o in ops), max(o[2] for o in ops)
     end_new = len(new) - (len(old) - last)
@@ -683,28 +733,48 @@ def edit_line(doc, pno, rect, old, new, own=(), substitute=None):
     while 0 < last < len(old) and align[last] is not None and align[last - 1] is align[last]:
         last += 1
         end_new += 1
+    fonts, cache, done = _page_fonts(doc, page), {}, set()
+
+    def describe(cs):
+        for c in cs:
+            if id(c) not in done:
+                _describe(doc, fonts, cache, trace, c, pno)
+                done.add(id(c))
+    make = None if substitute is None else lambda b, i: SubFont(doc, page, substitute(b, i))
+    ctx = dict(page=page, block=block, chars=chars, align=align, old=old, new=new, first=first, last=last,
+               end_new=end_new, describe=describe, substitute=make)
+    try:
+        removed, new_chars, hide = _plan_line(ctx, shrink)
+        wrapped = False
+    except NotExact as ex:
+        if shrink or ex.reason not in ("space", "lines"):
+            raise
+        try:
+            removed, new_chars, hide = _plan_flow(ctx)
+        except NotExact as again:
+            raise again if again.reason in ("chars", "font") else ex
+        wrapped = True
+    _rewrite(doc, page, removed, new_chars, hide)
+    added = [c for c in new_chars if c.get("added")] or new_chars
+    return dict(wrapped=wrapped, size=float(added[0]["size"]) if added else 0.0)
+
+
+def _plan_line(ctx, shrink):
+    """Änderung innerhalb einer Zeile -> (zu entfernende Zeichen, neue Zeichen, Bereich)."""
+    page, block, chars, align, old = (ctx[k] for k in ("page", "block", "chars", "align", "old"))
+    first, last = ctx["first"], ctx["last"]
     touched = [c for c in align[first:last] if c is not None]
     if len({c["line"] for c in touched}) > 1:
         raise NotExact("lines")
     if None in align[first:last]:                   # ergänzter Abstand: steht so nicht auf der Seite
         raise NotExact("layout")
     if not touched:                                    # reines Einfügen: an das Zeichen davor (oder danach)
-        near = next((c for c in reversed(align[:first]) if c is not None), None)
-        if near is None or "\n" in old[align.index(near):first]:
-            near = next((c for c in align[first:] if c is not None), None)
-        if near is None:
-            raise NotExact("layout")
-        touched = [near]
-    if len({c["line"] for c in touched}) != 1:
-        raise NotExact("lines")
+        touched = [_near(ctx)]
     li = touched[0]["line"]
     seg = _segment([c for c in chars if c["line"] == li], touched)
-    fonts, cache = _page_fonts(doc, page), {}
-    for c in seg:
-        _describe(doc, fonts, cache, trace, c, pno)
+    ctx["describe"](seg)
     index = {i: k for i, a in enumerate(align) if a is not None for k, c in enumerate(seg) if c is a}
-    make = None if substitute is None else lambda b, i: SubFont(doc, page, substitute(b, i))
-    new_chars, delta = _layout(seg, index, first, last, new[first:end_new], make)
+    new_chars, delta = _layout(seg, index, first, last, ctx["new"][first:ctx["end_new"]], ctx["substitute"])
     old_box = fz.Rect()
     for c in seg:
         old_box |= c["bbox"]
@@ -713,33 +783,176 @@ def edit_line(doc, pno, rect, old, new, own=(), substitute=None):
         c["x"] += shift
     new_box = fz.Rect(old_box)
     if new_chars:
-        new_box.x0 = min(old_box.x0, new_chars[0]["x"])
-        end = new_chars[-1]["x"] + new_chars[-1]["w"] / 1000.0 * new_chars[-1]["size"]
-        new_box.x1 = max(old_box.x1, end)
-        # länger: nur in wirklich freien Platz (nie über Seitenrand, anderen Text, Linien oder Bilder)
-        start = new_chars[0]["x"]
-        if end > old_box.x1 + 0.5 and (end > max(block["rect"].x1, page.rect.width - 18) + 0.5 or _occupied(
-                page, fz.Rect(old_box.x1 + 0.5, old_box.y0, end, old_box.y1), old_box)):
-            raise NotExact("space")
+        soft = _paragraph(ctx)[3]
+
+        def fits(end):              # länger: nur in wirklich freien Platz (nie über Rand, Text, Linien oder Bilder)
+            # im Fliesstext gilt der Rand des Absatzes, sonst der freie Platz bis zum Seitenrand
+            right = block["rect"].x1 if soft else max(block["rect"].x1, page.rect.width - 18)
+            return end <= old_box.x1 + 0.5 or (end <= right + 0.5 and not _occupied(page, fz.Rect(old_box.x1 + 0.5, old_box.y0, end,
+                                                                               old_box.y1), old_box))
+        start, end = new_chars[0]["x"], new_chars[-1]["x"] + _nat(new_chars[-1])
+        if not fits(end):
+            if not shrink or shift:
+                raise NotExact("space")
+            for step in range(98, 59, -2):          # höchstens auf 60 % der bisherigen Grösse
+                f = step / 100.0
+                if fits(start + (end - start) * f):
+                    break
+            else:
+                raise NotExact("space")
+            for c in new_chars:
+                c.update(x=start + (c["x"] - start) * f, size=round(c["size"] * f, 2), scale=f)
+            end = start + (end - start) * f
         if start < old_box.x0 - 0.5 and (start < min(block["rect"].x0, 18) - 0.5 or _occupied(
                 page, fz.Rect(start, old_box.y0, old_box.x0 - 0.5, old_box.y1), old_box)):
             raise NotExact("space")
-    hide = fz.Rect(old_box | new_box) + (-2, -2, 2, 2)
+        new_box.x0, new_box.x1 = min(old_box.x0, start), max(old_box.x1, end)
+    return seg, new_chars, fz.Rect(old_box | new_box) + (-2, -2, 2, 2)
+
+
+def _near(ctx):
+    align, old, first = ctx["align"], ctx["old"], ctx["first"]
+    near = next((c for c in reversed(align[:first]) if c is not None), None)
+    if near is None or "\n" in old[align.index(near):first]:
+        near = next((c for c in align[first:] if c is not None), None)
+    if near is None:
+        raise NotExact("layout")
+    return near
+
+
+def _plan_flow(ctx):
+    """Ab dem geänderten Wort den Rest des Absatzes neu umbrechen (nur linksbündig, nur in freien Platz)."""
+    page, block, chars, align, old, new = (ctx[k] for k in ("page", "block", "chars", "align", "old", "new"))
+    first, last = ctx["first"], ctx["last"]
+    p0, p1, para, soft = _paragraph(ctx)
+    if "\t" in old[p0:p1]:                            # Tabstopps / Spalten: nicht umbrechen
+        raise NotExact("space")
+    touched = [c for c in align[first:last] if c is not None] or [_near(ctx)]
+    li = min(c["line"] for c in touched)
+    lend = para[-1]
+    rows = {k: sorted((c for c in chars if c["line"] == k), key=lambda c: c["x"]) for k in para}
+    for row in rows.values():                       # Spalten in einer Zeile: nicht umbrechen
+        if len(_segment(row, [row[0]])) != len(row):
+            raise NotExact("space")
+    lefts = [rows[k][0]["x"] for k in para[1:]]
+    if lefts and max(lefts) - min(lefts) > 1.0:        # zentriert, rechtsbündig, unregelmässig eingerückt
+        raise NotExact("space")
+    for k in range(li, lend + 1):
+        ctx["describe"](rows[k])
+    s = first                                          # Anfang des Wortes, in dem die Änderung beginnt
+    begin = next(i for i, a in enumerate(align) if a is not None and a["line"] == li)
+    while s > begin and old[s - 1] != " ":
+        s -= 1
+    # Zeichenfolge ab dort: vorhandene Zeichen, geänderte Stücke, Leerzeichen an den Zeilenübergängen
+    tail = new[s:p1 + len(new) - len(old)]
+    items, seen = [], set()
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old[s:p1], tail, autojunk=False).get_opcodes():
+        i1, i2 = i1 + s, i2 + s
+        like = next((a for a in align[i1:i2] if a is not None), None) \
+            or next((a for a in reversed(align[:i1]) if a is not None), None)
+        if tag == "equal":
+            for i in range(i1, i2):
+                c = align[i]
+                if c is None:
+                    before = next(a for a in reversed(align[:i]) if a is not None)
+                    items += _make(" ", before, ctx["substitute"])
+                elif id(c) not in seen:
+                    seen.add(id(c))
+                    items.append(c)
+        else:
+            items += _make(tail[j1:j2], like, ctx["substitute"])
+    size = rows[li][0]["size"]
+    spacing = _spacing(rows[li])
+    bases = [ln["base"] for ln in block["lines"]]
+    gap = bases[li] - bases[li - 1] if li > 0 and bases[li] - bases[li - 1] < 2.5 * size else 1.2 * size
+    if li + 1 <= lend:
+        gap = bases[li + 1] - bases[li]
+    if soft:
+        limit = max(block["lines"][k]["rect"].x1 for k in para) + 0.5
+    else:                                              # bis zum nächsten Inhalt rechts, höchstens Seitenrand
+        line_box = block["lines"][li]["rect"]
+        right = fz.Rect(line_box.x1 + 0.5, line_box.y0, page.rect.width - 18, line_box.y1)
+        near = [] if right.is_empty else _obstacles(page, right, line_box)
+        limit = min([r.x0 - 1 for r in near] + [page.rect.width - 18])
+    start_x = next((a["x"] for a in align[s:p1] if a is not None), None)
+    if start_x is None:                                # reines Anhängen am Ende
+        start_x = rows[li][-1]["x"] + _nat(rows[li][-1])
+    left = lefts[0] if lefts else rows[para[0]][0]["x"]
+
+    words, current = [], []                            # [(Leerzeichen davor, Wort)]
+    spaces = []
+    for c in items:
+        if c["c"] == " ":
+            if current:
+                words.append((spaces, current))
+                spaces, current = [], []
+            spaces.append(c)
+        else:
+            current.append(c)
+    words.append((spaces, current))
+    words = [w for w in words if w[1]]
+
+    def width(cs):
+        return sum(_nat(c) + spacing for c in cs)
+    out, x, y, line, on_line, stop = [], start_x, rows[li][0]["y"], li, 0, lend + 1
+    for n, (before, word) in enumerate(words):
+        lead = width(before) if (on_line or (line == li and s > begin)) else 0.0
+        if x + lead + width(word) - spacing > limit and (on_line or x > left + 0.5):
+            line += 1
+            y = rows[line][0]["y"] if line <= lend else y + gap
+            x = rows[line][0]["x"] if line <= lend else left
+            on_line, lead, before = 0, 0.0, []
+            # ab hier wie bisher? Dann die restlichen Zeilen stehen lassen
+            rest = [c for _b, w in words[n:] for c in w]
+            if line <= lend and word[0] is rows[line][0] and not any(c.get("added") for c in rest) \
+                    and all(c["line"] >= line for c in rest) \
+                    and len(rest) == sum(1 for k in range(line, lend + 1) for c in rows[k] if c["c"] != " "):
+                stop = line
+                break
+        if x + lead + width(word) - spacing > limit:
+            raise NotExact("space")                    # ein Wort ist breiter als die Zeile
+        for c in (before if lead else []) + word:
+            out.append(dict(c, x=x, y=y))
+            x += _nat(c) + spacing
+        on_line += 1
+    head = [dict(c) for c in rows[li] if c["x"] < start_x - 0.05]
+    removed = [c for k in range(li, stop) for c in rows[k]]
+    old_box = fz.Rect()
+    for c in removed:
+        old_box |= c["bbox"]
+    hide, previous = fz.Rect(old_box), rows[li][0]["y"]
+    for y_line in sorted({c["y"] for c in out}):
+        row = [c for c in out if c["y"] == y_line]
+        x0, x1 = row[0]["x"], row[-1]["x"] + _nat(row[-1])
+        k = next((k for k in range(li, lend + 1) if abs(rows[k][0]["y"] - y_line) < 0.1), None)
+        top = y_line - 0.8 * size if k is not None else previous + 0.3 * size     # neue Zeile: auch die Lücke
+        previous = y_line
+        box = fz.Rect(x0, top, x1, y_line + 0.25 * size)
+        hide |= box
+        free_from = x0 if k is None else rows[k][-1]["bbox"].x1 + 0.5
+        if x1 > free_from + 0.5 and (y_line + 0.25 * size > page.rect.height - 18 or _occupied(
+                page, fz.Rect(free_from, box.y0, x1, box.y1), old_box)):
+            raise NotExact("space")
+    return removed, head + out, hide + (-2, -2, 2, 2)
+
+
+def _rewrite(doc, page, removed_chars, new_chars, hide):
+    """Alte Zeichen entfernen, neue schreiben, Ergebnis prüfen."""
     picture = _picture(page, hide)
-    all_before = _all_chars(page)
-    removed = [(t, round(x, 1), round(y, 1)) for c in seg for t, x, y in c["parts"] if t.strip()]
+    removed = [(t, round(x, 1), round(y, 1)) for c in removed_chars for t, x, y in c["parts"] if t.strip()]
     keep = []
-    for item in all_before:
+    for item in _all_chars(page):
         for r in removed:
             if item[0] == r[0] and abs(item[1] - r[1]) <= 0.15 and abs(item[2] - r[2]) <= 0.15:
                 removed.remove(r)
                 break
         else:
             keep.append(item)
-    links = [ln for ln in page.get_links() if fz.Rect(ln["from"]).intersects(old_box)]
-    if new_chars or seg:
-        _replace(doc, page, seg, new_chars, {c["font"].xref: c["font"] for c in seg + new_chars}.values(),
-                 [_probe(c) for c in new_chars if c.get("added") and c["c"].strip()])
+    boxes = [c["bbox"] for c in removed_chars]
+    links = [ln for ln in page.get_links() if any(fz.Rect(ln["from"]).intersects(b) for b in boxes)]
+    _replace(doc, page, removed_chars, new_chars,
+             {c["font"].xref: c["font"] for c in removed_chars + new_chars}.values(),
+             [_probe(c) for c in new_chars if c.get("added") and c["c"].strip()])
     present = {a[0] for a in page.annot_xrefs()}          # die Schwärzungsfunktion entfernt Links auf der Zeile
     for ln in links:
         if ln.get("xref") not in present:
@@ -754,7 +967,7 @@ def _verify(page, keep, new_chars, picture, hide):
     for c in new_chars:
         if c.get("parts"):              # unverändertes Zeichen (evtl. verschoben), auch Buchstabenverbindungen
             x0 = c["parts"][0][1]
-            wanted += [(t, c["x"] + x - x0, y) for t, x, y in c["parts"]]
+            wanted += [(t, c["x"] + (x - x0) * c.get("scale", 1.0), c["y"]) for t, x, _y in c["parts"]]
         else:
             wanted.append((c["c"], c["x"], c["y"]))
     for ch, x, y in wanted:

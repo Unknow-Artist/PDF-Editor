@@ -1031,9 +1031,12 @@ class Service:
         marks = engine.suspend_marks(page)             # Schwärzungs-Markierungen hier NICHT anwenden
         spec = a.get("sub")
         sub = None if spec is None else lambda bold, italic: te.fontset(spec, bold, italic).primary
-        res = {"done": True, "reason": "", "chars": "", "font": "", "bold": False, "italic": False}
+        res = {"done": True, "reason": "", "chars": "", "font": "", "bold": False, "italic": False,
+               "wrapped": False, "size": 0.0}
         try:
-            tl.edit_line(self.need_doc(), pno, fz.Rect(a["rect"]), a["old"], a["new"], own=own, substitute=sub)
+            done = tl.edit_line(self.need_doc(), pno, fz.Rect(a["rect"]), a["old"], a["new"], own=own, substitute=sub,
+                                shrink=bool(a.get("shrink")))
+            res.update(wrapped=done["wrapped"], size=min(max(done["size"], 0.0), 1000.0))
         except Exception as ex:                        # auch Unerwartetes: nichts ändern, Grund melden
             self.rollback()
             reason = ex.reason if isinstance(ex, tl.NotExact) else "layout"

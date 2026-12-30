@@ -6779,6 +6779,8 @@ class MainWindow(QMainWindow):
             self.view.refresh_page(pno)
             return "" if r is None else theme.tr(LINE_REASONS[r[0]["reason"] or "layout"])
         self.view.show_image(pno, rgb_image(r[0], r[1]), r[0]["scale"], args["scale"])
+        if r[0]["wrapped"]:
+            note = (note + " " + theme.tr("Der Text wird ab dieser Stelle umbrochen.")).strip()
         return note
 
     def _beside(self, pno, rect):
@@ -6818,9 +6820,12 @@ class MainWindow(QMainWindow):
                     self, "Text bearbeiten", self._substitute_note(res, name) + "\n\n" + theme.tr("So übernehmen?"),
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) != QMessageBox.Yes:
                 return True
-            res = self.mutate("edit_line", sub=spec, **args)
+            args["sub"] = spec
+            res = self.mutate("edit_line", **args)
             if res is None:
                 return True
+        if not res["done"] and res["reason"] == "space":
+            return self._offer_smaller(args)
         if res["done"]:
             self.redacted = True
             self.statusBar().showMessage("Text geändert.", 5000)
@@ -6830,6 +6835,24 @@ class MainWindow(QMainWindow):
             why += " " + " ".join(res["chars"])
         v["why"] = why
         return False
+
+    def _offer_smaller(self, args):
+        """Kein Platz, auch nicht mit Umbruch: kleinere Schrift anbieten. Nie von selbst, nie etwas überdecken."""
+        r = self.call("preview_line", quiet=True, shrink=True, invert=False, scale=0.1,
+                      max_pixels=int(sec.MAX_RENDER_PIXELS), **args)
+        if r is None or not r[0]["done"]:
+            QMessageBox.information(self, "Text bearbeiten", theme.tr(
+                "Der neue Text passt an dieser Stelle nicht, ohne andere Inhalte zu überdecken. Bitte kürzen."))
+            return True
+        question = "%s\n\n%s %.1f pt" % (theme.tr("Der neue Text passt nicht, auch nicht mit Umbruch."), theme.tr(
+            "Die Schrift dieser Zeile verkleinern auf:"), r[0]["size"])
+        if QMessageBox.question(self, "Text bearbeiten", question, QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) == QMessageBox.Yes:
+            res = self.mutate("edit_line", shrink=True, **args)
+            if res is not None and res["done"]:
+                self.redacted = True
+                self.statusBar().showMessage("Text geändert.", 5000)
+        return True
 
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
@@ -6864,7 +6887,8 @@ class MainWindow(QMainWindow):
 
             def place(dlg, values):                    # Ausgangswerte merken, Dialog neben die Stelle
                 before.update(values)
-                self._beside(pno, blk["rect"])(dlg, values)
+                r = blk["rect"]                        # darunter Platz lassen: beim Umbruch kommen Zeilen dazu
+                self._beside(pno, geom.Rect(r.x0, r.y0, r.x1, r.y1 + 4 * info["size"]))(dlg, values)
             line = dict(place=place,
                         preview=lambda values: self._line_preview(pno, blk, values, before, shown))
         v = self._text_dialog("Textblock bearbeiten", "edit", segs=info["segs"], size=info["size"],
