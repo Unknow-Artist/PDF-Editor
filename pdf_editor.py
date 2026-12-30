@@ -14,6 +14,7 @@ Start:           python pdf_editor.py [datei.pdf]
 """
 import datetime
 import math
+import difflib
 import os
 import re
 import sys
@@ -109,8 +110,8 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--selftest
 
 import html                                                # noqa: E402
 from PySide6.QtCore import (Qt, QItemSelectionModel, QLibraryInfo, QLocale, QPoint, QPointF, QRect, QRectF,  # noqa: E402
-                            QEvent, QSettings, QSize, QTimer, QTranslator, Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QFont, QIcon, QImage,  # noqa: E402
+                            QEvent, QMimeData, QObject, QSettings, QSize, QTimer, QTranslator, Signal)
+from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QDrag, QFont, QIcon, QImage,  # noqa: E402
                            QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
                            QTextCharFormat, QTransform, QGuiApplication)
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene,  # noqa: E402
@@ -118,13 +119,14 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsPixm
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QSpinBox,
                                QSplitter, QTabWidget, QToolBar, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QProgressDialog,
-                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect, QLayout)
+                               QFrame, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QButtonGroup, QStackedWidget, QComboBox, QSizePolicy, QScrollBar, QAbstractSpinBox, QStatusBar, QGraphicsOpacityEffect, QLayout)
 
 import client as svcmod                                    # noqa: E402
 import fonts                                               # noqa: E402
 import protectedview as pv                                 # noqa: E402  (ab 2.0.2: geschützte Ansicht)
 import protocol                                            # noqa: E402
 import geom                                                # noqa: E402
+import keymap                                              # noqa: E402
 import sandbox                                             # noqa: E402
 import secstate                                            # noqa: E402
 import clipimg                                             # noqa: E402
@@ -169,6 +171,13 @@ def _setting_float(settings, key, default, lo, hi):
 def _setting_color(settings, key, default):
     v = settings.value(key, default)
     return v if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
+
+
+def dark_page_color(c):
+    """Farbe, wie sie auf der dunkel dargestellten Seite erscheint (Helligkeit umgekehrt, Farbton bleibt)."""
+    c = QColor(c)
+    h, s, l, _a = c.getHslF()
+    return QColor.fromHslF(max(h, 0.0), s, (0x1b + (1.0 - l) * (0xe6 - 0x1b)) / 255.0)
 
 
 def qcolor_to_pdf(c):
@@ -280,16 +289,24 @@ class InlineTextEdit(RichEdit):
         self.setAcceptRichText(False)
         self.document().setDocumentMargin(self.MARGIN)
         self._own_tabs = True                  # Tabstopps folgen Schriftgrösse und Zoom (reposition)
-        r, g, b = (int(round(c * 255)) for c in self.color[:3])
         # ab 2.1.0: Rahmen selbst gezeichnet (paintEvent) – gleichmässige Punkte, eckig, pixelgenau; der
         # Stylesheet-Rahmen «dashed» wurde unter Windows unsauber und mit runden Ecken gezeichnet
-        self.setStyleSheet("QTextEdit { background: rgba(255,255,255,140); color: rgb(%d,%d,%d); "
-                           "border: none; padding: 0px; margin: 0px; }" % (r, g, b))
+        self.apply_colors()
         self.setToolTip("Direkt tippen · Enter = neue Zeile · Klick daneben oder Esc = fertig · "
                         "Strg+B/I = fett/kursiv · x^2, a_n = hoch/tief · Doppelklick auf das Feld = Schrift, "
                         "Grösse, Farbe")
         self.document().contentsChanged.connect(self._fit)
         self.reposition()
+
+    def apply_colors(self):
+        """Schreibfeld passend zur Seite: auf dunkel dargestellter Seite dunkler Grund und umgerechnete Schrift.
+        Gespeichert wird immer die gewählte Farbe (self.color)."""
+        color = QColor(*(int(round(c * 255)) for c in self.color[:3]))
+        back = "rgba(255,255,255,140)"
+        if self.win.night_pages:
+            color, back = dark_page_color(color), "rgba(30,30,30,230)"
+        self.setStyleSheet("QTextEdit { background: %s; color: %s; border: none; padding: 0px; margin: 0px; }"
+                           % (back, color.name()))
 
     def qfont(self):
         fam = STD_QT_FAMILIES.get(self.font_spec.get("family"), self.font_spec.get("name") or "Arial")
@@ -434,11 +451,12 @@ class DocModel:
 
 class PageInfo:
     """Gelesene Inhalte einer Seite (Wörter, Textblöcke, Objekte, Anmerkungen, Felder, Markierungen)."""
-    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head", "text_status")
+    __slots__ = ("words", "blocks", "objects", "annots", "widgets", "marks", "text_head", "text_status", "tilted")
 
     def __init__(self, r):
         self.words = r["words"]
         self.text_status = r.get("text_status", "ok")
+        self.tilted = [geom.Rect(x) for x in r.get("tilted", [])]
         self.blocks = [{"rect": geom.Rect(b["rect"]), "span_rects": [geom.Rect(x) for x in b["span_rects"]],
                         "n_lines": b["n_lines"], "info": b["info"]} for b in r["blocks"]]
         self.objects = []
@@ -583,11 +601,47 @@ TOOLS = [
      "Radierer: Auf eine Markierung, Notiz, Zeichnung, Stempel oder ein Formularfeld klicken."),
 ]
 TOOL_HINTS = {t[0]: t[4] for t in TOOLS}
+# «Text bearbeiten»: Gründe, warum ein Absatz nicht genau bearbeitet werden kann (Kennung vom PDF-Dienst)
+EDIT_HINTS = {"rotated": "Dieser Text ist gedreht und kann nicht genau bearbeitet werden.",
+              "justified": "Dieser Absatz ist im Blocksatz und kann nicht genau bearbeitet werden.",
+              "encoding": "Die Schrift dieses Textes ist ungewöhnlich kodiert. Er kann nicht genau bearbeitet werden."}
+LINE_REASONS = {"lines": "Die Änderung betrifft mehr als eine Zeile und kann noch nicht genau bearbeitet werden.",
+                "font": "Die Schrift dieser Zeile lässt sich nicht wiederverwenden.",
+                "chars": "Diese Zeichen fehlen in der Schrift des PDFs:",
+                "space": "Der neue Text hat in dieser Zeile keinen Platz.",
+                "layout": "Diese Stelle kann nicht genau bearbeitet werden."}
+
+
+def only_text_changed(v):
+    """Wurde im Dialog nur Text geändert (keine Grösse, Schrift, Farbe, Ausrichtung oder Auszeichnung)?"""
+    a = v.get("before")
+    if not a or v["deleted"] or not v["text"].strip() or a["text"] == v["text"] \
+            or any(v[k] != a[k] for k in ("size", "font", "color", "align")):
+        return False
+    old, new = ([tuple(s[1:4]) for s in segs for _ch in s[0]] for segs in (a["segs"], v["segs"]))
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a["text"], v["text"], autojunk=False).get_opcodes():
+        if tag == "equal":
+            if old[i1:i2] != new[j1:j2]:
+                return False
+        elif any(f not in old[max(i1 - 1, 0):i2 + 1] for f in new[j1:j2]):     # Format der Einfügestelle
+            return False
+    return True
+
+
+TOOL_IDS = {t[0]: cid for t, cid in zip(TOOLS, keymap.IDS)}      # keymap führt die Werkzeuge in derselben Reihenfolge
 
 MARK_COLORS = [("Gelb", "#ffeb3b"), ("Grün", "#7ee07e"), ("Blau", "#7cc4ff"),
                ("Pink", "#ff8ad8"), ("Orange", "#ffb74d"), ("Rot", "#ff6b6b")]
 PEN_COLORS = [("Rot", "#d32f2f"), ("Blau", "#1a4fd6"), ("Schwarz", "#000000"),
               ("Grün", "#2e7d32"), ("Orange", "#ef6c00"), ("Violett", "#7b1fa2")]
+
+def _tr_reason(reason):
+    """Grund der geschützten Ansicht übersetzen; bei «Aktive Inhalte erkannt: a, b» auch die einzelnen Arten."""
+    head, sep, kinds = reason.partition("(werden nicht ausgeführt): ")
+    if not sep or theme.LANG == "de":
+        return theme.tr(reason)
+    return theme.tr(head + sep + "%s").replace("%s", "") + ", ".join(theme.tr_report(k) for k in kinds.split(", "))
+
 
 ANNOT_NAMES = {
     A_HIGHLIGHT: "Markierung", A_UNDERLINE: "Unterstrichen", A_STRIKE_OUT: "Durchgestrichen",
@@ -654,8 +708,11 @@ class PdfView(QGraphicsView):
             r = QRectF(x, y, w, h)
             sh = sc.addRect(r.translated(3, 3), QPen(Qt.NoPen), QBrush(QColor(0, 0, 0, 80)))
             sh.setZValue(-2)
-            bk = sc.addRect(r, QPen(Qt.NoPen), QBrush(QColor("#2b2b2b") if self.win.night_pages else Qt.white))
+            bk = sc.addRect(r, QPen(Qt.NoPen), QBrush(QColor("#1e1e1e") if self.win.night_pages else Qt.white))
             bk.setZValue(-1)
+            if self.win.night_pages:            # Seitenrand: hebt die dunkle Seite vom Hintergrund ab
+                edge = sc.addRect(r, QPen(QColor("#6b6f75"), 0), QBrush(Qt.NoBrush))
+                edge.setZValue(1)
             item = QGraphicsPixmapItem()
             item.setPos(x, y)
             item.setTransformationMode(Qt.SmoothTransformation)
@@ -715,8 +772,11 @@ class PdfView(QGraphicsView):
             self.win.statusBar().showMessage("Seite %d konnte nicht angezeigt werden (beschädigter Inhalt)."
                                              % (pno + 1), 6000)
             return
+        self.show_image(pno, img, scale, want)
+
+    def show_image(self, pno, img, scale, want):
         qp = QPixmap.fromImage(img)
-        qp.setDevicePixelRatio(dpr * scale / want)   # gleiche Anzeigegrösse, ggf. geringere Schärfe
+        qp.setDevicePixelRatio(self.devicePixelRatioF() * scale / want)  # gleiche Grösse, ggf. geringere Schärfe
         self.items[pno].setPixmap(qp)
         self.draw_marks(pno)
 
@@ -827,6 +887,8 @@ class PdfView(QGraphicsView):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        if getattr(self.win, "night_overlay", None) is not None:
+            self.win._update_night_hint()
         self.schedule_render()
 
     # ---------- Overlays ----------
@@ -1108,8 +1170,8 @@ class PdfView(QGraphicsView):
             if not sel:
                 self.hover_glow(self.to_scene(pno, obj.rect))
             edit = "Doppelklick = bearbeiten · " if obj.editable else ""
-            self.setToolTip("%s: Klick = auswählen (Entf = löschen) · %sziehen = verschieben%s"
-                            % (obj.label, edit, " · Rand/Ecke = Grösse" if sel else "")
+            self.setToolTip(keymap.fix(theme.tr("%s: Klick = auswählen (Entf = löschen) · %sziehen = verschieben%s"
+                            % (obj.label, edit, " · Rand/Ecke = Grösse" if sel else "")))
                             if handle == "move" else "Ziehen = Grösse ändern")
         elif t == T_EDIT:
             self.setToolTip("")
@@ -1231,6 +1293,263 @@ class PdfView(QGraphicsView):
 # --------------------------------------------------------------------------
 # Seitenleiste (Miniaturen) mit Drag & Drop
 # --------------------------------------------------------------------------
+THUMB_MIN, THUMB_MAX = 60, 400        # Breite der Seitenvorschau in Bildschirmpunkten
+THUMB_H_ROLE = Qt.UserRole + 1
+THUMB_CACHE = 120                     # höchstens so viele Vorschaubilder im Speicher
+PILL_TW = 60                          # Standardbreite der Vorschau in den Pillen-Kacheln (Kachel 76 px)
+SIDEBAR_W = 280                       # Standardbreite der Seitenleiste
+
+
+def thumb_clamp(w):
+    return int(max(THUMB_MIN, min(THUMB_MAX, w)))
+
+
+def thumb_height(w, aspect):
+    """Vorschauhöhe zum Seitenverhältnis (Höhe/Breite); extreme Formate begrenzt."""
+    return max(8, int(round(w * min(2.5, max(0.05, aspect)))))
+
+
+class PageTile(QPushButton):
+    """Kachel der schwebenden Seiten-Leiste (Limette, Rosa): Seitenbild mit kleiner Seitenzahl darunter."""
+    PAD = 8
+
+    def __init__(self, number, parent=None):
+        super().__init__(parent)
+        self.number, self.image, self.aspect, self.night, self.tw = number, None, 1.414, False, PILL_TW
+        self.setObjectName("pageTile")
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAccessibleName(str(number))
+
+    def mousePressEvent(self, e):
+        self._press = e.position().toPoint() if e.button() == Qt.LeftButton else None
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        start = getattr(self, "_press", None)
+        if start is not None and e.buttons() & Qt.LeftButton and \
+                (e.position().toPoint() - start).manhattanLength() >= QApplication.startDragDistance():
+            self._press = None
+            self.setDown(False)                     # gezogen ist nicht geklickt
+            self.window()._drag_tiles(self.number - 1)
+            return
+        super().mouseMoveEvent(e)
+
+    def contextMenuEvent(self, e):
+        self.window()._page_menu(self.number - 1, e.globalPos())
+
+    def set_geometry_for(self, tw, aspect):
+        self.tw, self.aspect = tw, aspect
+        self.setFixedSize(tw + 2 * self.PAD, thumb_height(tw, aspect) + 2 * self.PAD + 16)
+        self.update()
+
+    def set_image(self, img, night):
+        self.image, self.night = img, night
+        self.update()
+
+    def image_rect(self):
+        h = thumb_height(self.tw, self.aspect)
+        r = QRect(self.PAD, self.PAD, self.tw, h)
+        if self.image is not None and not self.image.isNull():
+            s = self.image.size().scaled(self.tw, h, Qt.KeepAspectRatio)
+            r = QRect(self.PAD + (self.tw - s.width()) // 2, self.PAD + (h - s.height()) // 2, s.width(), s.height())
+        return r
+
+    def paintEvent(self, e):
+        super().paintEvent(e)                          # Grund und Rahmen aus dem Stylesheet (aktiv: Akzentfarbe)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = self.image_rect()
+        if self.image is not None and not self.image.isNull():
+            p.drawImage(r, self.image)
+        else:
+            p.fillRect(r, QColor("#1e1e1e" if self.night else "#ffffff"))
+        p.setPen(QPen(QColor("#9aa0a6"), 1))
+        p.drawRect(r.adjusted(0, 0, -1, -1))
+        f = p.font()
+        f.setPixelSize(12)
+        f.setBold(True)
+        p.setFont(f)
+        cur = bool(self.property("current"))
+        p.setPen(QColor(theme.COLORS.get("accent_text" if cur else "text", "#000000")))
+        p.drawText(QRect(0, self.height() - self.PAD - 14, self.width(), 16), Qt.AlignCenter, str(self.number))
+        p.end()
+
+
+class PillGrip(QWidget):
+    """Griff am rechten Rand der schwebenden Seiten-Leiste: ziehen = Breite, Doppelklick = Standard."""
+
+    def __init__(self, parent, win):
+        super().__init__(parent)
+        self.win, self._start = win, None
+        self.setCursor(Qt.SizeHorCursor)
+        self.setAttribute(Qt.WA_Hover)
+
+    def paintEvent(self, e):
+        if self.underMouse() or self._start is not None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.COLORS.get("muted", "#808080")))
+            p.drawRoundedRect(QRect(self.width() // 2 - 2, self.height() // 2 - 24, 4, 48), 2, 2)
+            p.end()
+
+    def enterEvent(self, e):
+        self.update()
+
+    def leaveEvent(self, e):
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._start = (e.globalPosition().x(), self.win.pill_width_shown())
+
+    def mouseMoveEvent(self, e):
+        if self._start is not None:
+            self.win.set_pill_width(self._start[1] + int(e.globalPosition().x() - self._start[0]), save=False)
+
+    def mouseReleaseEvent(self, e):
+        if self._start is not None:
+            self._start = None
+            self.win.set_pill_width(self.win.pill_tw)
+            self.update()
+
+    def mouseDoubleClickEvent(self, e):
+        self._start = None
+        self.win.set_pill_width(PILL_TW)
+
+
+TILE_MIME = "application/x-pdfeditor-seite"
+
+
+class PillBox(QFrame):
+    """Schwebende Seiten-Box (Limette, Rosa): nimmt gezogene Kacheln und PDF-Dateien an."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.setAcceptDrops(True)
+
+    def _own_tile(self, e):
+        src = e.source()
+        return isinstance(src, PageTile) and src.window() is self.win
+
+    def dragEnterEvent(self, e):
+        if self._own_tile(e) or ThumbList._pdf_paths(e):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        self.dragEnterEvent(e)
+        bar = self.win.cw["pagescroll"].verticalScrollBar()     # am Rand weiterrollen
+        y = e.position().y()
+        if y < 36:
+            bar.setValue(bar.value() - 24)
+        elif y > self.height() - 72:
+            bar.setValue(bar.value() + 24)
+
+    def dropEvent(self, e):
+        row = self.win._pill_row(self.mapToGlobal(e.position().toPoint()))
+        if self._own_tile(e):
+            e.acceptProposedAction()
+            self.win._drop_pages(row)
+            return
+        paths = ThumbList._pdf_paths(e)
+        if paths:
+            e.acceptProposedAction()
+            self.win.thumbs.filesDropped.emit(paths, row)
+
+    def contextMenuEvent(self, e):
+        self.win._page_menu(None, e.globalPos())
+
+
+class FlyoutWatch(QObject):
+    """Schliesst das Feld «Lesezeichen/Kommentare» bei Esc und Klick daneben; Enter springt zum Eintrag."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t not in (QEvent.MouseButtonPress, QEvent.ShortcutOverride, QEvent.KeyPress):
+            return False
+        win = self.win
+        if not isinstance(obj, QWidget) or obj.window() is not win:     # Menüs und Dialoge bleiben unberührt
+            return False
+        fly = win.cw.get("fly")
+        if fly is None:
+            return False
+        if t == QEvent.MouseButtonPress:
+            if not (obj is fly or fly.isAncestorOf(obj) or obj in win.cw["flybtns"].values()):
+                win._close_flyout()
+            return False
+        if ev.key() == Qt.Key_Escape:
+            if t == QEvent.ShortcutOverride:
+                ev.accept()                          # Esc gehört jetzt dem Feld, nicht «Auswahl aufheben»
+                return True
+            win._close_flyout()
+            return True
+        if t == QEvent.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if obj is win.bookmarks and win.bookmarks.currentItem() is not None:
+                win._bookmark_clicked(win.bookmarks.currentItem())
+                return True
+            if obj is win.comments and win.comments.currentItem() is not None:
+                win._comment_clicked(win.comments.currentItem())
+                return True
+        return False
+
+
+class FlyButton(QToolButton):
+    """Knopf unten in der Seiten-Box: Lesezeichen (1) bzw. Sprechblase (2), in der Textfarbe gezeichnet."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+
+    def paintEvent(self, e):
+        super().paintEvent(e)                       # Grund und «gedrückt» aus dem Stylesheet
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = theme.COLORS.get("checked_text" if self.isChecked() else "text", "#202020")
+        p.setPen(QPen(QColor(color), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.translate(self.width() / 2, self.height() / 2)
+        path = QPainterPath()
+        if self.kind == 1:
+            path.moveTo(-5, -8)
+            path.lineTo(5, -8)
+            path.lineTo(5, 8)
+            path.lineTo(0, 3.5)
+            path.lineTo(-5, 8)
+            path.closeSubpath()
+        else:
+            path.addRoundedRect(QRectF(-8, -7, 16, 11), 3, 3)
+            path.moveTo(-3.5, 4)
+            path.lineTo(-5, 8)
+            path.lineTo(1, 4)
+        p.drawPath(path)
+
+
+class PillScroll(QScrollBar):
+    """Schmaler Rollbalken über dem rechten Rand der Seiten-Box: er nimmt den Kacheln keinen Platz weg."""
+
+    def __init__(self, parent, area):
+        super().__init__(Qt.Vertical, parent)
+        self.src = area.verticalScrollBar()
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollBar:vertical { background: transparent; width: 5px; margin: 0; }"
+                           "QScrollBar::handle { border-radius: 2px; }")
+        self.src.rangeChanged.connect(self.follow)
+        self.src.valueChanged.connect(self.setValue)
+        self.valueChanged.connect(self.src.setValue)
+        self.follow()
+
+    def follow(self, *_):
+        self.setRange(self.src.minimum(), self.src.maximum())
+        self.setPageStep(self.src.pageStep())
+        self.setSingleStep(self.src.singleStep())
+        self.setValue(self.src.value())
+        self.setVisible(self.src.maximum() > self.src.minimum())
+
+
 class ThumbDelegate(QStyledItemDelegate):
     """Zeichnet die Seiten-Miniatur; die Auswahl umrahmt nur die Seite, nicht die ganze Zeile."""
     def __init__(self, view):
@@ -1240,9 +1559,9 @@ class ThumbDelegate(QStyledItemDelegate):
     def paint(self, p, opt, index):
         icon = index.data(Qt.DecorationRole)
         r = opt.rect
-        sz = self.view.iconSize()
-        x = r.x() + (r.width() - sz.width()) // 2
-        box = QRect(x - 6, r.y() + 2, sz.width() + 12, sz.height() + 10)
+        w, h = self.view.tw, (index.data(THUMB_H_ROLE) or self.view.tw) + 20
+        x = r.x() + (r.width() - w) // 2
+        box = QRect(x - 6, r.y() + 2, w + 12, h + 10)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         if opt.state & QStyle.State_Selected:
@@ -1254,21 +1573,23 @@ class ThumbDelegate(QStyledItemDelegate):
             p.setPen(Qt.NoPen)
             p.drawRoundedRect(box, 6, 6)
         if isinstance(icon, QIcon):
-            icon.paint(p, QRect(x, r.y() + 7, sz.width(), sz.height()))
+            icon.paint(p, QRect(x, r.y() + 7, w, h))
         p.restore()
 
 
 class ThumbList(QListWidget):
     orderChanged = Signal()
     filesDropped = Signal(list, int)
-    THUMB_W, THUMB_H = 118, 150
+    MARGIN = 18                        # Rand links und rechts neben der Vorschau
+    night = False                      # Seiten dunkel: auch der Platzhalter ist dunkel (kein weisses Aufblitzen)
+    widthChanged = Signal()
 
     def __init__(self):
         super().__init__()
+        self.tw = 118                  # aktuelle Vorschaubreite (aus der Breite der Leiste berechnet)
         self.setViewMode(QListWidget.ListMode)
-        self.setIconSize(QSize(self.THUMB_W, self.THUMB_H + 20))
-        self.setUniformItemSizes(True)
-        self.setGridSize(QSize(self.THUMB_W + 22, self.THUMB_H + 36))   # Auswahlrahmen nur um die Seite
+        self.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self.setMouseTracking(True)
         self.setSpacing(3)
         self.setSelectionMode(QListWidget.ExtendedSelection)
         self.setDragDropMode(QListWidget.InternalMove)
@@ -1288,6 +1609,33 @@ class ThumbList(QListWidget):
         (Qt verschiebt nur das alte Bild und zeichnet bloss den neu sichtbaren Streifen)."""
         super().scrollContentsBy(dx, dy)
         self.viewport().update()
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        self.viewport().update()       # ganze Kachel neu zeichnen: kein Rest der Markierung zwischen zwei Seiten
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.viewport().update()
+
+    def selectionChanged(self, selected, deselected):
+        super().selectionChanged(selected, deselected)
+        self.viewport().update()
+
+    def width_for_list(self):
+        sb = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        return thumb_clamp(self.width() - sb - 2 * self.MARGIN)     # unabhängig davon, ob der Rollbalken da ist
+
+    def size_item(self, it, aspect):
+        h = thumb_height(self.tw, aspect)
+        it.setData(THUMB_H_ROLE, h)
+        it.setSizeHint(QSize(self.tw + 14, h + 36))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.width_for_list() != self.tw:
+            self.tw = self.width_for_list()
+            self.widthChanged.emit()
 
     @staticmethod
     def _pdf_paths(e):
@@ -1324,21 +1672,23 @@ class ThumbList(QListWidget):
         e.acceptProposedAction()
         self.filesDropped.emit(paths, row)
 
-    def make_icon(self, img, number):
-        W, H = self.THUMB_W, self.THUMB_H
-        pm = QPixmap(W, H + 20)
+    def make_icon(self, img, number, aspect=1.414):
+        W, H = self.tw, thumb_height(self.tw, aspect)
+        dpr = max(1.0, self.devicePixelRatioF())
+        pm = QPixmap(int(W * dpr), int((H + 20) * dpr))
+        pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         if img is not None:
-            sc = img.scaled(W - 4, H - 4, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            x, y = (W - sc.width()) // 2, (H - sc.height()) // 2
-            p.fillRect(x + 2, y + 2, sc.width(), sc.height(), QColor(0, 0, 0, 60))
-            p.drawImage(x, y, sc)
+            s = img.size().scaled(W - 4, max(4, H - 4), Qt.KeepAspectRatio)
+            x, y = (W - s.width()) // 2, (H - s.height()) // 2
+            p.fillRect(x + 2, y + 2, s.width(), s.height(), QColor(0, 0, 0, 60))
+            p.drawImage(QRect(x, y, s.width(), s.height()), img)
             p.setPen(QPen(QColor("#9aa0a6"), 1))
-            p.drawRect(x, y, sc.width() - 1, sc.height() - 1)
+            p.drawRect(x, y, s.width() - 1, s.height() - 1)
         else:
-            p.fillRect(14, 6, W - 28, H - 12, QColor("#f7f7f7"))
+            p.fillRect(2, 2, W - 4, max(4, H - 4), QColor("#1e1e1e" if self.night else "#f7f7f7"))
         f = QFont()
         f.setPointSize(9)
         p.setFont(f)
@@ -1431,6 +1781,10 @@ class ActionButton(QToolButton):
                     a = m
                     break
         glyph, label = split_icon_text(a.iconText())
+        if self._key is not None:                   # Knopf mit Tastenbuchstabe: nur einzelne Tasten anzeigen
+            seq = self._a.shortcut().toString()
+            self._key = seq if len(seq) == 1 else ""
+            self.update()
         self.setEnabled(self._a.isEnabled())
         self.setToolTip(a.toolTip())
         if self._a.isCheckable():
@@ -1636,7 +1990,7 @@ class ElidedStatusBar(QStatusBar):
         self._timer.timeout.connect(self.clearMessage)
 
     def showMessage(self, text, timeout=0):
-        self._full = theme.tr(text)
+        self._full = keymap.fix(theme.tr(text))
         self._timer.stop()
         if timeout > 0:
             self._timer.start(timeout)
@@ -1709,7 +2063,7 @@ class CmdField(QFrame):
         lay.addWidget(self.icon)
         self.ph = QLabel("Suchen / Befehl")
         lay.addWidget(self.ph, 1)
-        self.hint = QLabel("Strg+K")
+        self.hint = QLabel(keymap.text("app.command"))
         lay.addWidget(self.hint)
         self.ov = CmdOpen(win)
         self.edit = self.ov.edit
@@ -1747,11 +2101,14 @@ class CmdField(QFrame):
         lay.setSpacing(0 if small else 8)
         self.icon.setFixedWidth(self.wc - 2 if small else 18)       # Lupe genau mittig im runden Knopf (Höhe − 2 × 1 px Rand)
         self.ph.setText(tr_text("Suchen / Befehl"))
-        self.hint.setText(tr_text("Strg+K"))
+        self.relabel()
         self.ov.hint.setText(tr_text("Esc"))
         self.edit.setPlaceholderText(tr_text("Im Dokument suchen …" if self.mode == "doc" else "Befehl eingeben …"))
-        self.setToolTip(tr_text("Im Dokument suchen und Befehle") + " (" + tr_text("Strg+F") + " / "
-                        + tr_text("Strg+K") + ")")
+
+    def relabel(self):
+        self.hint.setText(keymap.text("app.command"))
+        keys = " / ".join(k for k in (keymap.text("edit.find"), keymap.text("app.command")) if k)
+        self.setToolTip(tr_text("Im Dokument suchen und Befehle") + (" (%s)" % keys if keys else ""))
 
     def _text_changed(self, text):
         if self.active:
@@ -1927,7 +2284,7 @@ class CommandPalette(QFrame):
         for a in self.win.tool_actions.values():
             if id(a) not in seen:
                 seen.add(id(a))
-                out.append((a.text().replace("&", ""), a))
+                out.append((a.text().replace("&&", "&"), a))
         return out
 
     def fill(self, text):
@@ -2123,7 +2480,10 @@ class MainWindow(QMainWindow):
         self.active_info = {}                 # aktive Inhalte der geöffneten PDF (Prüfprozess)
         self.disk_fp = None                   # Fingerabdruck der Datei beim Öffnen/Speichern
         self.undo_note_shown = False
-        self.night_pages = self.settings.value("night_pages", "false") == "true"
+        # Dunkle Seiten folgen dem Farbmodus; Schalter «im dunklen Modus abdunkeln» (Standard EIN). Der frühere Wert
+        # «night_pages» wird bewusst nicht übernommen.
+        self.dark_pages = str(self.settings.value("dark_pages", "true")).lower() != "false"
+        self.night_pages = False                    # Wirkung: Schalter UND dunkler Farbmodus (apply_theme)
         self.redact_hint_shown = False
         self._thumb_queue = []
         self._comments_dirty = True
@@ -2151,7 +2511,7 @@ class MainWindow(QMainWindow):
         self.sidebar_strip = QToolButton()           # schmaler Streifen zum Wiederausklappen
         self.sidebar_strip.setObjectName("sideStrip")
         self.sidebar_strip.setText("▶")
-        self.sidebar_strip.setToolTip("Seitenleiste ausklappen (F4)")
+        self.sidebar_strip.setToolTip(self._kt("Seitenleiste ausklappen (F4)"))
         self.sidebar_strip.setFixedWidth(18)
         self.sidebar_strip.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         self.sidebar_strip.clicked.connect(lambda: self._toggle_sidebar(True))
@@ -2187,7 +2547,7 @@ class MainWindow(QMainWindow):
         split.addWidget(self.props_host)
         self.props_host.hide()
         split.setStretchFactor(1, 1)
-        split.setSizes([280, 1100, 260])
+        split.setSizes([int(_setting_float(self.settings, "sidebar_width", SIDEBAR_W, 180, 460)), 1100, 260])
         split.setCollapsible(0, False)              # Seitenleiste lässt sich nicht auf 0 px zuziehen
         split.setHandleWidth(6)
         self.main_split = split
@@ -2217,7 +2577,19 @@ class MainWindow(QMainWindow):
 
         self._thumb_timer = QTimer(self)
         self._thumb_timer.timeout.connect(self._render_next_thumb)
+        self.thumb_imgs = {}                       # Seite -> Vorschaubild (für Liste und Kacheln, nur sichtbare/nahe)
+        self._thumb_later = QTimer(self)           # nach Ziehen oder Blättern in der Leiste: passend neu erzeugen
+        self._thumb_later.setSingleShot(True)
+        self._thumb_later.timeout.connect(self._queue_thumbs)
+        self._side_viewports = ()
+        self._pill_box = str(self.settings.value("pill_box_visible", "true")).lower() != "false"   # F4 in Limette/Rosa
+        self._fly_kind = 0                         # 1 = Lesezeichen, 2 = Kommentare (schwebendes Feld)
+        self._fly_watch = FlyoutWatch(self)
+        self.pill_tw = thumb_clamp(_setting_float(self.settings, "pill_thumb_width", PILL_TW, 1, 10000))
+        self.side_width = int(_setting_float(self.settings, "sidebar_width", SIDEBAR_W, 180, 460))
 
+        keymap.load(self.settings)
+        self.commands = {}
         self._build_actions()
         if theme.LANG != "de":                    # Knöpfe mit Standardaktion übernehmen deren «iconText»: auch den übersetzen
             from PySide6.QtGui import QAction
@@ -2230,6 +2602,16 @@ class MainWindow(QMainWindow):
             self.sidebar_strip.setVisible(True)
             self.a_sidebar.setChecked(False)
             self._side_user = False
+        self.thumbs.widthChanged.connect(self._thumbs_resized)
+        self.thumbs.verticalScrollBar().valueChanged.connect(lambda _: self._thumb_later.start(150))
+        self.sidebar.currentChanged.connect(lambda _: self._thumb_later.start(150))
+        self.comments.setResizeMode(QListWidget.Adjust)           # mehr Breite = mehr Text je Zeile
+        self._side_viewports = (self.thumbs.viewport(), self.bookmarks.viewport(), self.comments.viewport())
+        for vp in self._side_viewports:
+            vp.installEventFilter(self)
+        self.main_split.installEventFilter(self)
+        self.main_split.handle(1).installEventFilter(self)
+        self.main_split.splitterMoved.connect(self._side_dragged)
         self.apply_theme(self.settings.value("theme", "system"))
         try:
             QApplication.instance().styleHints().colorSchemeChanged.connect(
@@ -2243,13 +2625,14 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # UI-Aufbau
     # ======================================================================
-    def _act(self, text, slot, shortcut=None, tip=None, checkable=False, short=None):
+    def _act(self, text, slot, tip=None, checkable=False, short=None, cmd=None):
         a = QAction(text, self)
-        if shortcut:
-            a.setShortcut(QKeySequence(shortcut))
-        tip = tip or text
-        a.setToolTip("%s (%s)" % (tip, QKeySequence(shortcut).toString(QKeySequence.NativeText))
-                     if shortcut else tip)
+        a._tip = tip or text
+        a.setToolTip(a._tip)
+        if cmd:                                       # Befehl aus keymap.COMMANDS: Kurzbefehl von dort
+            self.commands[cmd] = a
+            self._set_shortcut(cmd, a)
+            self.addAction(a)                         # wirkt auch, wenn die Menüzeile ausgeblendet ist
         a.setCheckable(checkable)
         if short:
             a.setIconText(short)
@@ -2282,6 +2665,7 @@ class MainWindow(QMainWindow):
         b.clicked.connect(self.enable_editing)
         lay.addWidget(b)
         bar.setVisible(False)
+        bar.installEventFilter(self)
         self.protect_banner = bar
         return bar
 
@@ -2291,10 +2675,11 @@ class MainWindow(QMainWindow):
             return
         self.protect_banner.setVisible(bool(reasons) and self.doc is not None)
         if reasons:
+            # hier zusammengesetzt, also auch hier übersetzen (Deutsch: unverändert)
             self.protect_label.setText(
-                "🛡 GESCHÜTZTE ANSICHT – nur lesen. Bearbeiten ist gesperrt, bis du es ausdrücklich aktivierst. "
-                "Aktive Inhalte, Links und Anhänge werden nie ausgeführt oder geöffnet.\nGrund: "
-                + "; ".join(reasons[:4]))
+                theme.tr("🛡 GESCHÜTZTE ANSICHT – nur lesen. Bearbeiten ist gesperrt, bis du es ausdrücklich aktivierst. "
+                         "Aktive Inhalte, Links und Anhänge werden nie ausgeführt oder geöffnet.\nGrund: ")
+                + "; ".join(_tr_reason(r) for r in reasons[:4]))
 
     def protection_blocks(self, op=None):
         """True (mit Hinweis), wenn die geschützte Ansicht diese Aktion sperrt (alle ändernden Dienst-Operationen)."""
@@ -2343,6 +2728,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(b_apply)
         lay.addWidget(b_clear)
         bar.setVisible(False)
+        bar.installEventFilter(self)                    # Seiten-Box unter den Balken neu setzen
         self.mark_banner = bar
         return bar
 
@@ -2356,7 +2742,8 @@ class MainWindow(QMainWindow):
         tb.setElideMode(Qt.ElideNone)
         fold = QToolButton()                        # Seitenleiste einklappen
         fold.setText("◀")
-        fold.setToolTip("Seitenleiste einklappen (F4)")
+        fold.setToolTip(self._kt("Seitenleiste einklappen (F4)"))
+        self.fold_button = fold
         fold.setAutoRaise(True)
         fold.clicked.connect(lambda: self._toggle_sidebar(False))
         self.sidebar.setCornerWidget(fold, Qt.TopRightCorner)
@@ -2380,6 +2767,12 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        self.bm_box = QWidget()                     # wandert in Limette/Rosa in das schwebende Feld
+        lay.addWidget(self.bm_box)
+        self._bm_page = w
+        lay = QVBoxLayout(self.bm_box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         self.bm_bar = QToolBar()
         lay.addWidget(self.bm_bar)
         self.bookmarks = QTreeWidget()
@@ -2393,74 +2786,78 @@ class MainWindow(QMainWindow):
         self.comments.setWordWrap(True)
         self.comments.itemClicked.connect(self._comment_clicked)
         self.comments.itemDoubleClicked.connect(self._comment_double_clicked)
-        self.sidebar.addTab(self.comments, "Kommentare")
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.comments)
+        self._cm_page = w
+        self.sidebar.addTab(w, "Kommentare")
         self.sidebar.currentChanged.connect(lambda i: self.refresh_comments() if i == 2 else None)
 
     def _build_actions(self):
         A = self._act
         # Datei
-        self.a_new = A("Neu", self.new_document, "Ctrl+N", "Neues leeres Dokument")
-        self.a_open = A("Öffnen…", self.open_dialog, "Ctrl+O", "PDF öffnen", short="📂 Öffnen")
-        self.a_open_new = A("In neuem Fenster öffnen…", self.open_in_new_window, "Ctrl+Shift+O",
-                            "PDF in einem weiteren Fenster öffnen – das aktuelle bleibt offen")
-        self.a_save = A("Speichern", self.save, "Ctrl+S", short="💾 Speichern")
-        self.a_saveas = A("Speichern unter…", self.save_as, "Ctrl+Shift+S")
-        self.a_compress = A("Verkleinert speichern…", self.save_compressed)
-        self.a_protect = A("Mit Passwort schützen…", self.protect_dialog)
-        self.a_unprotect = A("Passwortschutz entfernen", self.remove_protection)
-        self.a_export_img = A("Seiten als Bilder exportieren…", self.export_images)
-        self.a_privacy = A("Datenschutz && gespeicherte Daten…", self.privacy_dialog)
-        self.a_sanitize = A("Dokument bereinigen (versteckte Daten && aktive Inhalte)…", self.sanitize_dialog)
-        self.a_print = A("Drucken…", self.print_dialog, "Ctrl+P", short="🖨 Drucken")
-        self.a_undo = A("Rückgängig", self.undo, "Ctrl+Z", short="↶")
-        self.a_redo = A("Wiederholen", self.redo, "Ctrl+Y", short="↷")
-        self.a_copy = A("Kopieren (Text oder ausgewähltes Textfeld)", self.copy_selection, "Ctrl+C")
-        self.a_paste = A("Einfügen (Textfeld oder Bild)", self.paste_clipboard, "Ctrl+V",
-                         "Kopiertes Textfeld bzw. Bild aus der Zwischenablage einfügen")
-        self.a_delete = A("Auswahl löschen", self.delete_pressed, "Del", "Ausgewähltes Textfeld/Bild löschen")
-        self.a_front = A("Ganz nach vorne", lambda: self.restack_selected("front"), "Ctrl+Home",
-                         "Ausgewähltes Objekt vor alles andere legen")
-        self.a_forward = A("Eine Ebene nach vorne", lambda: self.restack_selected("forward"), "Ctrl+PgUp")
-        self.a_backward = A("Eine Ebene nach hinten", lambda: self.restack_selected("backward"), "Ctrl+PgDown")
-        self.a_back = A("Hinter den Text (ganz nach hinten)", lambda: self.restack_selected("back"), "Ctrl+End",
-                        "Ausgewähltes Objekt hinter den Seitentext legen")
-        self.a_zin = A("Vergrössern", lambda: self.view.set_zoom(self.view.zoom * 1.2), "Ctrl++", short="＋")
-        self.a_zout = A("Verkleinern", lambda: self.view.set_zoom(self.view.zoom / 1.2), "Ctrl+-", short="－")
-        self.a_fit = A("An Breite anpassen", self.view.fit_width, "Ctrl+0", short="↔")
-        self.a_fitpage = A("Ganze Seite", self.view.fit_page, "Ctrl+9", short="⤢")
-        self.a_find = A("Suchen", self._focus_search, "Ctrl+F")
-        self.a_mark_hits = A("Alle Suchtreffer markieren", self.mark_all_hits)
-        self.a_redact_hits = A("Alle Suchtreffer schwärzen…", self.redact_all_hits)
-        self.a_apply_marks = A("Markierte Bereiche endgültig schwärzen…", self.apply_redaction_marks,
-                               "Ctrl+Shift+Q", "Markierte Bereiche endgültig schwärzen (Inhalt wird entfernt)",
-                               short="⬛ Anwenden")
-        self.a_clear_marks = A("Alle Schwärzungs-Markierungen entfernen", self.clear_redaction_marks)
+        self.a_new = A("Neu", self.new_document, "Neues leeres Dokument", cmd="file.new")
+        self.a_open = A("Öffnen…", self.open_dialog, "PDF öffnen", short="📂 Öffnen", cmd="file.open")
+        self.a_open_new = A("In neuem Fenster öffnen…", self.open_in_new_window,
+                            "PDF in einem weiteren Fenster öffnen – das aktuelle bleibt offen", cmd="file.open_new")
+        self.a_save = A("Speichern", self.save, short="💾 Speichern", cmd="file.save")
+        self.a_saveas = A("Speichern unter…", self.save_as, cmd="file.save_as")
+        self.a_compress = A("Verkleinert speichern…", self.save_compressed, cmd="file.compress")
+        self.a_protect = A("Mit Passwort schützen…", self.protect_dialog, cmd="file.protect")
+        self.a_unprotect = A("Passwortschutz entfernen", self.remove_protection, cmd="file.unprotect")
+        self.a_export_img = A("Seiten als Bilder exportieren…", self.export_images, cmd="file.export_images")
+        self.a_privacy = A("Datenschutz && gespeicherte Daten…", self.privacy_dialog, cmd="file.privacy")
+        self.a_sanitize = A("Dokument bereinigen (versteckte Daten && aktive Inhalte)…", self.sanitize_dialog, cmd="file.sanitize")
+        self.a_print = A("Drucken…", self.print_dialog, short="🖨 Drucken", cmd="file.print")
+        self.a_undo = A("Rückgängig", self.undo, short="↶", cmd="edit.undo")
+        self.a_redo = A("Wiederholen", self.redo, short="↷", cmd="edit.redo")
+        self.a_copy = A("Kopieren (Text oder ausgewähltes Textfeld)", self.copy_selection, cmd="edit.copy")
+        self.a_paste = A("Einfügen (Textfeld oder Bild)", self.paste_clipboard,
+                         "Kopiertes Textfeld bzw. Bild aus der Zwischenablage einfügen", cmd="edit.paste")
+        self.a_delete = A("Auswahl löschen", self.delete_pressed, "Ausgewähltes Textfeld/Bild löschen", cmd="edit.delete")
+        self.a_front = A("Ganz nach vorne", lambda: self.restack_selected("front"),
+                         "Ausgewähltes Objekt vor alles andere legen", cmd="obj.front")
+        self.a_forward = A("Eine Ebene nach vorne", lambda: self.restack_selected("forward"), cmd="obj.forward")
+        self.a_backward = A("Eine Ebene nach hinten", lambda: self.restack_selected("backward"), cmd="obj.backward")
+        self.a_back = A("Hinter den Text (ganz nach hinten)", lambda: self.restack_selected("back"),
+                        "Ausgewähltes Objekt hinter den Seitentext legen", cmd="obj.back")
+        self.a_zin = A("Vergrössern", lambda: self.view.set_zoom(self.view.zoom * 1.2), short="＋", cmd="view.zoom_in")
+        self.a_zout = A("Verkleinern", lambda: self.view.set_zoom(self.view.zoom / 1.2), short="－", cmd="view.zoom_out")
+        self.a_fit = A("An Breite anpassen", self.view.fit_width, short="↔", cmd="view.fit_width")
+        self.a_fitpage = A("Ganze Seite", self.view.fit_page, short="⤢", cmd="view.fit_page")
+        self.a_find = A("Suchen", self._focus_search, cmd="edit.find")
+        self.a_mark_hits = A("Alle Suchtreffer markieren", self.mark_all_hits, cmd="edit.mark_hits")
+        self.a_redact_hits = A("Alle Suchtreffer schwärzen…", self.redact_all_hits, cmd="redact.hits")
+        self.a_apply_marks = A("Markierte Bereiche endgültig schwärzen…", self.apply_redaction_marks, "Markierte Bereiche endgültig schwärzen (Inhalt wird entfernt)",
+                               short="⬛ Anwenden", cmd="redact.apply")
+        self.a_clear_marks = A("Alle Schwärzungs-Markierungen entfernen", self.clear_redaction_marks, cmd="redact.clear")
         self.addAction(self.a_apply_marks)
-        self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark)
-        self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers)
-        self.a_night = A("Seiten dunkel darstellen (Nachtmodus)", self.toggle_night, checkable=True)
-        self.a_night.setChecked(self.night_pages)
+        self.a_watermark = A("Wasserzeichen hinzufügen…", self.add_watermark, cmd="insert.watermark")
+        self.a_pagenums = A("Seitenzahlen / Kopf- und Fusszeile…", self.add_page_numbers, cmd="insert.page_numbers")
+        self.a_night = A("PDF-Seiten im dunklen Modus abdunkeln", None, checkable=True, cmd="view.dark_pages")
+        self.a_night.setChecked(self.dark_pages)
         for a in (self.a_find, self.a_copy, self.a_paste, self.a_delete, self.a_front, self.a_forward,
                   self.a_backward, self.a_back):
             self.addAction(a)
 
         # Seiten
-        self.a_blank_after = A("Leere Seite danach einfügen", lambda: self.insert_blank(True), "Ctrl+Shift+N",
-                               short="➕")
-        self.a_blank_before = A("Leere Seite davor einfügen", lambda: self.insert_blank(False))
-        self.a_insert_pdf = A("PDF nach aktueller Seite einfügen…", self.insert_pdf_dialog, "Ctrl+Shift+I")
-        self.a_append_pdf = A("PDF anhängen…", lambda: self.insert_pdf_dialog(at_end=True), "Ctrl+Shift+A",
-                              short="📎")
-        self.a_images_pages = A("Bilder als Seiten einfügen…", self.insert_images_as_pages)
-        self.a_page_up = A("Seite nach oben", lambda: self.move_pages(-1), "Ctrl+Shift+Up", short="▲")
-        self.a_page_down = A("Seite nach unten", lambda: self.move_pages(1), "Ctrl+Shift+Down", short="▼")
-        self.a_rot_left = A("Links drehen", lambda: self.rotate_pages(-90), "Ctrl+L", short="⟲")
-        self.a_rot_right = A("Rechts drehen", lambda: self.rotate_pages(90), "Ctrl+R", short="⟳")
-        self.a_dup = A("Seite duplizieren", self.duplicate_pages, "Ctrl+Shift+D")
+        self.a_blank_after = A("Leere Seite danach einfügen", lambda: self.insert_blank(True),
+                               short="➕", cmd="page.blank_after")
+        self.a_blank_before = A("Leere Seite davor einfügen", lambda: self.insert_blank(False), cmd="page.blank_before")
+        self.a_insert_pdf = A("PDF nach aktueller Seite einfügen…", self.insert_pdf_dialog, cmd="page.insert_pdf")
+        self.a_append_pdf = A("PDF anhängen…", lambda: self.insert_pdf_dialog(at_end=True),
+                              short="📎", cmd="page.append_pdf")
+        self.a_images_pages = A("Bilder als Seiten einfügen…", self.insert_images_as_pages, cmd="page.images")
+        self.a_page_up = A("Seite nach oben", lambda: self.move_pages(-1), short="▲", cmd="page.up")
+        self.a_page_down = A("Seite nach unten", lambda: self.move_pages(1), short="▼", cmd="page.down")
+        self.a_rot_left = A("Links drehen", lambda: self.rotate_pages(-90), short="⟲", cmd="page.rotate_left")
+        self.a_rot_right = A("Rechts drehen", lambda: self.rotate_pages(90), short="⟳", cmd="page.rotate_right")
+        self.a_dup = A("Seite duplizieren", self.duplicate_pages, cmd="page.duplicate")
         # Seiten löschen nur über Rechtsklick auf die Seite in der Seitenleiste (Schutz vor Versehen)
         self.a_del_page = A("Seite löschen", self.delete_pages, short="🗑",
-                            tip="Seite löschen (Rechtsklick auf die Seite im Reiter «Seiten»)")
-        self.a_extract = A("Ausgewählte Seiten als neue PDF speichern…", self.extract_pages)
+                            tip="Seite löschen (Rechtsklick auf die Seite im Reiter «Seiten»)", cmd="page.delete")
+        self.a_extract = A("Ausgewählte Seiten als neue PDF speichern…", self.extract_pages, cmd="page.extract")
         self.page_actions = [self.a_blank_after, self.a_blank_before, self.a_insert_pdf, self.a_append_pdf,
                              self.a_images_pages, self.a_page_up, self.a_page_down, self.a_rot_left,
                              self.a_rot_right, self.a_dup, self.a_del_page, self.a_extract]
@@ -2468,16 +2865,16 @@ class MainWindow(QMainWindow):
             self.addAction(a)
 
         # Lesezeichen
-        self.a_bm_add = A("Lesezeichen hinzufügen", self.add_bookmark, "Ctrl+B", short="➕")
-        self.a_bm_ren = A("Lesezeichen umbenennen", self.rename_bookmark, short="✎")
-        self.a_bm_del = A("Lesezeichen löschen", self.delete_bookmark, short="🗑")
+        self.a_bm_add = A("Lesezeichen hinzufügen", self.add_bookmark, short="➕", cmd="bookmark.add")
+        self.a_bm_ren = A("Lesezeichen umbenennen", self.rename_bookmark, short="✎", cmd="bookmark.rename")
+        self.a_bm_del = A("Lesezeichen löschen", self.delete_bookmark, short="🗑", cmd="bookmark.delete")
         self.addAction(self.a_bm_add)
 
         # Werkzeuge
         self.tool_group = QActionGroup(self)
         self.tool_actions = {}
         for tool, text, short, key, hint in TOOLS:
-            a = A(text, None, key, hint.split(":")[0], checkable=True, short=short)
+            a = A(text.replace("&", "&&"), None, hint.split(":")[0], checkable=True, short=short, cmd=TOOL_IDS[tool])
             a.triggered.connect(lambda _=False, t=tool: self.choose_tool(t))
             self.tool_group.addAction(a)
             self.tool_actions[tool] = a
@@ -2487,12 +2884,22 @@ class MainWindow(QMainWindow):
         self.design_group = QActionGroup(self)
         self.design_actions = {}
         for key, label, tip in DESIGNS:
-            a = A(label, None, checkable=True, tip=tip)
+            a = A(label, None, checkable=True, tip=tip, cmd="design." + key)
             a.triggered.connect(lambda _=False, k=key: self.set_design(k))
             self.design_group.addAction(a)
             self.design_actions[key] = a
-        self.a_settings = A("Einstellungen…", self.open_settings, "Ctrl+,", "Einstellungen (Design der Oberfläche)")
-        self.a_cmd = A("Befehl suchen…", self.open_palette, "Ctrl+K", "Alle Befehle durchsuchen")
+        self.a_image = A("🖼 Bild…", self.prepare_image, cmd="insert.image")
+        self.a_clip = A("📋 Bild aus Zwischenablage", self.paste_clipboard)
+        self.a_clip.setText(self._kt("📋 Bild aus Zwischenablage (Strg+V)"))
+        self.a_signature = A("✍ Unterschrift…", self.prepare_signature, cmd="insert.signature")
+        self.a_stamp_text = A("Eigener Text…", self.prepare_custom_stamp, cmd="insert.stamp_text")
+        self.stamp_actions = []                      # fertige Stempel: je ein Befehl (Menü und Tastenkürzel)
+        for cid, (text, col) in zip(keymap.STAMP_IDS, STAMPS):
+            a = A(text, lambda t=text, c=col: self.prepare_stamp(theme.tr(t), c), cmd=cid)   # Sprache beim Auslösen
+            a.setIcon(swatch_icon(col))
+            self.stamp_actions.append(a)
+        self.a_settings = A("Einstellungen…", self.open_settings, "Einstellungen (Design der Oberfläche)", cmd="app.settings")
+        self.a_cmd = A("Befehl suchen…", self.open_palette, "Alle Befehle durchsuchen", cmd="app.command")
         self.addAction(self.a_settings)
         self.addAction(self.a_cmd)
 
@@ -2500,10 +2907,11 @@ class MainWindow(QMainWindow):
         self.theme_group = QActionGroup(self)
         self.theme_actions = {}
         for key, label in (("system", "Wie Windows (automatisch)"), ("light", "Hell"), ("dark", "Dunkel")):
-            a = A(label, None, checkable=True)
+            a = A(label, None, checkable=True, cmd="theme." + key)
             a.triggered.connect(lambda _=False, k=key: self.apply_theme(k))
             self.theme_group.addAction(a)
             self.theme_actions[key] = a
+        self.a_night.toggled.connect(self.toggle_night)
 
     def _make_widgets(self):
         """Gemeinsame Bedienelemente (einmal erzeugt; die Designs setzen sie nur um)."""
@@ -2527,8 +2935,8 @@ class MainWindow(QMainWindow):
         self.search_edit.setFixedSize(220, 34)
         self.search_edit.returnPressed.connect(self.search_next)
         self.search_edit.textChanged.connect(self._search_text_changed)
-        self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), "Shift+F3", short="▲")
-        self.a_snext = self._act("Nächster Treffer", lambda: self.search_next(1), "F3", short="▼")
+        self.a_sprev = self._act("Vorheriger Treffer", lambda: self.search_next(-1), short="▲", cmd="edit.find_prev")
+        self.a_snext = self._act("Nächster Treffer", lambda: self.search_next(1), short="▼", cmd="edit.find_next")
         self.search_label = QLabel("")
         self.search_label.setMinimumWidth(60)
         # Markieren / Unterstreichen / Durchstreichen (Dropdown)
@@ -2619,6 +3027,7 @@ class MainWindow(QMainWindow):
         return tb
 
     def _clear_chrome(self):
+        self._close_flyout()
         self._top_bar = None
         for w in getattr(self, "_persist", []):
             w.setParent(None)
@@ -2637,20 +3046,19 @@ class MainWindow(QMainWindow):
             w.deleteLater()
         self._chrome_widgets = []
         self.cw = {}
+        self._page_tiles = []     # gehören zum abgebauten Design
         self._floats = []
         self._narrow = False
         rl = self.view.parentWidget().layout() if self.view.parentWidget() is not None else None
         if rl is not None:
             rl.setContentsMargins(0, 0, 0, 0)               # Rand links nur in den Pillen-Designs bei schmalem Fenster
-        if getattr(self, "_sidebar_was_visible", None) is not None:
-            self.sidebar.setVisible(self._sidebar_was_visible)
-            self._sidebar_was_visible = None
         self.statusBar().show()
         self.props_host.hide()
         self.props_strip.hide()
         self._doc_col.setMinimumWidth(0)
         self.sidebar.setVisible(self._side_user)                   # automatisch eingeklappte Seitenleiste zurück
         self.sidebar_strip.setVisible(not self._side_user)
+        self._check_sidebar_action(self._side_user)
         self.rail_lay.setContentsMargins(0, 0, 0, 0)
 
     def _build_chrome(self):
@@ -2669,7 +3077,7 @@ class MainWindow(QMainWindow):
         self.width_spin.setStyleSheet("")
         self.cmd_field.ov.setStyleSheet("")
         self.cmd_field.ov.setFixedHeight(34)
-        self.search_edit.setPlaceholderText("Suchen (Strg+F)")
+        self.search_edit.setPlaceholderText(self._kt("Suchen (Strg+F)"))
         builder()
         self._search_wrap = None if self.design not in PILL_DESIGNS else getattr(self, "_search_wrap", None)
         self.cmd_field.restyle()
@@ -3035,8 +3443,7 @@ class MainWindow(QMainWindow):
         l.addSpacing(12)                                  # feste Lücke Dateigruppe | Werkzeuge: 16 px (gemessen)
         for t in (T_VIEW, T_SELECT, T_EDIT, T_ADD, T_TEXTBOX, T_FORMULA, T_HIGHLIGHT, T_NOTE, T_INK, T_RECT,
                   T_REDACT, T_ERASE):
-            key = next(x[3] for x in TOOLS if x[0] == t)
-            l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key=key, size=20))
+            l.addWidget(self._abtn(ta[t], "icon", "keyBtn", key="", size=20))
         l.addWidget(h(self.color_btn))
         l.addStretch(1)                                   # freier Platz nach rechts, nie in die Lücken
         l.addWidget(h(self.width_spin))
@@ -3073,6 +3480,8 @@ class MainWindow(QMainWindow):
         w.raise_()
         return w
 
+    PILL_SIDES = 28               # Rand der Seiten-Box links + rechts (und oben + unten)
+    PILL_BUTTONS = 38             # Zeile mit den Knöpfen Lesezeichen/Kommentare samt Abstand
     FLOAT_M = 12                  # Mindestrand der schwebenden Leisten zum Fensterrand
     FLOAT_GAP = 12                # Zoom/Farbe weichen nach oben, wenn der Abstand zur Betriebsarten-Leiste kleiner wird
     FLOAT_HYST = 24               # Hysterese gegen Flackern
@@ -3162,22 +3571,37 @@ class MainWindow(QMainWindow):
         else:
             zoom.move(W - zoom.width() - 24, H - zoom.height() - 28)
             colr.move(24, H - colr.height() - 28)
-        want = len(getattr(self, "_page_tiles", [])) * 116 + 48 + 12 + 36
-        room = (colr.y() - 8 - 16) if up else min(H - 190, sub.y() - 8 - 16)
-        pages.setFixedHeight(max(150, min(want, room)))
-        pages.move(24, 16)
+        if pages.width() != self.pill_width_shown() + 2 * PageTile.PAD + self.PILL_SIDES:
+            self._size_tiles()                           # Fenster schmaler/breiter geworden
+        # die Seiten-Box beginnt unter allen sichtbaren Hinweisbalken
+        top = 16
+        for bar in (getattr(self, "protect_banner", None), getattr(self, "mark_banner", None)):
+            if bar is not None and not bar.isHidden():
+                top = max(top, bar.mapTo(self.right_host, QPoint(0, bar.height())).y() + 16)
+        add = cw.get("pageadd")
+        want = (sum(t.height() + 12 for t in getattr(self, "_page_tiles", []))
+                + (add.sizeHint().height() if add is not None else 0) + self.PILL_SIDES + self.PILL_BUTTONS)
+        room = (colr.y() - 8 - top) if up else min(H - 174 - top, sub.y() - 8 - top)
+        floor = 150 + self.PILL_BUTTONS                  # eine ganze Kachel und die zwei Knöpfe
+        pages.setFixedHeight(max(min(floor, max(room, 100)), min(want, room)))
+        pages.move(24, top)
         # Schmales Fenster: die Seiten-Leiste liegt nicht mehr über dem Dokument (Hysterese 30 px)
         nar = getattr(self, "_narrow", False)
         nar = W < 1030 if nar else W < 1000
         self._narrow = nar
-        want_m = pages.x() + pages.width() + 12 if nar else 0
+        want_m = pages.x() + pages.width() + 12 if nar and self._pill_box else 0
         rl = self.view.parentWidget().layout() if self.view.parentWidget() is not None else None
         if rl is not None and rl.contentsMargins().left() != want_m:
             rl.setContentsMargins(want_m, 0, 0, 0)
+        fly = cw.get("fly")
+        if fly is not None and self._fly_kind:
+            x = pages.x() + pages.width() + 10 if self._pill_box else 24
+            fly.setFixedSize(max(220, min(300, W - x - 24)), max(180, min(420, sub.y() - 8 - top)))
+            fly.move(x, top)
         for w in self._floats:
             w.raise_()
         # Platzbedarf von unten nach oben: Betriebsarten, Werkzeuge, Zoom/Farbe, kleinste Seiten-Leiste
-        self._floats_need = (16 + 150 + 8 + max(zoom.height(), colr.height()) + 10 + sub.height() + 10
+        self._floats_need = (top + floor + 8 + max(zoom.height(), colr.height()) + 10 + sub.height() + 10
                              + modes.height() + 24)
         self._apply_min_height()
 
@@ -3205,25 +3629,153 @@ class MainWindow(QMainWindow):
         cw = corner.sizeHint().width() if corner else 0
         self.sidebar.setMinimumWidth(max(180, tabs + cw + 4))
 
+    def _check_sidebar_action(self, on):
+        a = getattr(self, "a_sidebar", None)
+        if a is not None:
+            a.blockSignals(True)
+            a.setChecked(on)
+            a.blockSignals(False)
+
     def _toggle_sidebar(self, show):
-        """Seitenleiste ein-/ausblenden; beim Anzeigen immer mit sichtbarer Mindestbreite."""
-        self._side_user = bool(show)                 # Wunsch des Benutzers (wird gespeichert); Platzmangel klappt nur vorübergehend ein
+        """Seitenleiste ein-/ausblenden; beim Anzeigen mit der zuletzt gewählten Breite."""
+        if self.design in PILL_DESIGNS:              # nur die schwebende Box; der Zustand der anderen Designs bleibt
+            self._pill_box = bool(show)
+            self.settings.setValue("pill_box_visible", "true" if show else "false")
+            if "pagepill" in self.cw:
+                self.cw["pagepill"].setVisible(self._pill_box)
+                self._place_floats()
+                self._thumb_later.start(150)
+            self._check_sidebar_action(self._pill_box)
+            return
+        self._side_user = bool(show)                 # Wunsch des Benutzers (gespeichert); Platzmangel klappt nur vorübergehend ein
+        self.settings.setValue("sidebar_visible", "true" if show else "false")
         if show:
             self._prefer = "side"
         self.sidebar.setVisible(show)
         self.sidebar_strip.setVisible(not show)
-        self.settings.setValue("sidebar_visible", "true" if show else "false")
-        if hasattr(self, "a_sidebar") and self.a_sidebar.isChecked() != show:
-            self.a_sidebar.setChecked(show)
+        self._check_sidebar_action(bool(show))
         if show:
-            sizes = self.main_split.sizes()
-            if sizes and sizes[0] < self.sidebar.minimumWidth():
-                total = sum(sizes)
-                want = max(280, self.sidebar.minimumWidth())
-                sizes[0] = want
-                sizes[1] = max(100, total - want - sizes[2])
-                self.main_split.setSizes(sizes)
+            self._fit_side_width()
+            self._thumb_later.start(150)
         self._fit_panels()
+
+    def _show_side_tab(self, index):
+        if self.design in PILL_DESIGNS:
+            if index:
+                self._open_flyout(index)
+            else:
+                self._toggle_sidebar(True)
+            return
+        self._toggle_sidebar(True)
+        self.sidebar.setCurrentIndex(index)
+
+    # ---------- Limette/Rosa: schwebendes Feld für Lesezeichen und Kommentare ----------
+    def _open_flyout(self, kind, toggle=False):
+        fly = self.cw.get("fly")
+        if fly is None:
+            return
+        content = self.bookmarks if kind == 1 else self.comments
+        if self._fly_kind == kind:
+            if toggle:
+                self._close_flyout()
+            else:
+                content.setFocus()
+            return
+        self._close_flyout()
+        self._fly_kind = kind
+        box = self.bm_box if kind == 1 else self.comments
+        fly.layout().addWidget(box)
+        box.show()
+        self.cw["flytitle"].setText(theme.tr("Lesezeichen" if kind == 1 else "Kommentare"))
+        for b in self.bm_bar.findChildren(QToolButton):
+            b.setFocusPolicy(Qt.TabFocus)
+        if kind == 2:
+            self._comments_dirty = True
+            self.refresh_comments()
+        self.cw["flybtns"][kind].setChecked(True)
+        fly.show()
+        self._place_floats()
+        fly.raise_()
+        content.setFocus()
+        QApplication.instance().installEventFilter(self._fly_watch)
+
+    def _close_flyout(self):
+        kind, fly = self._fly_kind, self.cw.get("fly")
+        if not kind or fly is None:
+            return
+        QApplication.instance().removeEventFilter(self._fly_watch)
+        focus = QApplication.focusWidget()
+        had_focus = focus is not None and fly.isAncestorOf(focus)
+        self._fly_kind = 0
+        box = self.bm_box if kind == 1 else self.comments
+        (self._bm_page if kind == 1 else self._cm_page).layout().addWidget(box)     # zurück in die Reiter-Leiste
+        box.show()
+        fly.hide()
+        self.cw["flybtns"][kind].setChecked(False)
+        if had_focus:
+            self.view.setFocus()
+
+    # ---------- Kacheln: Auswahl, Menü, Verschieben (dieselbe Auswahl und dieselben Aktionen wie die Seitenliste) ----------
+    def _tile_clicked(self, n, mods=Qt.NoModifier):
+        th = self.thumbs
+        if not self.doc or not 0 <= n < th.count():
+            return
+        if mods & Qt.ControlModifier:
+            it = th.item(n)
+            if not it.isSelected() or len(th.selectedItems()) > 1:
+                it.setSelected(not it.isSelected())
+        elif mods & Qt.ShiftModifier:
+            cur = self.page_spin.value() - 1
+            th.clearSelection()
+            for p in range(min(cur, n), max(cur, n) + 1):
+                th.item(p).setSelected(True)
+        else:
+            th.setCurrentRow(n, QItemSelectionModel.ClearAndSelect)
+            self.view.goto_page(n)
+        self._sync_tile_selection()
+
+    def _sync_tile_selection(self):
+        tiles = getattr(self, "_page_tiles", [])
+        if not tiles:
+            return
+        chosen = {self.thumbs.row(it) for it in self.thumbs.selectedItems()}
+        cur = self.page_spin.value() - 1
+        for i, t in enumerate(tiles):
+            picked = i in chosen and (len(chosen) > 1 or i != cur)
+            if bool(t.property("picked")) != picked:
+                t.setProperty("picked", picked)
+                t.style().unpolish(t)
+                t.style().polish(t)
+
+    def _drag_tiles(self, n):
+        if not self.doc or not 0 <= n < len(self._page_tiles):
+            return
+        if not self.thumbs.item(n).isSelected():
+            self.thumbs.setCurrentRow(n, QItemSelectionModel.ClearAndSelect)
+        drag = QDrag(self._page_tiles[n])
+        mime = QMimeData()
+        mime.setData(TILE_MIME, b"1")
+        drag.setMimeData(mime)
+        drag.setPixmap(self._page_tiles[n].grab().scaledToWidth(60, Qt.SmoothTransformation))
+        drag.exec(Qt.MoveAction)
+
+    def _pill_row(self, global_pos):
+        """Einfügestelle in der Box: vor der ersten Kachel, deren Mitte unter dem Zeiger liegt."""
+        for i, t in enumerate(self._page_tiles):
+            if global_pos.y() < t.mapToGlobal(t.rect().center()).y():
+                return i
+        return len(self._page_tiles)
+
+    def _drop_pages(self, row):
+        """Ausgewählte Seiten vor die Stelle «row» setzen (ein Rückgängig-Schritt)."""
+        n = self.doc.page_count
+        moved = self.selected_pages()
+        rest = [i for i in range(n) if i not in set(moved)]
+        pos = sum(1 for i in rest if i < row)
+        order = rest[:pos] + moved + rest[pos:]
+        if order != list(range(n)):
+            self.mutate("select_pages", msg="Seitenreihenfolge geändert.", order=order,
+                        select=list(range(pos, pos + len(moved))))
 
     DOC_MIN = 400                 # Design «sidebar»: das Dokument ist immer mindestens so breit
     PANEL_HYST = 24
@@ -3307,6 +3859,32 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._place_floats)
 
     def eventFilter(self, obj, ev):
+        t = ev.type()
+        cw = getattr(self, "cw", {})
+        split = getattr(self, "main_split", None)
+        if split is not None and obj is split and t == QEvent.Resize:
+            QTimer.singleShot(0, self._fit_side_width)
+        elif split is not None and t == QEvent.MouseButtonDblClick and obj is split.handle(1):
+            self.set_sidebar_width(SIDEBAR_W)
+            return True
+        elif t == QEvent.Wheel and ev.modifiers() & Qt.ControlModifier:
+            step = 1 if ev.angleDelta().y() > 0 else -1
+            sc = cw.get("pagescroll")
+            if sc is not None and self.design in PILL_DESIGNS and obj is sc.viewport():
+                self.set_pill_width(self.pill_width_shown() + 16 * step)
+                return True
+            if obj in self._side_viewports:
+                self.set_sidebar_width(self.main_split.sizes()[0] + 24 * step)
+                return True
+        elif t == QEvent.Resize and obj is cw.get("pagepill"):
+            # rechter Rand der Box (14 px): Rollbalken (5 px) neben den Kacheln, ganz aussen der Griff (8 px)
+            cw["pagebar"].setGeometry(obj.width() - 13, 14, 5, max(0, obj.height() - 28))
+            cw["pagebar"].raise_()
+            cw["pagegrip"].setGeometry(obj.width() - 8, 0, 8, obj.height())
+            cw["pagegrip"].raise_()
+        if ev.type() in (QEvent.Show, QEvent.Hide, QEvent.Resize, QEvent.Move) and (
+                obj is getattr(self, "protect_banner", None) or obj is getattr(self, "mark_banner", None)):
+            QTimer.singleShot(0, self._place_floats)
         if obj is getattr(self, "right_host", None) and ev.type() in (QEvent.Resize, QEvent.Show):
             QTimer.singleShot(0, self._place_floats)
         return super().eventFilter(obj, ev)
@@ -3314,8 +3892,9 @@ class MainWindow(QMainWindow):
     def _chrome_pills(self):
         """Schwebend-Designs (hell / dunkel / pastell): runde Leisten über der Seite, Betriebsarten unten."""
         ta, h = self.tool_actions, self._hold
-        self._sidebar_was_visible = not self.sidebar.isHidden()
-        self.sidebar.hide()
+        self.sidebar.setVisible(False)                  # die Reiter-Leiste gibt es in Limette/Rosa nicht
+        self.sidebar_strip.setVisible(False)
+        self._check_sidebar_action(self._pill_box)
         top = self._track(QFrame())
         top.setObjectName("pillTop")
         l = QHBoxLayout(top)
@@ -3395,10 +3974,11 @@ class MainWindow(QMainWindow):
         self._top_bar = top
 
         # Seiten links (schwebend)
-        pages = QFrame()
+        pages = PillBox(self)
         pages.setObjectName("lightPill")
         pv_ = QVBoxLayout(pages)
         pv_.setContentsMargins(10, 10, 10, 10)
+        pv_.setSpacing(6)
         from PySide6.QtWidgets import QScrollArea
         sc = QScrollArea()
         sc.setWidgetResizable(True)
@@ -3409,13 +3989,49 @@ class MainWindow(QMainWindow):
         iv = QVBoxLayout(inner)
         iv.setContentsMargins(4, 4, 4, 4)
         iv.setSpacing(12)
+        iv.setAlignment(Qt.AlignTop)
         sc.setWidget(inner)
         pv_.addWidget(sc)
-        sbw = sc.verticalScrollBar().sizeHint().width()
-        pages.setFixedWidth(108 + sbw)                  # der Rollbalken schneidet die Kacheln nicht an
+        row = QHBoxLayout()                             # unten in der Box: Lesezeichen und Kommentare
+        row.setSpacing(4)
+        row.addStretch(1)
+        buttons = {}
+        for kind, tip in ((1, "Lesezeichen"), (2, "Kommentare")):
+            b = FlyButton(kind)
+            b.setObjectName("iconBtn")
+            b.setToolTip(tip)
+            b.setAccessibleName(theme.tr(tip))
+            b.setCheckable(True)
+            b.setFixedSize(32, 32)
+            b.setFocusPolicy(Qt.StrongFocus)
+            b.clicked.connect(lambda _=False, k=kind: self._open_flyout(k, toggle=True))
+            row.addWidget(b)
+            buttons[kind] = b
+        row.addStretch(1)
+        pv_.addLayout(row)
+        self.cw["flybtns"] = buttons
         self.cw["pagepill"], self.cw["pagelay"], self.cw["pagescroll"] = pages, iv, sc
+        self.cw["pagebar"] = PillScroll(pages, sc)
+        self.cw["pagegrip"] = PillGrip(pages, self)
+        pages.installEventFilter(self)
+        sc.viewport().installEventFilter(self)          # Strg+Mausrad = Breite
+        sc.verticalScrollBar().valueChanged.connect(lambda _: self._thumb_later.start(150))
         self._pagepill_n = -1
         self._float(pages)
+        pages.setVisible(self._pill_box)
+        fly = QFrame()                                  # schwebendes Feld rechts neben der Box
+        fly.setObjectName("lightPill")
+        fl = QVBoxLayout(fly)
+        fl.setContentsMargins(10, 10, 10, 10)
+        fl.setSpacing(6)
+        title = QLabel()
+        f = title.font()
+        f.setBold(True)
+        title.setFont(f)
+        fl.addWidget(title)
+        self.cw["fly"], self.cw["flytitle"] = fly, title
+        self._float(fly)
+        fly.hide()
 
         # Werkzeuge der Betriebsart (schwebend, unten Mitte)
         subw = QFrame()
@@ -3512,28 +4128,30 @@ class MainWindow(QMainWindow):
                     it.widget().deleteLater()
             self._page_tiles = []
             for i in range(total):
-                b = QPushButton(str(i + 1))
-                b.setObjectName("pageTile")
-                b.setFixedSize(76, 104)
-                b.setFocusPolicy(Qt.NoFocus)
-                b.clicked.connect(lambda _=False, n=i: self.view.goto_page(n))
-                lay.addWidget(b)
+                b = PageTile(i + 1)
+                b.clicked.connect(lambda _=False, n=i: self._tile_clicked(n, QApplication.keyboardModifiers()))
+                lay.addWidget(b, 0, Qt.AlignHCenter)
                 self._page_tiles.append(b)
             add = QPushButton("+")
             add.setObjectName("pageAdd")
-            add.setFixedSize(76, 48)
+            add.ensurePolished()
+            self.cw["pageadd"] = add
             add.setFocusPolicy(Qt.NoFocus)
             add.setToolTip("Leere Seite danach einfügen" if total else "Neues Dokument mit leerer Seite")
             add.clicked.connect(lambda _=False: self._pill_add_page())
-            lay.addWidget(add)
-            lay.addStretch(1)
+            lay.addWidget(add, 0, Qt.AlignHCenter)
             self._pagepill_n = total
+            self._size_tiles()
+            for i, t in enumerate(self._page_tiles):
+                t.set_image(self.thumb_imgs.get(i), self.night_pages)
+            self._thumb_later.start(150)
         for i, b in enumerate(self._page_tiles):
             on = (i == current)
             if b.property("current") != on:
                 b.setProperty("current", on)
                 b.style().unpolish(b)
                 b.style().polish(b)
+        self._sync_tile_selection()
         QTimer.singleShot(0, self._place_floats)
         QTimer.singleShot(30, self._scroll_page_tile)       # aktive Seite ins Bild rollen
 
@@ -3543,7 +4161,11 @@ class MainWindow(QMainWindow):
         tiles = getattr(self, "_page_tiles", [])
         n = self.page_spin.value() - 1
         if sc is not None and 0 <= n < len(tiles):
+            inner = sc.widget()                  # neue Kachelgrössen sofort anwenden, sonst ist der Rollbereich alt
+            inner.layout().activate()
+            inner.resize(inner.width(), max(inner.sizeHint().height(), sc.viewport().height()))
             sc.ensureWidgetVisible(tiles[n], 0, 12)
+            self._queue_thumbs()
 
     def _step_page(self, d):
         if self.doc:
@@ -3577,7 +4199,7 @@ class MainWindow(QMainWindow):
                          ("sb_name", base), ("ppage", "Seite %d / %d" % (self.page_spin.value(), total) if has else ""),
                          ("name", base),
                          ("name_state", "geändert" if self.modified else ("gespeichert" if has else "")),
-                         ("ptitle", tname), ("phint", TOOL_HINTS.get(tool, "").split(": ", 1)[-1])):
+                         ("ptitle", tname), ("phint", self._kt(TOOL_HINTS.get(tool, "")).split(": ", 1)[-1])):
             if key in cw:
                 cw[key].setText(txt)
         if "toolstrip" in cw:
@@ -3735,15 +4357,12 @@ class MainWindow(QMainWindow):
                                            "restarting the program."))
 
     def _fill_insert_menu(self, m):
-        m.addAction("🖼 Bild…").triggered.connect(self.prepare_image)
-        m.addAction("📋 Bild aus Zwischenablage (Strg+V)").triggered.connect(self.paste_clipboard)
-        m.addAction("✍ Unterschrift…").triggered.connect(self.prepare_signature)
+        for a in (self.a_image, self.a_clip, self.a_signature):
+            m.addAction(a)
         sm = m.addMenu("🔖 Stempel")
-        for text, col in STAMPS:
-            sm.addAction(swatch_icon(col), text).triggered.connect(
-                lambda _=False, t=text, c=col: self.prepare_stamp(t, c))
+        sm.addActions(self.stamp_actions)
         sm.addSeparator()
-        sm.addAction("Eigener Text…").triggered.connect(self.prepare_custom_stamp)
+        sm.addAction(self.a_stamp_text)
         a = sm.addAction("Mit Datum")
         a.setCheckable(True)
         a.setChecked(self.stamp_with_date)
@@ -3782,7 +4401,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_sanitize)
         m.addAction(self.a_privacy)
         m.addSeparator()
-        m.addAction(self._act("Beenden", self.close, "Ctrl+Q"))
+        m.addAction(self._act("Beenden", self.close, cmd="file.quit"))
 
         m = mb.addMenu("&Bearbeiten")
         for a in (self.a_undo, self.a_redo):
@@ -3801,7 +4420,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_apply_marks)
         m.addAction(self.a_clear_marks)
         m.addSeparator()
-        m.addAction(self._act("Alle Markierungen der Seite entfernen", self.clear_page_marks))
+        m.addAction(self._act("Alle Markierungen der Seite entfernen", self.clear_page_marks, cmd="edit.clear_page_marks"))
 
         m = mb.addMenu("&Einfügen")
         self._fill_insert_menu(m)
@@ -3830,11 +4449,13 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Ansicht")
         for a in (self.a_zin, self.a_zout, self.a_fit, self.a_fitpage):
             m.addAction(a)
-        m.addAction(self._act("Originalgrösse (100 %)", lambda: self.view.set_zoom(1.0), "Ctrl+1"))
+        m.addAction(self._act("Originalgrösse (100 %)", lambda: self.view.set_zoom(1.0), cmd="view.actual"))
         m.addSeparator()
         tm = m.addMenu("Design")
         for a in self.theme_actions.values():
             tm.addAction(a)
+        tm.addSeparator()
+        tm.addAction(self.a_night)                   # derselbe Schalter wie unter «Ansicht»
         dm = m.addMenu("Oberfläche")
         for a in self.design_actions.values():
             dm.addAction(a)
@@ -3842,20 +4463,21 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_cmd)
         m.addAction(self.a_night)
         m.addSeparator()
-        pa = self._act("Alle PDFs in geschützter Ansicht öffnen", self.toggle_protect_always, checkable=True)
+        pa = self._act("Alle PDFs in geschützter Ansicht öffnen", self.toggle_protect_always, checkable=True,
+                       cmd="view.protect_always")
         pa.setChecked(self.settings.value("protected_always", "false") == "true")
         m.addAction(pa)
         m.addSeparator()
-        sa = self._act("Seitenleiste anzeigen", self._toggle_sidebar, "F4", checkable=True)
+        sa = self._act("Seitenleiste anzeigen", self._toggle_sidebar, checkable=True, cmd="view.sidebar")
         sa.setChecked(True)
         self.a_sidebar = sa
         m.addAction(sa)
-        m.addAction(self._act("Lesezeichen", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(1))))
-        m.addAction(self._act("Kommentarliste", lambda: (self.sidebar.show(), self.sidebar.setCurrentIndex(2))))
+        m.addAction(self._act("Lesezeichen", lambda: self._show_side_tab(1), cmd="view.bookmarks"))
+        m.addAction(self._act("Kommentarliste", lambda: self._show_side_tab(2), cmd="view.comments"))
 
         m = mb.addMenu("&Hilfe")
-        m.addAction(self._act("Tastenkürzel…", self.show_shortcuts))
-        m.addAction(self._act("Über…", self.about))
+        m.addAction(self._act("Tastenkürzel…", self.show_shortcuts, cmd="help.shortcuts"))
+        m.addAction(self._act("Über…", self.about, cmd="help.about"))
 
     # ======================================================================
     # Design
@@ -3867,6 +4489,7 @@ class MainWindow(QMainWindow):
         self.theme_actions[self.theme_mode].setChecked(True)
         self.design_actions[self.design].setChecked(True)
         self.colors = apply_theme(QApplication.instance(), self.theme_mode, self.design)
+        pages_changed = self._set_page_mode()           # vor den Vorschaubildern: passende Platzhalter
         self._build_chrome()
         self.view.setBackgroundBrush(QColor(self.colors["view_bg"]))
         self.thumbs.number_color = QColor(self.colors["muted"])
@@ -3879,13 +4502,58 @@ class MainWindow(QMainWindow):
             self._build_thumbs()
         self._update_color_btn()
         self._update_security_state()                   # Farben der Anzeige passen zum neuen Untergrund
+        if pages_changed:
+            self._redraw_pages()
+        else:
+            self._update_night_hint()
         theme.retranslate(self)
 
     def toggle_night(self, on):
-        self.night_pages = on
-        self.settings.setValue("night_pages", "true" if on else "false")
+        """Schalter «PDF-Seiten im dunklen Modus abdunkeln». Nur die Anzeige: Dokument, Speichern, Drucken und Export
+        bleiben unberührt."""
+        self.dark_pages = on
+        self.a_night.setChecked(on)
+        self.settings.setValue("dark_pages", "true" if on else "false")
+        if self._set_page_mode():
+            self._reset_thumbs()
+            self._redraw_pages()
+
+    def _set_page_mode(self):
+        """Seiten sind dunkel, wenn der Farbmodus dunkel und der Schalter ein ist. True: hat sich geändert."""
+        dark_ui = bool(self.colors.get("is_dark"))
+        self.a_night.setEnabled(dark_ui)            # im hellen Modus ausgegraut: die Seite bleibt weiss
+        want = self.dark_pages and dark_ui
+        changed = want != self.night_pages
+        self.night_pages = self.thumbs.night = want
+        return changed
+
+    def _redraw_pages(self):
         if self.doc:
-            self.view.rebuild()
+            self.view.rebuild()                     # alle Seitenbilder verwerfen: keine Mischung hell/dunkel
+        if getattr(self, "inline_edit", None) is not None:
+            self.inline_edit.apply_colors()
+        self._update_night_hint()
+
+    def _update_night_hint(self):
+        """Hinweis «nur Anzeige»: in der Statusleiste, in den Pillen-Designs (ohne Statusleiste) über der Seite."""
+        text = theme.tr("PDF-Seiten dunkel – nur Anzeige")
+        lab = getattr(self, "night_label", None)
+        if lab is None:
+            lab = self.night_label = QLabel()
+            self.statusBar().addPermanentWidget(lab)
+            over = self.night_overlay = QLabel(self.view)   # nicht am Viewport: dort wandert es beim Blättern mit
+            over.setAttribute(Qt.WA_TransparentForMouseEvents)
+            over.setStyleSheet("background: rgba(30,30,30,210); color: #e8eaed; border-radius: 9px; "
+                               "padding: 4px 10px;")
+        pills = self.design in PILL_DESIGNS
+        lab.setText(text)
+        lab.setVisible(self.night_pages and not pills)
+        over = self.night_overlay
+        over.setText(text)
+        over.adjustSize()
+        over.move(max(0, self.view.viewport().width() - over.width() - 12), 8)
+        over.setVisible(self.night_pages and pills)
+        over.raise_()
 
     # ======================================================================
     # Status / Titel
@@ -3957,7 +4625,7 @@ class MainWindow(QMainWindow):
         if tool == T_SIGN and not self.pending_signature:
             return self.prepare_signature()
         if tool == T_STAMP and not self.pending_stamp:
-            return self.prepare_stamp(*STAMPS[0])
+            return self.prepare_stamp(theme.tr(STAMPS[0][0]), STAMPS[0][1])
         self.set_tool(tool)
 
     def set_tool(self, tool):
@@ -4409,7 +5077,7 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(
             "Sicherheitshinweis: Diese PDF enthält %s. Der PDF Editor führt nichts davon aus. "
-            "Entfernen: Datei → Dokument bereinigen…" % ", ".join("%s (%d)" % kv for kv in sorted(risky.items())),
+            "Entfernen: Datei → Dokument bereinigen…" % ", ".join("%s (%d)" % (theme.tr_report(k), n) for k, n in sorted(risky.items())),
             20000)
 
     def _recent_list(self):
@@ -4528,13 +5196,13 @@ class MainWindow(QMainWindow):
             if new:
                 raise sec.RedactionError(
                     "Die gespeicherte Datei enthält noch geschwärzte Inhalte (%s). Sie wurde NICHT gespeichert; "
-                    "die vorhandene Datei ist unverändert." % ", ".join(sorted(new)[:5]))
+                    "die vorhandene Datei ist unverändert." % ", ".join(theme.tr_report(k) for k in sorted(new)[:5]))
             unchecked = list(res["unchecked"])
             open_items = [u for u in unchecked if u not in getattr(self, "_accepted_unchecked", set())]
             if open_items and not self._confirm_unchecked(open_items):
                 raise sec.RedactionError(
                     "Die gespeicherte Datei konnte nicht vollständig geprüft werden (%s). Sie wurde NICHT "
-                    "gespeichert; die vorhandene Datei ist unverändert." % "; ".join(open_items[:3]))
+                    "gespeichert; die vorhandene Datei ist unverändert." % "; ".join(theme.tr_report(x) for x in open_items[:3]))
             self._final_check = ({k: v for k, v in found.items() if k in accepted}, unchecked)
         return verify
 
@@ -4686,7 +5354,7 @@ class MainWindow(QMainWindow):
                 "Abbrechen = nicht speichern" % plain(os.path.basename(self.path)),
                 QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Yes)
             if r == QMessageBox.Yes:
-                return self.save_as(suffix="_geschwaerzt")
+                return self.save_as(suffix=theme.tr("_geschwaerzt"))
             if r != QMessageBox.No:
                 return False
             self._overwrite_confirmed = True
@@ -4749,7 +5417,7 @@ class MainWindow(QMainWindow):
         if suffix is None:
             suffix = ("_geschwaerzt" if self.secret_redacted or self.mark_count() else "_bearbeitet") \
                 if self.path else ""
-        path = self._ask_save_path("Speichern unter", suffix)
+        path = self._ask_save_path("Speichern unter", theme.tr(suffix))
         if not path:
             return False
         old, old_fp = self.path, self.disk_fp
@@ -4770,7 +5438,7 @@ class MainWindow(QMainWindow):
         dpi, quality = {0: (96, 60), 1: (150, 75), 2: (200, 85)}[levels.index(lv)]
         if not self._resolve_pending_marks():
             return
-        path = self._ask_save_path("Verkleinert speichern", "_klein")
+        path = self._ask_save_path("Verkleinert speichern", theme.tr("_klein"))
         if not path:
             return
         if not self._offer_sanitize():
@@ -4811,7 +5479,7 @@ class MainWindow(QMainWindow):
         v = dlg.values()
         if not self._resolve_pending_marks():
             return
-        path = self._ask_save_path("Geschützte Kopie speichern", "_geschuetzt")
+        path = self._ask_save_path("Geschützte Kopie speichern", theme.tr("_geschuetzt"))
         if not path:
             return
         if not self._offer_sanitize():
@@ -4846,7 +5514,7 @@ class MainWindow(QMainWindow):
         if not folder:
             return
         base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
-        targets = [(p, os.path.join(folder, "%s_Seite_%03d.png" % (base, p + 1))) for p in pages]
+        targets = [(p, os.path.join(folder, theme.tr("%s_Seite_%03d.png") % (base, p + 1))) for p in pages]
         existing = [t for _, t in targets if os.path.exists(t)]
         if existing and QMessageBox.question(
                 self, APP_NAME, "%d Datei(en) existieren bereits im Zielordner (z. B. «%s»).\n\nÜberschreiben?"
@@ -5022,19 +5690,108 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # Miniaturen
     # ======================================================================
+    def _page_aspect(self, pno):
+        r = self.doc[pno].rect
+        return r.height / r.width if r.width >= 1 else 1.414
+
     def _build_thumbs(self):
+        """Seitenliste neu aufbauen; alle Vorschaubilder verwerfen (nie ein altes Bild, z. B. nach Schwärzen)."""
         self.thumbs.clear()
+        self.thumb_imgs.clear()
+        self._thumb_queue = []
+        for t in getattr(self, "_page_tiles", []):     # auch die Kacheln sofort leeren
+            t.set_image(None, self.night_pages)
         if not self.doc:
             self._thumb_timer.stop()
             return
         for i in range(self.doc.page_count):
-            it = QListWidgetItem(self.thumbs.make_icon(None, i + 1), "")
+            a = self._page_aspect(i)
+            it = QListWidgetItem(self.thumbs.make_icon(None, i + 1, a), "")
             it.setData(Qt.UserRole, i)
             it.setToolTip("Seite %d" % (i + 1))
+            self.thumbs.size_item(it, a)
             self.thumbs.addItem(it)
-        self._thumb_queue = list(range(self.doc.page_count))
-        self._thumb_timer.start(5)
+        self._size_tiles()
         self._mark_current_thumb()
+        self._queue_thumbs()
+
+    def _reset_thumbs(self):
+        """Alle Vorschaubilder erneuern (hell/dunkel); Liste und Auswahl bleiben."""
+        if not self.doc:
+            return
+        self.thumb_imgs.clear()
+        for i in range(self.thumbs.count()):
+            self._show_thumb(i)
+        self._queue_thumbs()
+
+    def _show_thumb(self, pno):
+        """Zwischengespeichertes Bild (oder leere Seite) in Liste und Kachel zeigen, passend skaliert."""
+        if not self.doc or not 0 <= pno < self.doc.page_count:
+            return
+        img = self.thumb_imgs.get(pno)
+        it = self.thumbs.item(pno)
+        if it is not None:
+            it.setIcon(self.thumbs.make_icon(img, pno + 1, self._page_aspect(pno)))
+        tiles = getattr(self, "_page_tiles", [])
+        if pno < len(tiles):
+            tiles[pno].set_image(img, self.night_pages)
+
+    def _thumb_target(self):
+        """Nötige Bildbreite in echten Bildpunkten (scharf auch bei 125 bis 200 % Windows-Skalierung)."""
+        w = max(self.thumbs.tw if not self.thumbs.isHidden() else 0,
+                self.pill_width_shown() if self.design in PILL_DESIGNS else 0) or self.thumbs.tw
+        return int(w * max(1.5, self.devicePixelRatioF()))
+
+    def _needed_thumbs(self):
+        """Sichtbare und nahe Seiten (Liste und Kacheln), die aktuelle zuerst."""
+        n = self.doc.page_count
+        cur = max(0, min(n - 1, self.page_spin.value() - 1))
+        rows = set(range(cur - 6, cur + 7))
+        if self.thumbs.isVisible() and self.thumbs.count():
+            vp = self.thumbs.viewport().rect()
+            first = self.thumbs.indexAt(QPoint(vp.center().x(), 8)).row()
+            last = self.thumbs.indexAt(QPoint(vp.center().x(), vp.bottom() - 8)).row()
+            if first >= 0:
+                last = last if last >= 0 else first + 12
+                rows.update(range(first - 2, last + 3))
+        sc = getattr(self, "cw", {}).get("pagescroll")
+        tiles = getattr(self, "_page_tiles", [])
+        if self.design in PILL_DESIGNS and sc is not None and tiles:
+            top = sc.verticalScrollBar().value()
+            bottom = top + sc.viewport().height()
+            vis = [i for i, t in enumerate(tiles) if t.y() < bottom and t.y() + t.height() > top]
+            if vis and len(vis) < 60:
+                rows.update(range(vis[0] - 2, vis[-1] + 3))
+        return sorted((p for p in rows if 0 <= p < n), key=lambda p: abs(p - cur))[:THUMB_CACHE]
+
+    def _queue_thumbs(self):
+        if not self.doc:
+            return
+        want = self._thumb_target()
+        self._thumb_queue = [p for p in self._needed_thumbs()
+                             if p not in self.thumb_imgs or self.thumb_imgs[p].width() < 0.9 * want]
+        if self._thumb_queue:
+            self._thumb_timer.start(5)
+
+    def _thumbs_resized(self):
+        """Während des Ziehens nur skalieren; neu erzeugt wird erst 150 ms nach der letzten Änderung."""
+        if not self.doc:
+            return
+        anchor = self.thumbs.currentItem()
+        top = self.thumbs.visualItemRect(anchor).top() if anchor is not None else None
+        visible = top is not None and -50 < top < self.thumbs.viewport().height()
+        for i in range(self.thumbs.count()):
+            self.thumbs.size_item(self.thumbs.item(i), self._page_aspect(i))
+        for i in self.thumb_imgs:
+            self._show_thumb(i)
+        for i in range(self.thumbs.count()):
+            if i not in self.thumb_imgs:
+                self._show_thumb(i)
+        self.thumbs.doItemsLayout()
+        if visible:                                   # aktive Seite bleibt an derselben Stelle
+            sb = self.thumbs.verticalScrollBar()
+            sb.setValue(sb.value() + self.thumbs.visualItemRect(anchor).top() - top)
+        self._thumb_later.start(150)
 
     def _mark_current_thumb(self):
         """Aktive Seite in der Seitenleiste sofort markieren (auch nach Wechsel der Oberfläche/Farbe)."""
@@ -5044,6 +5801,7 @@ class MainWindow(QMainWindow):
             self.thumbs.setCurrentRow(cur, QItemSelectionModel.ClearAndSelect)
             self.thumbs.scrollToItem(self.thumbs.item(cur))
             self.thumbs.blockSignals(False)
+            self._sync_tile_selection()
 
     def _render_next_thumb(self):
         if not self._thumb_queue or not self.doc:
@@ -5059,10 +5817,74 @@ class MainWindow(QMainWindow):
         r = self.doc[pno].rect
         if r.width < 1 or r.height < 1:
             return
-        z = 2 * min(ThumbList.THUMB_W / r.width, ThumbList.THUMB_H / r.height)
-        img, _sc = self.render_image(pno, z, max_pixels=1_000_000, annots=False)
+        want = self._thumb_target()
+        z = min(want / r.width, 2.5 * want / r.height)
+        img, _sc = self.render_image(pno, z, max_pixels=1_000_000, annots=False, invert=self.night_pages)
         if img is not None and pno < self.thumbs.count():
-            self.thumbs.item(pno).setIcon(self.thumbs.make_icon(img, pno + 1))
+            self.thumb_imgs.pop(pno, None)
+            self.thumb_imgs[pno] = img
+            self._show_thumb(pno)
+            cur = self.page_spin.value() - 1
+            while len(self.thumb_imgs) > THUMB_CACHE:       # am weitesten entferntes Bild freigeben
+                far = max(self.thumb_imgs, key=lambda p: abs(p - cur))
+                del self.thumb_imgs[far]
+                self._show_thumb(far)
+
+    # ---------- Breite der Seiten-Leisten ----------
+    def pill_width_shown(self):
+        """Gewünschte Kachelbreite, bei schmalem Fenster kleiner (das Dokument behält Platz)."""
+        host = getattr(self, "right_host", None)
+        room = host.width() - self.DOC_MIN - 80 if host is not None else THUMB_MAX
+        return thumb_clamp(min(self.pill_tw, max(PILL_TW, room)))
+
+    def set_pill_width(self, width, save=True):
+        self.pill_tw = thumb_clamp(width)
+        if save:
+            self.settings.setValue("pill_thumb_width", self.pill_tw)
+        self._size_tiles()
+        self._place_floats()
+        self._thumb_later.start(150)
+        QTimer.singleShot(30, self._scroll_page_tile)       # aktive Seite bleibt im Bild
+
+    def _size_tiles(self):
+        tiles = getattr(self, "_page_tiles", [])
+        pages = getattr(self, "cw", {}).get("pagepill")
+        if self.design not in PILL_DESIGNS or pages is None:
+            return
+        tw = self.pill_width_shown()
+        pages.setFixedWidth(tw + 2 * PageTile.PAD + self.PILL_SIDES)     # links und rechts gleich viel Rand
+        for i, t in enumerate(tiles):
+            if self.doc and i < self.doc.page_count:
+                t.set_geometry_for(tw, self._page_aspect(i))
+        add = self.cw.get("pageadd")
+        if add is not None:
+            add.setFixedSize(tw + 2 * PageTile.PAD, 48)
+
+    def set_sidebar_width(self, width, save=True):
+        sizes = self.main_split.sizes()
+        if len(sizes) != 3:
+            return
+        width = max(self.sidebar.minimumWidth(), min(self.sidebar.maximumWidth(), int(width)))
+        if save:
+            self.side_width = width
+            self.settings.setValue("sidebar_width", width)
+        self._fit_side_width()
+
+    def _fit_side_width(self):
+        """Gewünschte Breite der Seitenleiste; wird das Fenster kleiner, gibt zuerst die Leiste nach."""
+        sizes = self.main_split.sizes()
+        if len(sizes) != 3 or self.sidebar.isHidden():
+            return
+        total = sum(sizes)
+        room = total - sizes[2] - self.DOC_MIN
+        want = max(self.sidebar.minimumWidth(), min(self.side_width, room))
+        if total > 0 and want != sizes[0]:
+            self.main_split.setSizes([want, max(100, total - want - sizes[2]), sizes[2]])
+
+    def _side_dragged(self, pos, index):
+        if index == 1 and not self.sidebar.isHidden():
+            self.side_width = self.main_split.sizes()[0]
+            self.settings.setValue("sidebar_width", self.side_width)
 
     # ======================================================================
     # Undo / Redo / Änderungen
@@ -5146,7 +5968,7 @@ class MainWindow(QMainWindow):
         self._render_thumb(pno)
         self._set_modified()
         self._comments_dirty = True
-        if self.sidebar.currentIndex() == 2:
+        if self._fly_kind == 2 or self.sidebar.currentIndex() == 2:
             self.refresh_comments()
 
     def _invalidate_caches(self):
@@ -5166,7 +5988,7 @@ class MainWindow(QMainWindow):
         self._build_thumbs()
         self.refresh_bookmarks()
         self._comments_dirty = True
-        if self.sidebar.currentIndex() == 2:
+        if self._fly_kind == 2 or self.sidebar.currentIndex() == 2:
             self.refresh_comments()
         if modified:
             self._set_modified()
@@ -5312,7 +6134,7 @@ class MainWindow(QMainWindow):
         base = os.path.splitext(os.path.basename(self.path or theme.tr("Dokument") + ".pdf"))[0]
         folder = os.path.dirname(self.path) if self.path else os.path.expanduser("~")
         path = self._ask_save_path("Seiten als PDF speichern", default_name=os.path.join(
-            folder, "%s_Seiten_%s.pdf" % (base, "-".join(str(r + 1) for r in rows[:6]))))
+            folder, theme.tr("%s_Seiten_%s.pdf") % (base, "-".join(str(r + 1) for r in rows[:6]))))
         if not path:
             return
         pos = {p: i for i, p in enumerate(rows)}
@@ -5323,9 +6145,18 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("%d Seite(n) gespeichert: %s" % (len(rows), path), 5000)
 
     def _thumb_context_menu(self, pos):
-        if not self.doc:
-            return
         it = self.thumbs.itemAt(pos)
+        self._page_menu(None if it is None else self.thumbs.row(it), self.thumbs.viewport().mapToGlobal(pos))
+
+    def _page_menu(self, pno, global_pos):
+        m = self._build_page_menu(pno)
+        if m is not None:
+            m.exec(global_pos)
+
+    def _build_page_menu(self, pno):
+        if not self.doc:
+            return None
+        it = None if pno is None else self.thumbs.item(pno)
         if it is not None and not it.isSelected():
             self.thumbs.clearSelection()
             it.setSelected(True)
@@ -5341,7 +6172,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.a_extract)
         m.addAction("🗑 %s löschen" % ("Seite" if n_sel == 1 else "%d Seiten" % n_sel)).triggered.connect(self.delete_pages)
-        m.exec(self.thumbs.viewport().mapToGlobal(pos))
+        return m
 
     # ======================================================================
     # Lesezeichen
@@ -5385,7 +6216,7 @@ class MainWindow(QMainWindow):
         pi = self.page_info(pno)
         first = pi.text_head if pi else ""
         title, ok = QInputDialog.getText(self, "Lesezeichen", "Titel für Seite %d:" % (pno + 1),
-                                         text=first[:60] or "Seite %d" % (pno + 1))
+                                         text=first[:60] or theme.tr("Seite %d" % (pno + 1)))
         if not ok or not title.strip():
             return
         toc = self._toc()
@@ -5438,7 +6269,8 @@ class MainWindow(QMainWindow):
         items = r[0]["items"] if r else []
         for c in items:
             kind = ANNOT_NAMES.get(c["type"], c["type_name"])
-            text = "S. %d · %s%s" % (c["pno"] + 1, kind, (" · " + c["who"]) if c["who"] else "")
+            text = "%s · %s%s" % (theme.tr("S. %d" % (c["pno"] + 1)), theme.tr(kind),
+                                  (" · " + c["who"]) if c["who"] else "")
             content = c["content"]
             if content:
                 text += "\n" + (content[:160] + ("…" if len(content) > 160 else ""))
@@ -5810,9 +6642,9 @@ class MainWindow(QMainWindow):
         if pi is None:
             return None
         if any(r.contains(pt) for r in self.marks(pno)):
-            return ("<b>⬛ Zur Schwärzung markiert – noch NICHT geschwärzt</b><br>Der Inhalt ist noch vorhanden. "
-                    "Endgültig: Bearbeiten → Markierte Bereiche endgültig schwärzen (Strg+Shift+Q).<br>"
-                    "Markierung entfernen: Radierer oder Rechtsklick.")
+            return self._kt("<b>⬛ Zur Schwärzung markiert – noch NICHT geschwärzt</b><br>Der Inhalt ist noch vorhanden. "
+                            "Endgültig: Bearbeiten → Markierte Bereiche endgültig schwärzen (Strg+Shift+Q).<br>"
+                            "Markierung entfernen: Radierer oder Rechtsklick.")
         for a in pi.annots:
             if a["type"] in (A_TEXT, A_FREE_TEXT) and a["rect"].contains(pt):
                 # Inhalte aus der PDF werden escaped – der Tooltip ist Rich Text
@@ -5887,9 +6719,12 @@ class MainWindow(QMainWindow):
     # ======================================================================
     # Bearbeitungen (ausgeführt im PDF-Dienst)
     # ======================================================================
-    def _text_dialog(self, title, mode, **kw):
+    def _text_dialog(self, title, mode, place=None, **kw):
         kw.setdefault("font_spec", self.last_font)
         dlg = TextDialog(self, title, mode=mode, missing_fn=self._missing_chars, **kw)
+        before = dlg.values()
+        if place is not None:
+            place(dlg, before)
         if dlg.exec() != TextDialog.Accepted:
             return None
         v = dlg.values()
@@ -5897,6 +6732,8 @@ class MainWindow(QMainWindow):
             self.last_font = v["font"]
             self.last_text_size, self.last_text_color = float(v["size"]), tuple(v["color"])
         v["deleted"] = dlg.deleted
+        v["before"] = before
+        v["unchanged"] = not dlg.deleted and all(v[k] == before[k] for k in before)
         return v
 
     def _box_data(self, v, wrap=False, w=0, h=0):
@@ -5914,6 +6751,109 @@ class MainWindow(QMainWindow):
         return self.mutate("box_create", msg=msg, pno=pno, tl=list(geom.Point(top_left_view)),
                            data=box_data_for_service(data), **extra)
 
+    def _substitute(self, res):
+        """Ersatzschrift für die Stelle: gleichnamige installierte Schrift, sonst die ähnlichste -> (wahl, name)."""
+        spec = fonts.with_style_files(fonts.match_pdf_font(res["font"], guess_family(res["font"])))
+        self._ensure_font(spec)
+        return spec, spec.get("name") or {"sans": "Arial", "serif": "Times New Roman",
+                                          "mono": "Courier New"}[spec.get("family", "sans")]
+
+    def _substitute_note(self, res, name):
+        return "%s %s. %s" % (theme.tr(LINE_REASONS["chars"]), " ".join(res["chars"]),
+                              theme.tr("Ersatzschrift:") + " " + name)
+
+    def _line_preview(self, pno, blk, v, before, shown):
+        """Die Änderung direkt auf der Seite zeigen (ohne sie zu übernehmen) -> Hinweis für den Dialog."""
+        if not only_text_changed(dict(v, before=before, deleted=False)):
+            self.view.refresh_page(pno)
+            return "" if v["text"] == before["text"] else theme.tr("Vorschau nur, wenn allein der Text geändert wird.")
+        args = dict(pno=pno, rect=list(blk["rect"]), old=before["text"], new=v["text"], invert=self.night_pages,
+                    scale=self.view.zoom * self.view.devicePixelRatioF(), max_pixels=int(sec.MAX_RENDER_PIXELS))
+        note, r = "", self.call("preview_line", quiet=True, **args)
+        if r is not None and r[0]["reason"] == "chars" and r[0]["font"]:
+            spec, name = self._substitute(r[0])
+            note = self._substitute_note(r[0], name)
+            shown.add(v["text"])
+            r = self.call("preview_line", quiet=True, sub=spec, **args)
+        if r is None or not r[0]["done"] or not r[0]["w"]:
+            self.view.refresh_page(pno)
+            return "" if r is None else theme.tr(LINE_REASONS[r[0]["reason"] or "layout"])
+        self.view.show_image(pno, rgb_image(r[0], r[1]), r[0]["scale"], args["scale"])
+        if r[0]["wrapped"]:
+            note = (note + " " + theme.tr("Der Text wird ab dieser Stelle umbrochen.")).strip()
+        return note
+
+    def _beside(self, pno, rect):
+        """Den Dialog so hinstellen, dass er die bearbeitete Stelle (mit der Vorschau) nicht verdeckt."""
+        def place(dlg, _values=None):
+            box = self.view.mapFromScene(self.view.to_scene(pno, rect)).boundingRect()
+            top = self.view.viewport().mapToGlobal(box.topLeft())
+            bottom = self.view.viewport().mapToGlobal(box.bottomLeft())
+            screen = self.screen().availableGeometry()
+            dlg.layout().activate()
+            want, need = dlg.sizeHint().expandedTo(dlg.minimumSize()), dlg.minimumSizeHint().height()
+            title = dlg.style().pixelMetric(QStyle.PM_TitleBarHeight) + 4
+            x = min(max(top.x(), screen.left()), screen.right() - want.width())
+            below = screen.bottom() - bottom.y() - 6 - title
+            above = top.y() - screen.top() - 6 - title
+            if below >= need:
+                height = min(want.height(), below)
+                dlg.resize(want.width(), height)
+                dlg.move(x, bottom.y() + 6)
+            elif above >= need:
+                height = min(want.height(), above)
+                dlg.resize(want.width(), height)
+                dlg.move(x, top.y() - height - title - 6)
+            else:                            # weder darüber noch darunter Platz: an den rechten Rand
+                dlg.move(screen.right() - want.width(), screen.top())
+        return place
+
+    def _apply_line(self, pno, blk, v, shown):
+        """Nur die geänderten Zeichen ersetzen. True: erledigt (oder abgebrochen), False: ging nicht."""
+        args = dict(pno=pno, rect=list(blk["rect"]), old=v["before"]["text"], new=v["text"])
+        res = self.mutate("edit_line", **args)
+        if res is None:
+            return True
+        if not res["done"] and res["reason"] == "chars" and res["font"]:
+            spec, name = self._substitute(res)
+            if v["text"] not in shown and QMessageBox.question(
+                    self, "Text bearbeiten", self._substitute_note(res, name) + "\n\n" + theme.tr("So übernehmen?"),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) != QMessageBox.Yes:
+                return True
+            args["sub"] = spec
+            res = self.mutate("edit_line", **args)
+            if res is None:
+                return True
+        if not res["done"] and res["reason"] == "space":
+            return self._offer_smaller(args)
+        if res["done"]:
+            self.redacted = True
+            self.statusBar().showMessage("Text geändert.", 5000)
+            return True
+        why = theme.tr(LINE_REASONS[res["reason"]])
+        if res.get("chars"):
+            why += " " + " ".join(res["chars"])
+        v["why"] = why
+        return False
+
+    def _offer_smaller(self, args):
+        """Kein Platz, auch nicht mit Umbruch: kleinere Schrift anbieten. Nie von selbst, nie etwas überdecken."""
+        r = self.call("preview_line", quiet=True, shrink=True, invert=False, scale=0.1,
+                      max_pixels=int(sec.MAX_RENDER_PIXELS), **args)
+        if r is None or not r[0]["done"]:
+            QMessageBox.information(self, "Text bearbeiten", theme.tr(
+                "Der neue Text passt an dieser Stelle nicht, ohne andere Inhalte zu überdecken. Bitte kürzen."))
+            return True
+        question = "%s\n\n%s %.1f pt" % (theme.tr("Der neue Text passt nicht, auch nicht mit Umbruch."), theme.tr(
+            "Die Schrift dieser Zeile verkleinern auf:"), r[0]["size"])
+        if QMessageBox.question(self, "Text bearbeiten", question, QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) == QMessageBox.Yes:
+            res = self.mutate("edit_line", shrink=True, **args)
+            if res is not None and res["done"]:
+                self.redacted = True
+                self.statusBar().showMessage("Text geändert.", 5000)
+        return True
+
     def edit_text_at(self, pno, pt):
         blk = self.block_at(pno, pt)
         if not blk:
@@ -5926,18 +6866,53 @@ class MainWindow(QMainWindow):
             elif status == "error":
                 self.statusBar().showMessage("Der Text dieser Seite konnte nicht ausgewertet werden – Textblöcke "
                                              "sind hier nicht bearbeitbar.", 8000)
+            elif pi and any(r.contains(pt) for r in pi.tilted):
+                self.statusBar().showMessage("Dieser Text ist im PDF gedreht gespeichert und kann nicht bearbeitet "
+                                             "werden.", 8000)
             else:
                 self.statusBar().showMessage("An dieser Stelle wurde kein bearbeitbarer Text gefunden. "
                                              "(Gescannte PDFs enthalten Bilder statt Text.)", 5000)
             return
         info = blk["info"]
+        if info.get("hint") and QMessageBox.question(
+                self, "Text bearbeiten", theme.tr(EDIT_HINTS[info["hint"]]) + "\n\n" + theme.tr(
+                    "Trotzdem mit dem bisherigen Verfahren bearbeiten? Dabei können sich Schrift, Grösse, Farbe und "
+                    "Abstände des ganzen Absatzes ändern."), QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return
         # ab 2.1.0: Schrift des Originals übernehmen (gleichnamige installierte Schrift inkl. Fett/Kursiv)
+        line, shown = {}, set()
+        if not info.get("hint"):                       # Vorschau nur, wenn genau bearbeitet werden kann
+            before = {}
+
+            def place(dlg, values):                    # Ausgangswerte merken, Dialog neben die Stelle
+                before.update(values)
+                r = blk["rect"]                        # darunter Platz lassen: beim Umbruch kommen Zeilen dazu
+                self._beside(pno, geom.Rect(r.x0, r.y0, r.x1, r.y1 + 4 * info["size"]))(dlg, values)
+            line = dict(place=place,
+                        preview=lambda values: self._line_preview(pno, blk, values, before, shown))
         v = self._text_dialog("Textblock bearbeiten", "edit", segs=info["segs"], size=info["size"],
                               font_spec=fonts.match_pdf_font(info["font"], guess_family(info["font"])),
-                              color=pdf_to_hex(info["color"]), allow_delete=True)
+                              color=pdf_to_hex(info["color"]), allow_delete=True, **line)
+        if line:
+            self.view.refresh_page(pno)                # Vorschau verwerfen
         if v is None:
             return
+        if v.get("unchanged"):
+            self.statusBar().showMessage("Nichts geändert.", 4000)      # das PDF bleibt, wie es ist
+            return
         data = None
+        if not info.get("hint") and only_text_changed(v):
+            # nur die geänderten Zeichen der Zeile ersetzen; Schrift, Grösse, Farbe und Abstände bleiben
+            if self._apply_line(pno, blk, v, shown):
+                return
+            why = v["why"]
+            if QMessageBox.question(
+                    self, "Text bearbeiten", why + "\n\n" + theme.tr(
+                        "Trotzdem mit dem bisherigen Verfahren bearbeiten? Dabei können sich Schrift, Grösse, Farbe "
+                        "und Abstände des ganzen Absatzes ändern."), QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return
         if v["text"].strip():
             data = self._box_data(v, wrap=True)
             data["line_gap"] = info["line_gap"]
@@ -6482,7 +7457,7 @@ class MainWindow(QMainWindow):
             lines.append("✓ %d Alternativtext(e)/versteckte Daten der Seiten entfernt" % res["alternatives"])
         if res["stats"]:
             lines.append("✓ Ausserhalb des Seiteninhalts entfernt: %s"
-                         % ", ".join("%d in %s" % (v, k) for k, v in res["stats"]))
+                         % ", ".join("%d in %s" % (v, theme.tr(k)) for k, v in res["stats"]))
         if res["rest"]:
             lines.append("⚠ %d Fundstelle(n) der Suchbegriffe sind noch im Seitentext – bitte prüfen!" % res["rest"])
         lines.append("")
@@ -6632,7 +7607,7 @@ class MainWindow(QMainWindow):
         items = []
         for i, p in enumerate(pages):
             text = v["fmt"].replace("{n}", str(v["start"] + i)).replace("{total}", str(total + v["start"] - 1)) \
-                .replace("{datum}", datum).replace("{datei}", datei)
+                .replace("{datum}", datum).replace("{datei}", datei).replace("{date}", datum).replace("{file}", datei)
             items.append([p, text[:2000]])
         self.mutate("page_numbers", msg="Seitenzahlen auf %d Seite(n) eingefügt." % len(pages), items=items,
                     size=float(v["size"]), color=list(v["color"]), margin=float(v["margin"]), pos=int(v["pos"]))
@@ -6672,8 +7647,8 @@ class MainWindow(QMainWindow):
                                  ("forward", "↑ Eine Ebene nach vorne\tStrg+Bild↑"),
                                  ("backward", "↓ Eine Ebene nach hinten\tStrg+Bild↓"),
                                  ("back", "⤓ Hinter den Text (ganz nach hinten)\tStrg+Ende")):
-                am.addAction(label).triggered.connect(lambda _=False, w=where: self.restack_object(pno, obj, w))
-            m.addAction("🗑 Löschen (Entf)").triggered.connect(lambda: self.delete_object(pno, obj))
+                am.addAction(self._kt(label)).triggered.connect(lambda _=False, w=where: self.restack_object(pno, obj, w))
+            m.addAction(self._kt("🗑 Löschen (Entf)")).triggered.connect(lambda: self.delete_object(pno, obj))
             m.addSeparator()
         elif hit:
             m.addAction("Entfernen").triggered.connect(lambda: self.erase_at(pno, pt))
@@ -6773,62 +7748,57 @@ class MainWindow(QMainWindow):
         if dlg.cleared_all:
             self.mark_color, self.pen_color, self.pen_width = MARK_COLORS[0][1], PEN_COLORS[0][1], 2.0
             self.width_spin.setValue(2)
-            self.night_pages = False
-            self.a_night.setChecked(False)
+            self.a_night.setChecked(True)
             self.set_design("classic")
             self.apply_theme("system")
+            self.set_shortcuts(dict(keymap.DEFAULTS))
             self.settings.clear()       # apply_theme hat evtl. wieder geschrieben
             self.statusBar().showMessage("Alle gespeicherten Daten wurden gelöscht.", 6000)
 
     def show_shortcuts(self):
-        rows = [("Werkzeuge", k, t) for _, t, _, k, _ in TOOLS]
-        rows += [("Datei", "Strg+O", "Öffnen"), ("Datei", "Strg+Shift+O", "In neuem Fenster öffnen"),
-                 ("Datei", "Strg+S", "Speichern"), ("Datei", "Strg+Shift+S", "Speichern unter"),
-                 ("Datei", "Strg+P", "Drucken"), ("Datei", "Strg+N", "Neues Dokument"),
-                 ("Bearbeiten", "Strg+Z / Strg+Y", "Rückgängig / Wiederholen"),
-                 ("Bearbeiten", "Strg+C", "Ausgewähltes Textfeld/Formel bzw. ausgewählten Text kopieren"),
-                 ("Bearbeiten", "Strg+V", "Kopiertes Textfeld/Formel bzw. Bild aus der Zwischenablage einfügen"),
-                 ("T+ Text", "Klick, dann tippen", "Direkt auf der Seite schreiben (Esc/Klick daneben = fertig)"),
-                 ("Bearbeiten", "Strg+F, F3, Shift+F3", "Suchen, nächster/vorheriger Treffer"),
-                 ("Textfeld/Bild", "Klick", "Auswählen"),
-                 ("Textfeld/Bild", "Doppelklick, Enter", "Bearbeiten (Textfeld/Formel)"),
-                 ("Textfeld/Bild", "Entf", "Ausgewähltes Objekt löschen"),
-                 ("Textfeld/Bild", "Ziehen", "Verschieben"),
-                 ("Textfeld/Bild", "Rand/Ecke ziehen", "Grösse ändern"),
-                 ("Textfeld/Bild", "Pfeiltasten (Shift = 10 pt)", "Fein verschieben"),
-                 ("Textfeld/Bild", "+ / −", "Schrift bzw. Bild grösser/kleiner"),
-                 ("Textfeld/Bild", "Esc", "Auswahl aufheben"),
-                 ("Textfeld/Bild", "Strg+Pos1 / Strg+Ende", "Ganz nach vorne / hinter den Text"),
-                 ("Textfeld/Bild", "Strg+Bild↑ / Strg+Bild↓", "Eine Ebene nach vorne / hinten"),
-                 ("Text-Dialog", "Strg+B / Strg+I", "Fett / Kursiv"),
-                 ("Text-Dialog", "Strg+Shift+↑ / ↓", "Hoch- / Tiefstellen"),
-                 ("Text-Dialog", "x^y  a_n  x^{…}  a_{…}", "Hoch-/Tiefstellen beim Tippen"),
-                 ("Seiten", "Strg+L / Strg+R", "Seite drehen"),
-                 ("Schwärzen", "J, über Text ziehen", "Buchstaben zur Schwärzung markieren (zeichengenau, Vorschau)"),
-                 ("Schwärzen", "Q, Bereich aufziehen", "Bereich zur Schwärzung markieren (Vorschau)"),
-                 ("Schwärzen", "Strg+Shift+Q", "Markierte Bereiche endgültig schwärzen"),
-                 ("Seiten", "Strg+Shift+N", "Leere Seite einfügen"), ("Seiten", "Strg+Shift+A", "PDF anhängen"),
-                 ("Seiten", "Strg+Shift+↑ / ↓", "Seite nach oben / unten"),
-                 ("Seiten", "Rechtsklick auf Seite (Reiter «Seiten»)", "Seite(n) löschen"),
-                 ("Seiten", "Entf (in der Seitenübersicht)", "Gewählte Seite(n) löschen (mit Rückfrage)"),
-                 ("Ansicht", "Strg+Mausrad, Strg++ / Strg+−", "Zoomen"), ("Ansicht", "Strg+0 / Strg+9", "Breite / ganze Seite"),
-                 ("Ansicht", "F4", "Seitenleiste ein/aus"), ("Lesezeichen", "Strg+B", "Lesezeichen hinzufügen")]
-        ShortcutsDialog(self, rows).exec()
+        ShortcutsDialog(self).exec()
+
+    def set_shortcuts(self, mapping):
+        """Neue Belegung speichern und sofort in allen offenen Fenstern anwenden."""
+        keymap.save(self.settings, mapping)
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, MainWindow):
+                w.apply_shortcuts()
+
+    def _set_shortcut(self, cid, a):
+        seq = QKeySequence(keymap.current(cid), QKeySequence.PortableText)
+        a.setShortcut(seq)
+        tip = theme.tr(a._tip)
+        a.setToolTip("%s (%s)" % (tip, seq.toString(QKeySequence.NativeText)) if keymap.current(cid) else tip)
+
+    def _kt(self, message):
+        """Übersetzter Hinweistext mit den aktuell vergebenen Kurzbefehlen."""
+        return keymap.fix(theme.tr(message))
+
+    def apply_shortcuts(self):
+        for cid, a in self.commands.items():
+            self._set_shortcut(cid, a)
+        self.a_clip.setText(self._kt("📋 Bild aus Zwischenablage (Strg+V)"))
+        self.sidebar_strip.setToolTip(self._kt("Seitenleiste ausklappen (F4)"))
+        self.fold_button.setToolTip(self._kt("Seitenleiste einklappen (F4)"))
+        self.search_edit.setPlaceholderText(self._kt("Suchen (Strg+F)"))
+        self.cmd_field.relabel()
+        self._update_enabled()
 
     def about(self):
         eng = self.svc.engine if self.svc.running and self.svc.engine else None
         if eng:
-            engine = "PyMuPDF %s / MuPDF %s (im isolierten PDF-Dienst%s)" % (
+            engine = theme.tr("PyMuPDF %s / MuPDF %s (im isolierten PDF-Dienst%s)") % (
                 html.escape(eng["pymupdf"]), html.escape(eng["mupdf"]),
-                ", ohne PDF-JavaScript" if not eng["js_compiled"] else ", MIT PDF-JavaScript – nur Entwicklung")
+                theme.tr(", ohne PDF-JavaScript" if not eng["js_compiled"] else ", MIT PDF-JavaScript – nur Entwicklung"))
             sb = self.svc.sandbox_report or {}
-            engine += "<br>Sandbox: %s, %d Prüfungen bestanden" % (html.escape(str(sb.get("level", "?"))),
+            engine += theme.tr("<br>Sandbox: %s, %d Prüfungen bestanden") % (html.escape(str(sb.get("level", "?"))),
                                                                    len(sb.get("checks", [])))
         else:
-            engine = "PDF-Dienst noch nicht gestartet (startet beim ersten Öffnen eines Dokuments)."
+            engine = theme.tr("PDF-Dienst noch nicht gestartet (startet beim ersten Öffnen eines Dokuments).")
         QMessageBox.about(self, APP_NAME,
-                          "<b>%s %s</b><br><br>PDFs lesen, bearbeiten, kommentieren, unterschreiben "
-                          "und Seiten verwalten.<br><br>PDF-Engine: %s" % (APP_NAME, APP_VERSION, engine))
+                          theme.tr("<b>%s %s</b><br><br>PDFs lesen, bearbeiten, kommentieren, unterschreiben "
+                                   "und Seiten verwalten.<br><br>PDF-Engine: %s") % (APP_NAME, APP_VERSION, engine))
 
 
 # --------------------------------------------------------------------------

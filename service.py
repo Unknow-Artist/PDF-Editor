@@ -70,8 +70,10 @@ class Service:
         import engine
         import formula as fm
         import textblocks
+        import textline
         import textengine as te
         self.fz, self.bx, self.engine, self.fm, self.te, self.tb = fz, bx, engine, fm, te, textblocks
+        self.tl = textline
         self.doc = None
         self.checkpoint = b""
         self.needs_subset = False
@@ -304,10 +306,10 @@ class Service:
         if sc <= 0:
             return {"w": 0, "h": 0, "stride": 0, "scale": 0.0}, b""
         pix = page.get_pixmap(matrix=fz.Matrix(sc, sc), alpha=False, annots=a["annots"])
-        if a["invert"]:
-            pix.invert_irect(pix.irect)
         if pix.n != 3 or pix.stride != pix.width * 3:
             pix = fz.Pixmap(fz.csRGB, pix, 0)
+        if a["invert"]:                                     # dunkle Darstellung (nur Anzeige)
+            pix = self.engine.dark_view(page, pix, sc)
         return {"w": pix.width, "h": pix.height, "stride": pix.stride, "scale": float(sc)}, bytes(pix.samples)
 
     def op_export_png(self, a, _p):
@@ -341,17 +343,20 @@ class Service:
         except Exception:
             pass
         bxs = self.boxes(pno)
-        blocks = []
+        blocks, tilted = [], []
         try:
             d = page.get_text("dict", flags=fz.TEXTFLAGS_DICT & ~fz.TEXT_PRESERVE_IMAGES)
             own = [b.rect for b in bxs if b.data["kind"] != "image"]
             # Text eigener Textfelder nicht mit Seitentext mischen; ab 2.1.2 mit Status statt stiller leerer Liste
             grouped, text_status = tb.editable_blocks(d, own)
+            tilted = [r for r in map(R, tb.tilted_rects(d)) if r]
+            by_height = tb.word_index(words)
             for b in grouped:
                 info = tb.extract_block(b)
                 rr = R(b["rect"])
                 if rr is None:
                     continue
+                hint = tb.edit_hint(b, page.rotation_matrix, by_height)
                 col = fz.sRGB_to_pdf(info["color"]) if isinstance(info["color"], int) else (0, 0, 0)
                 blocks.append({"rect": rr, "span_rects": [x for x in (R(s["bbox"]) for s in b["spans"]) if x],
                                "n_lines": len(b["lines"]),
@@ -362,6 +367,8 @@ class Service:
                                         "color": [min(max(float(x), 0.0), 1.0) for x in col],
                                         "line_gap": min(max(float(info["line_gap"]), 0.0), 10.0),
                                         "tabs": [min(max(float(t), 0.0), 1e4) for t in info.get("tabs", ())][:64]}})
+                if hint:
+                    blocks[-1]["info"]["hint"] = hint
         except Exception:                       # Seite bleibt anzeigbar; die Oberfläche meldet den Grund
             blocks, text_status = [], tb.STATUS_ERROR
         objects = []
@@ -408,7 +415,7 @@ class Service:
         except Exception:
             pass
         return {"words": words, "blocks": blocks, "objects": objects, "annots": annots, "widgets": widgets,
-                "marks": marks, "text_head": T(head, 200), "text_status": text_status}, b""
+                "marks": marks, "text_head": T(head, 200), "text_status": text_status, "tilted": tilted}, b""
 
     def clean_box_data(self, d):
         """Textfeld-Daten für die Oberfläche (nur die im Protokoll erlaubten Schlüssel, Werte begrenzt)."""
@@ -1014,6 +1021,55 @@ class Service:
         h = max(r.height for r in span_rects)
         top = min(r.y0 for r in span_rects)
         return max(r.y0 for r in span_rects) - top < 0.5 * h and block_rect.height <= 1.5 * h
+
+    def _try_line(self, a):
+        """edit_line ausführen -> (ergebnis, ok). Ohne ok ist wieder der letzte bestätigte Stand geladen."""
+        fz, engine, tl, te = self.fz, self.engine, self.tl, self.te
+        pno = a["pno"]
+        page = self.page(pno)
+        own = [b.rect for b in self.boxes(pno) if b.data["kind"] != "image"]
+        marks = engine.suspend_marks(page)             # Schwärzungs-Markierungen hier NICHT anwenden
+        spec = a.get("sub")
+        sub = None if spec is None else lambda bold, italic: te.fontset(spec, bold, italic).primary
+        res = {"done": True, "reason": "", "chars": "", "font": "", "bold": False, "italic": False,
+               "wrapped": False, "size": 0.0}
+        try:
+            done = tl.edit_line(self.need_doc(), pno, fz.Rect(a["rect"]), a["old"], a["new"], own=own, substitute=sub,
+                                shrink=bool(a.get("shrink")))
+            res.update(wrapped=done["wrapped"], size=min(max(done["size"], 0.0), 1000.0))
+        except Exception as ex:                        # auch Unerwartetes: nichts ändern, Grund melden
+            self.rollback()
+            reason = ex.reason if isinstance(ex, tl.NotExact) else "layout"
+            res.update(done=False, reason=reason, chars=T(getattr(ex, "chars", ""), 200))
+            like = getattr(ex, "like", None)
+            if like:
+                res.update(font=T(like[0], 300), bold=bool(like[1]), italic=bool(like[2]))
+            return res, False
+        engine.restore_marks(self.need_doc()[pno], marks)
+        return res, True
+
+    def op_edit_line(self, a, _p):
+        """Nur das Geänderte einer Zeile ersetzen. Geht das nicht sicher, bleibt das Dokument unverändert."""
+        res, ok = self._try_line(a)
+        if not ok:
+            return res, None, ("nochange",)
+        self.needs_subset = self.needs_subset or a.get("sub") is not None
+        return res, [a["pno"]], ()
+
+    def op_preview_line(self, a, _p):
+        """Vorschau: ändern, Seite darstellen, wieder zurück (das Dokument bleibt, wie es war)."""
+        data, ok = b"", True
+        try:
+            res, ok = self._try_line(a)
+            res.update(w=0, h=0, stride=0, scale=0.0)
+            if ok:
+                head, data = self.op_render(dict(pno=a["pno"], scale=a["scale"], annots=True, invert=a["invert"],
+                                                 max_pixels=a["max_pixels"]), b"")
+                res.update(head)
+        finally:
+            if ok:                      # sonst hat _try_line schon zurückgesetzt
+                self.rollback()
+        return res, data
 
     def op_edit_block(self, a, _p):
         fz, te, engine = self.fz, self.te, self.engine

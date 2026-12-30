@@ -218,6 +218,70 @@ def reopen(data):
 # --------------------------------------------------------------------------
 # Rendern
 # --------------------------------------------------------------------------
+# Dunkle Seitendarstellung (nur Anzeige): Weiss -> Dunkelgrau, Schwarz -> Hellgrau, Farbtöne bleiben
+DARK_TINT_BLACK, DARK_TINT_WHITE = 0x1b1b1b, 0xe6e6e6     # Ergebnis: Papier ca. #1e1e1e
+DARK_BAR_EDGE = (170, 170, 170)                           # Rand um schwarze Balken (Schwärzungen)
+DARK_SCAN_COVER = 0.9                                     # Bilder ab diesem Flächenanteil: Scan, mit abdunkeln
+DARK_MAX_BARS = 2000
+
+
+def dark_view(page, pix, scale):
+    """
+    Dunkle Fassung eines gerenderten Seitenbilds (RGB, ohne Alpha). Fotos bleiben im Original (ausser die Seite
+    besteht fast ganz aus Bildern = Scan), schwarze Flächen bleiben schwarz und bekommen einen hellen Rand, damit
+    eine Schwärzung als Schwärzung erkennbar bleibt. Ändert das Dokument nicht.
+    """
+    dark = fz.Pixmap(fz.csRGB, pix.irect, False)
+    dark.copy(pix, pix.irect)
+    fz.mupdf.fz_invert_pixmap_luminance(dark.this)
+    dark.tint_with(DARK_TINT_BLACK, DARK_TINT_WHITE)
+    to_view = page.rotation_matrix
+    to_pix = fz.Matrix(scale, scale)
+
+    def area_of(rect):
+        return ((fz.Rect(rect) * to_view) & page.rect)
+
+    try:
+        images = [r for r in (area_of(i["bbox"]) for i in page.get_image_info()) if not r.is_empty]
+        if sum(r.get_area() for r in images) < DARK_SCAN_COVER * page.rect.get_area():
+            for r in images:
+                box = (r * to_pix).irect & dark.irect
+                if not box.is_empty:
+                    dark.copy(pix, box)
+    except Exception:                       # beschädigte Bildangaben: Seite bleibt ganz dunkel
+        pass
+    try:
+        bars = 0
+        edge = max(1, int(round(1.2 * scale)))
+        for path in page.get_cdrawings():
+            fill = path.get("fill")
+            if not fill or tuple(fill) != (0.0, 0.0, 0.0) or path.get("fill_opacity", 1) < 1:
+                continue
+            for item in path["items"]:
+                if item[0] == "re":
+                    rect = fz.Rect(item[1])
+                elif item[0] == "qu":
+                    rect = fz.Quad(item[1]).rect
+                else:
+                    continue
+                rect = area_of(rect)
+                if rect.width < 6 or rect.height < 6:       # Linien und Kleinteile sind keine Balken
+                    continue
+                box = (rect * to_pix).irect & dark.irect
+                if box.is_empty:
+                    continue
+                dark.copy(pix, box)                         # Original: schwarz samt heller Schrift darauf
+                for side in ((box.x0, box.y0, box.x1, box.y0 + edge), (box.x0, box.y1 - edge, box.x1, box.y1),
+                             (box.x0, box.y0, box.x0 + edge, box.y1), (box.x1 - edge, box.y0, box.x1, box.y1)):
+                    dark.set_rect(fz.IRect(side) & box, DARK_BAR_EDGE)
+                bars += 1
+                if bars >= DARK_MAX_BARS:
+                    return dark
+    except Exception:
+        pass
+    return dark
+
+
 def safe_scale(rect, scale, max_pixels=MAX_RENDER_PIXELS):
     """Verkleinert den Massstab, damit eine Seite nie mehr als max_pixels ergibt."""
     w, h = max(rect.width, 0), max(rect.height, 0)

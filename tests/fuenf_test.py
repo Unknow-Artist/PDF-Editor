@@ -206,13 +206,15 @@ for key in ("lime", "pink"):
             vp = sc.viewport()
             tr = QRect(tile.mapTo(vp, QPoint(0, 0)), tile.size())
             check("%s: Seite %d in der Seiten-Leiste im Bild (%s)" % (tag, pno + 1, tr.getRect()), vp.rect().contains(tr), (tr.getRect(), vp.rect().getRect()))
-        sbw = sc.verticalScrollBar().width() if sc.verticalScrollBar().isVisible() else 0
+        bar = w.cw["pagebar"]                 # schmaler Balken über dem rechten Rand der Box
+        sbw = bar.width() if bar.isVisible() else 0
         w.view.goto_page(4); QTest.qWait(500)
         tile = w._page_tiles[4]
         vp = sc.viewport()
         tr = QRect(tile.mapTo(vp, QPoint(0, 0)), tile.size())
         check("%s: Rollbalken (%d px) schneidet die Kacheln nicht an (Kachel %s, Fläche %s)" % (tag, sbw, tr.getRect(), vp.rect().getRect()),
-              sc.verticalScrollBar().isVisible() and tr.left() >= 0 and tr.right() <= vp.width() - 1, "")
+              bar.isVisible() and tr.left() >= 0 and tr.right() <= vp.width() - 1
+              and tile.mapTo(w.cw["pagepill"], QPoint(tile.width(), 0)).x() <= bar.x(), "")
         # «⋯»: so gross und dunkel wie der andere Text
         settle(w.minimumWidth(), 800, 3)
         w.cw["modes"].button(4).click(); QTest.qWait(300)

@@ -17,6 +17,22 @@
 - **Neues Programm-Logo** (Fenster, `icon.ico`, Linux-Symbol); als PNG eingebettet, gelesen mit dem eingebauten PNG-Leser von Qt (keine Bildformat-Plugins).
 - Programm startet maximiert.
 
+### Tastenkürzel
+- **Selber festlegen** (Hilfe → Tastenkürzel, oder Einstellungen → «Tastenkürzel…»): auf die Taste klicken (oder Enter auf der Zeile) und die neue Kombination drücken; Rücktaste entfernt sie, Esc bricht ab. Ist sie vergeben, wird nachgefragt. Einzeln (Rechtsklick) oder alle zurücksetzen. Gilt sofort in allen Fenstern und wird gespeichert.
+- Die Tabelle zeigt jetzt jeden Befehl in einer eigenen Zeile, auch Befehle ohne Kürzel. Die Standardkürzel sind unverändert.
+- Reserviert bleiben Esc, Enter, Tab, Leertaste, Alt+F4, die Alt-Buchstaben der Menüs, Strg+Alt (AltGr) sowie Pfeiltasten, Plus und Minus ohne Strg (sie bewegen ausgewählte Objekte).
+- Jeder fertige Stempel hat eine eigene Zeile und kann ein Kürzel bekommen (ab Werk keines).
+- Korrigiert: Auf Englisch kam aus dem Menü trotzdem ein deutscher Stempel ins PDF.
+
+### Text bearbeiten
+- Änderungen innerhalb einer Zeile ersetzen nur die geänderten Zeichen: Schrift, Grösse, Farbe, Fett/Kursiv und Position des Übrigen bleiben, die Schrift des PDFs wird wiederverwendet, der alte Text wird entfernt. Geht das nicht sicher (fehlende Zeichen, kein Platz, mehrere Zeilen), wird der Grund genannt und das bisherige Verfahren angeboten.
+- Fehlen Zeichen in der Schrift des PDFs, wird das geänderte Stück in der gleichnamigen (sonst ähnlichsten) installierten Schrift gesetzt; vorher werden die fehlenden Zeichen und die Ersatzschrift genannt.
+- Vorschau: Beim Tippen im Bearbeiten-Fenster zeigt die Seite die Änderung an der echten Stelle; «Abbrechen» verwirft sie.
+- Längerer Text: Passt er nicht in die Zeile, wird ab der geänderten Stelle im selben Absatz umbrochen, sofern dafür Platz frei ist. Sonst wird gefragt, ob die Schrift dieser Zeile verkleinert werden soll; nichts wird überdeckt oder von selbst verkleinert.
+- «Übernehmen» ohne Änderung lässt das PDF unverändert (bisher wurde der Absatz neu gesetzt).
+- Gedrehter Text, Blocksatz und ungewöhnlich kodierte Schrift: Hinweis mit Rückfrage, bevor das bisherige Verfahren etwas verändert.
+- Korrigiert: «Text auswählen & kopieren» stand im Menü als «_kopieren».
+
 ### Sprache
 - **Deutsch oder Englisch** (Einstellungen → Sprache, gilt nach Neustart). Übersetzt werden Menüs, Leisten, Hinweise, Dialoge, die Sicherheitsanzeige und der Schwärzungsbericht; Dokumentinhalte bleiben unverändert. Die Übersetzungstabelle liegt in `theme.py`. In allen sieben Oberflächen steht auf Englisch kein deutsches Wort mehr (`tests/english_test.py`).
 

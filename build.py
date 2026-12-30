@@ -253,11 +253,11 @@ def verify_engine():
 # ==========================================================================================================
 SERVICE_SCRIPT = ROOT / "pdf_service.py"
 SERVICE_DIRNAME = "PDF-Editor-Dienst"                  # = sandbox.SERVICE_DIR
-SERVICE_MODULES = ("service", "engine", "boxes", "textengine", "formula", "textblocks", "formats", "protocol",
+SERVICE_MODULES = ("service", "engine", "boxes", "textengine", "formula", "textblocks", "textline", "formats", "protocol",
                    "ipc", "geom", "sandbox", "security", "fonts", "fontTools.subset", "pymupdf")
 GUI_HIDDEN = ("client", "ipc", "protocol", "geom", "sandbox", "fonts", "dialogs", "theme", "security",
               "protectedview")              # ab 2.0.2: geschützte Ansicht
-GUI_EXCLUDE_ENGINE = ("pymupdf", "fitz", "mupdf", "engine", "service", "boxes", "textengine", "formula", "textblocks",
+GUI_EXCLUDE_ENGINE = ("pymupdf", "fitz", "mupdf", "engine", "service", "boxes", "textengine", "formula", "textblocks", "textline",
                       "formats", "fontTools")
 GUI_EXCLUDE_QT = ("PySide6.QtNetwork", "PySide6.QtWebEngineCore", "PySide6.QtSvg", "PySide6.QtSvgWidgets",
                   "PySide6.QtXml", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtPdf", "PySide6.QtSql")

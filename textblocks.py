@@ -3,6 +3,7 @@
 Textblöcke (Absätze) einer Seite erkennen – für das Werkzeug «Text bearbeiten».
 Läuft nur im PDF-Dienst (verwendet die Textauswertung der PDF-Engine). Aus pdf_editor.py (bis 1.9.4) übernommen.
 """
+import bisect
 import math
 import re
 import time
@@ -211,6 +212,7 @@ def _group(page_dict, exclude, budget):
                         raise TextLimit("Textteile")
                     budget.spend(1)
                     s = dict(s)
+                    s["dir"] = line.get("dir", (1, 0))
                     s["bbox"] = fz.Rect(s["bbox"])
                     if not _valid_span(s):
                         skipped += 1        # unsinnige Masse (manipulierte PDF) – würden das Raster sprengen
@@ -335,6 +337,65 @@ def _group(page_dict, exclude, budget):
 
 
 TAB_GAP = 1.0     # Abstand zwischen Textstücken einer Zeile (× Schriftgrösse), ab dem ein Tabulator entsteht
+
+
+MAX_GAP_WORDS = 500             # Wörter je Zeile, die für die Wortabstände angesehen werden
+
+
+def word_index(words):
+    """Wörter (x0, y0, x1, y1, …) nach der Höhe ihrer Mitte geordnet – für line_gap_mean."""
+    boxes = sorted(((w[1] + w[3]) / 2, w[0], w[2]) for w in words)
+    return [b[0] for b in boxes], boxes
+
+
+def line_gap_mean(rect, index):
+    """Mittlerer Abstand zwischen den Wörtern der Zeile `rect` – None, wenn dort weniger als zwei stehen."""
+    ys, boxes = index
+    lo = bisect.bisect_left(ys, rect.y0)
+    hi = min(bisect.bisect_right(ys, rect.y1), lo + MAX_GAP_WORDS)
+    row = sorted((x0, x1) for _y, x0, x1 in boxes[lo:hi] if rect.x0 - 1 <= (x0 + x1) / 2 <= rect.x1 + 1)
+    gaps = [b[0] - a[1] for a, b in zip(row, row[1:])]
+    return sum(gaps) / len(gaps) if gaps else None
+
+
+def edit_hint(block, rotation_matrix, words=None):
+    """Warum der Block nicht genau bearbeitet werden kann: 'rotated' | 'encoding' | 'justified' | None.
+    rotation_matrix: Drehung der Seite (Richtung so beurteilen, wie sie am Bildschirm steht)."""
+    m = rotation_matrix
+    for s in block["spans"]:
+        dx, dy = s.get("dir", (1, 0))
+        if dx * m.a + dy * m.c < 0.999:
+            return "rotated"
+    for s in block["spans"]:
+        for ch in s["text"]:            # Ersatzzeichen, privater Bereich, Steuerzeichen: Schrift nennt keine Zeichen
+            if ch == "\ufffd" or "\ue000" <= ch <= "\uf8ff" or (ch < " " and ch != "\t"):
+                return "encoding"
+    body = block["lines"][:-1]          # Blocksatz: alle Zeilen ausser der letzten enden bündig am selben Rand
+    counts = [len((" ".join(s["text"] for s in ln["spans"]) if "spans" in ln else ln["text"]).split()) for ln in body]
+    if len(body) >= 2 and min(counts) >= 3:          # Wörter aus den Textteilen (einzeln gesetzt -> ohne Leerzeichen)
+        right = [ln["rect"].x1 for ln in body]
+        left = [ln["rect"].x0 for ln in (body[1:] if len(body) > 2 else body)]     # Erstzeileneinzug erlaubt
+        if max(right) - min(right) <= 1.0 and max(left) - min(left) <= 1.0:
+            if words is None:
+                return "justified"
+            # gleich lange Zeilen allein reichen nicht (Zufall): im Blocksatz sind die Wortabstände gedehnt und
+            # darum von Zeile zu Zeile verschieden
+            gaps = [g for g in (line_gap_mean(ln["rect"], words) for ln in block["lines"]) if g is not None]
+            if len(gaps) >= 2 and max(gaps) - min(gaps) > 0.3:
+                return "justified"
+    return None
+
+
+def tilted_rects(page_dict, limit=5000):
+    """Zeilen mit schräger/hochkanter Richtung (werden nicht zum Bearbeiten angeboten) – nur für den Hinweis."""
+    out = []
+    for b in page_dict.get("blocks", []):
+        for line in b.get("lines", []):
+            if abs(line.get("dir", (1, 0))[1]) > 0.01 and any(s["text"].strip() for s in line["spans"]):
+                out.append(line["bbox"])
+                if len(out) >= limit:
+                    return out
+    return out
 
 
 def extract_block(block):

@@ -29,6 +29,9 @@ SEG = Tuple(Str(50_000), Bool(), Bool(), Int(-1, 1))
 FONTVARIANTS = Dict(optional={"b": Str(1000, min_len=1), "i": Str(1000, min_len=1), "bi": Str(1000, min_len=1)})
 FONTSPEC = Dict(optional={"family": Enum("sans", "serif", "mono"), "path": Str(1000, min_len=1),
                           "name": Str(200), "bold": Bool(), "italic": Bool(), "variants": FONTVARIANTS})
+LINE_RESULT = {"done": Bool(), "reason": Enum("", "lines", "font", "chars", "space", "layout"), "chars": Str(200),
+               "font": Str(300), "bold": Bool(), "italic": Bool(),           # «Text bearbeiten»
+               "wrapped": Bool(), "size": Num(0, 1000)}
 TABS = List(Num(0, 1e4), 64, min_len=0)                                  # eigene Tabstopps (ab 2.1.0)
 BOXDATA = Dict(required={"v": Enum(1), "kind": Enum("text", "formula", "image")},
                optional={"segs": List(SEG, 5000), "tex": Str(2000), "font": FONTSPEC, "size": Num(0, 1000),
@@ -46,7 +49,7 @@ WORD = Tuple(Num(-1e6, 1e6), Num(-1e6, 1e6), Num(-1e6, 1e6), Num(-1e6, 1e6), Str
              Int(0, 10_000_000), Int(0, 10_000_000), Int(0, 10_000_000))
 BLOCKINFO = Dict(required={"segs": List(SEG, 10_000), "size": Num(0, 1000), "font": Str(300),
                            "color": COLOR, "line_gap": Num(0, 10)},
-                 optional={"tabs": TABS})
+                 optional={"tabs": TABS, "hint": Enum("rotated", "justified", "encoding")})
 BLOCK = Dict(required={"rect": RECT, "span_rects": List(RECT, 50_000), "n_lines": Int(0, 1_000_000),
                        "info": BLOCKINFO})
 OBJ = Dict(required={"kind": Enum("box", "img"), "key": OneOf(NAME, XREF), "rect": RECT},
@@ -130,13 +133,18 @@ _OPS = [
                        "max_pixels": Int(1, MAX_RENDER_PIXELS)}),
        Dict({"w": Int(0, 100_000), "h": Int(0, 100_000), "stride": Int(0, 10 ** 7), "scale": Num(0, 100)}),
        pout=3 * MAX_RENDER_PIXELS + 64, timeout=60),
+    Op("preview_line", Dict({"pno": PNO, "rect": RECT, "old": Str(60_000), "new": Str(60_000),
+                             "scale": Num(0.0001, 100), "invert": Bool(), "max_pixels": Int(1, MAX_RENDER_PIXELS)},
+                            {"sub": FONTSPEC, "shrink": Bool()}),
+       Dict(dict(LINE_RESULT, w=Int(0, 100_000), h=Int(0, 100_000), stride=Int(0, 10 ** 7), scale=Num(0, 100))),
+       pout=3 * MAX_RENDER_PIXELS + 64, timeout=60),
     Op("export_png", Dict({"pno": PNO, "dpi": Int(36, 600)}), Dict({"reduced": Bool()}),
        pout=3 * MAX_RENDER_PIXELS + 10_000_000, timeout=120),
     Op("page_info", Dict({"pno": PNO}),
        Dict({"words": List(WORD, 500_000), "blocks": List(BLOCK, 50_000), "objects": List(OBJ, 50_000),
              "annots": List(ANNOT, 50_000), "widgets": List(WIDGET, 50_000), "marks": List(RECT, 50_000),
              "text_head": Str(200)},
-            optional={"text_status": Enum("ok", "partial", "limit", "error")}),   # ab 2.1.2
+            optional={"text_status": Enum("ok", "partial", "limit", "error"), "tilted": List(RECT, 5000)}),   # ab 2.1.2
        timeout=60),
     Op("chars", Dict({"pno": PNO}), Dict({"chars": List(CHAR, 1_000_000)}), timeout=60),
     Op("marks", Dict({"pages": List(PNO, MAX_PAGES)}), Dict({"marks": List(Tuple(PNO, List(RECT, 50_000)), MAX_PAGES)}),
@@ -217,6 +225,9 @@ _OPS = [
     _mut("restack", Dict({"pno": PNO, "kind": Enum("box", "img"), "key": OneOf(NAME, XREF),
                           "where": Enum("front", "forward", "backward", "back")}), Dict({"name": NAME})),
     _mut("edit_block", Dict({"pno": PNO, "rect": RECT, "span_rects": List(RECT, 50_000), "data": Opt(BOXDATA)})),
+    _mut("edit_line", Dict({"pno": PNO, "rect": RECT, "old": Str(60_000), "new": Str(60_000)},
+                           {"sub": FONTSPEC, "shrink": Bool()}),
+         Dict(dict(LINE_RESULT))),
     _mut("image_create", Dict({"pno": PNO, "vrect": RECT, "label": Enum("Bild", "Unterschrift")}),
          Dict({"name": NAME}), pin=MAX_IMAGE_BYTES * 2),
     _mut("image_resize", Dict({"pno": PNO, "name": NAME, "vrect": RECT}), Dict({"name": NAME})),

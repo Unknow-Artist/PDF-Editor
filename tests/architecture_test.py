@@ -48,10 +48,10 @@ def path(n):
 
 # =========================================================================
 print("\n== A: Trennung statisch (AST) ==")
-GUI_FILES = ("pdf_editor.py", "dialogs.py", "theme.py", "client.py", "ipc.py", "protocol.py", "geom.py", "fonts.py",
+GUI_FILES = ("pdf_editor.py", "dialogs.py", "theme.py", "keymap.py", "titlebar.py", "client.py", "ipc.py", "protocol.py", "geom.py", "fonts.py",
              "sandbox.py", "security.py")
 ENGINE_MODS = {"pymupdf", "fitz", "mupdf", "_mupdf", "engine", "service", "boxes", "textengine", "formula",
-               "textblocks"}
+               "textblocks", "textline"}
 
 
 def engine_imports(fn):
@@ -108,7 +108,7 @@ check("Importsperre wird vor allen anderen Programm-Imports gesetzt",
 UNSAFE = re.compile(r"\b(pickle|marshal|shelve|cPickle|dill)\b|(?<![.\w])(eval|exec|compile)\(|yaml\.load\(|"
                     r"shell\s*=\s*True|os\.system\(|os\.popen\(")
 uns = []
-for fn in GUI_FILES + ("service.py", "engine.py", "boxes.py", "textengine.py", "formula.py", "textblocks.py",
+for fn in GUI_FILES + ("service.py", "engine.py", "boxes.py", "textengine.py", "formula.py", "textblocks.py", "textline.py",
                        "formats.py"):
     for i, line in enumerate(open(os.path.join(ROOT, fn), encoding="utf-8"), 1):
         code = line.split("#", 1)[0]
